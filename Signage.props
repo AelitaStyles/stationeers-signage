@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+	<PropertyGroup>
+		<ModID>stationeers-signage</ModID>
+		<AssemblyName>Signage</AssemblyName>
+		<Description>Expands signs and labels, and adds floor/wall tape, glow-in-the-dark spray paint, and craftable picture frames and wall decals.</Description>
+
+		<!-- Optional: Set this if Stationeers is not found automatically (Steam root, Stationeers folder, or Managed folder). -->
+		<StationeersDirectory></StationeersDirectory>
+	</PropertyGroup>
+</Project>

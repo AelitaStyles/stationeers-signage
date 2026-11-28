@@ -1,0 +1,76 @@
+using System.Xml.Serialization;
+using Assets.Scripts.Objects;
+
+namespace Signage.Signs;
+
+/// <summary>
+/// Persisted XML save data for signs, backlit signs, picture signs, pipe labels, and cable labels.
+/// </summary>
+[XmlInclude(typeof(StructureSaveData))]
+public class SignSaveData : StructureSaveData {
+	[XmlElement]
+	public bool FrontEnabled = true;
+
+	[XmlElement]
+	public int FrontIconId;
+
+	[XmlElement]
+	public int FrontArrow;
+
+	[XmlElement]
+	public string FrontText = string.Empty;
+
+	[XmlElement]
+	public int FrontBadgeColor = -1;
+
+	[XmlElement]
+	public string FrontBadgeCode = string.Empty;
+
+	[XmlElement]
+	public bool BackEnabled = true;
+
+	[XmlElement]
+	public int BackIconId;
+
+	[XmlElement]
+	public int BackArrow;
+
+	[XmlElement]
+	public string BackText = string.Empty;
+
+	[XmlElement]
+	public int BackBadgeColor = -1;
+
+	[XmlElement]
+	public string BackBadgeCode = string.Empty;
+
+	[XmlElement]
+	public float InternalBatteryCharge;
+
+	[XmlElement]
+	public int SecondaryColorIndex = -1;
+
+	[XmlElement]
+	public int PrimaryPhosphor;
+
+	[XmlElement]
+	public int SecondaryPhosphor;
+
+	[XmlElement]
+	public int FrontPictureSource;
+
+	[XmlElement]
+	public int FrontPictureIndex;
+
+	[XmlElement]
+	public string FrontPictureHash = string.Empty;
+
+	[XmlElement]
+	public int BackPictureSource;
+
+	[XmlElement]
+	public int BackPictureIndex;
+
+	[XmlElement]
+	public string BackPictureHash = string.Empty;
+}

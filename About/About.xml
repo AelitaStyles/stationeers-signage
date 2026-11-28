@@ -4,28 +4,45 @@
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 >
 	<ModID />
-	<Name>ExampleMod</Name>
-	<Author>Snowy</Author>
-	<Version>0.0.0</Version>
-	<!-- Steam description using steam styling tags for Steam workshop page -->
-	<Description>[h1]ExampleMod[/h1]
+	<Name>Signage</Name>
+	<Author>Aelita</Author>
+	<Version>1.0.0</Version>
+	<Description>[h1]Signage[/h1]
 
-		Description goes here.
+		Expands Stationeers signs and labels, and adds floor/wall marking tape, glow-in-the-dark spray paint, and craftable picture frames and wall decals.
+
+		[h2]Features[/h2]
+		[list]
+		[*][b]Expanded Sign Kits:[/b] Kit (Sign) in the Autolathe and Kit (Backlit Sign) in the Electronics Printer now include Icon, Navigation, Picture, and double-sided Flag signs. Backlit signs draw 5 W and include a small built-in backup battery. Use a Labeller on any sign to open the picker.
+		[*][b]Upgraded Pipe Labels:[/b] Pipe Labels now support icons (including gas, liquid, element, and alloy symbols), directional flow arrows, and painting.
+		[*][b]Marking, Hazard, and Chevron Tape:[/b] Craftable in the Tool Manufactory. Place flat on floors and walls in straights, corners, junctions, arrows, and ends without blocking other grids. Paint a roll to set the colour of every strip placed from it.
+		[*][b]Glow-in-the-Dark Spray Paint:[/b] Six phosphor spray paint colours (green, aqua, blue, amber, red, white) in the Tool Manufactory. Works on signs, labels, and tape, charging from nearby light and glowing in the dark.
+		[*][b]Picture Frames and Wall Decals:[/b] Kit (Picture Frame) is craftable in the Autolathe, including frameless wall decals with resizing and PNG transparency. Pick from built-in artwork, local files in My Games/Stationeers/CustomPictures/, or an image URL. Custom images sync automatically in multiplayer.
+		[/list]
+
+		[h2]Optional Mod Support[/h2]
+		[list]
+		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3845464932]Sprayer MkII[/url]:[/b] Dual-can colour and phosphor spraying.
+		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245]Mon-o-Rail[/url][/b] (by JacksonTheMaster &amp; WIKUS): Adds Station Signs and Mon-o-Rail ads for picture frames.
+		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3842098701]Cable Labels[/url][/b] (by erefewinter): Adds icon, arrow, and paint support to cable labels.
+		[/list]
+
+		[h2]Configuration[/h2]
+		Custom picture settings (enabling uploads, file size/resolution limits, upload rate limit, cache size, and local folder path) can be changed in-game through StationeersLaunchPad's mod config menu.
+
+		[h2]Requirements[/h2]
+		[b]Notice:[/b] This is a BepInEx plugin mod and requires [url=https://github.com/StationeersLaunchPad/StationeersLaunchPad]StationeersLaunchPad[/url] (and BepInEx) to load. Subscribing on the Steam Workshop alone will not load this mod without StationeersLaunchPad installed.
 	</Description>
-	<!-- The whole contents of ChangeLog should be changed for each publication for Steam workshop page -->
 	<ChangeLog>
-		[h3]Version 0.0.0:[/h3]
+		[h3]Version 1.0.0:[/h3]
 		[list]
 		[*]Initial release
 		[/list]
 	</ChangeLog>
-	<!-- StationeersMods and BepInEx tags for Steam workshop page will be automatically added by the framework when publishing -->
 	<Tags>
 		<Tag>Mod</Tag>
 	</Tags>
-	<!-- Automatic downloads of dependencies -->
 	<Dependencies />
-	<!-- Automatic reordering of the mods list -->
 	<LoadBefore />
 	<LoadAfter />
 </ModMetadata>

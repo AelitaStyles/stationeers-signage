@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using Assets.Scripts;
+using Assets.Scripts.Networking;
+using Cysharp.Threading.Tasks;
+using Signage.Networking;
+using Signage.Signs;
+using UnityEngine;
+
+namespace Signage.Pictures;
+
+/// <summary>
+/// Proximity lazy loader for custom artwork on Picture Frames, Decals, and Picture Signs.
+/// Reads cached blobs off the main thread, decodes at most one texture every two frames,
+/// requests missing blobs from the server only within 30 m, and evicts textures beyond 45 m.
+/// </summary>
+public sealed class PictureStreamManager : MonoBehaviour {
+	private const float LoadDistanceSq = 30f * 30f;
+	private const float UnloadDistanceSq = 45f * 45f;
+	private const float ScanIntervalSeconds = 0.25f;
+	private const int FramesBetweenDecodes = 2;
+
+	private static PictureStreamManager _instance;
+	private static readonly List<PictureFrameController> ActiveFrames = new();
+	private static readonly List<SignController> ActivePictureSigns = new();
+	private static readonly Queue<(string hash, byte[] bytes)> ReadyToDecode = new();
+	private static readonly HashSet<string> InFlightReads = new();
+	private static readonly HashSet<string> NearbyHashes = new();
+
+	private float _nextScanTime;
+	private int _decodeCooldownFrames;
+
+	/// <summary>
+	/// Registers a Picture Frame or Decal for proximity artwork streaming.
+	/// </summary>
+	public static void RegisterFrame(PictureFrameController frame) {
+		if (GameManager.IsBatchMode || frame == null) return;
+		EnsureInstance();
+		if (!ActiveFrames.Contains(frame)) {
+			ActiveFrames.Add(frame);
+		}
+	}
+
+	/// <summary>
+	/// Unregisters a destroyed Picture Frame or Decal from proximity streaming.
+	/// </summary>
+	public static void UnregisterFrame(PictureFrameController frame) => ActiveFrames.Remove(frame);
+
+	/// <summary>
+	/// Registers a Picture Sign for proximity artwork streaming.
+	/// </summary>
+	public static void RegisterSign(SignController sign) {
+		if (GameManager.IsBatchMode || sign == null) return;
+		EnsureInstance();
+		if (!ActivePictureSigns.Contains(sign)) {
+			ActivePictureSigns.Add(sign);
+		}
+	}
+
+	/// <summary>
+	/// Unregisters a destroyed Picture Sign from proximity streaming.
+	/// </summary>
+	public static void UnregisterSign(SignController sign) => ActivePictureSigns.Remove(sign);
+
+	/// <summary>
+	/// Triggers an immediate async disk read if <paramref name="sha256Hex"/> is currently needed by a nearby target.
+	/// </summary>
+	public static void NotifyBlobReady(string sha256Hex) {
+		if (GameManager.IsBatchMode || !PictureSanitizer.IsValidHash(sha256Hex)) return;
+		if (NearbyHashes.Contains(sha256Hex)) {
+			StartAsyncDiskRead(sha256Hex);
+		}
+	}
+
+	/// <summary>
+	/// Schedules a proximity scan on the next Update frame.
+	/// </summary>
+	public static void RequestImmediateCheck() {
+		if (_instance != null) {
+			_instance._nextScanTime = 0f;
+		}
+	}
+
+	private static void EnsureInstance() {
+		if (_instance != null) return;
+		GameObject go = new GameObject("Signage_PictureStreamManager");
+		DontDestroyOnLoad(go);
+		_instance = go.AddComponent<PictureStreamManager>();
+	}
+
+	private static void StartAsyncDiskRead(string sha256Hex) {
+		if (!InFlightReads.Add(sha256Hex)) return;
+		ReadBlobAsync(sha256Hex).Forget();
+	}
+
+	private static async UniTaskVoid ReadBlobAsync(string sha256Hex) {
+		try {
+			byte[] bytes = await UniTask.RunOnThreadPool(() =>
+				PictureCache.TryReadCachedBlob(sha256Hex, out byte[] data) ? data : null
+			);
+			await UniTask.SwitchToMainThread();
+			if (bytes != null && bytes.Length > 0 && NearbyHashes.Contains(sha256Hex)) {
+				ReadyToDecode.Enqueue((sha256Hex, bytes));
+			} else {
+				InFlightReads.Remove(sha256Hex);
+			}
+		} catch {
+			await UniTask.SwitchToMainThread();
+			InFlightReads.Remove(sha256Hex);
+		}
+	}
+
+	private void Update() {
+		if (GameManager.IsBatchMode) return;
+
+		if (_decodeCooldownFrames > 0) {
+			_decodeCooldownFrames--;
+		} else if (ReadyToDecode.Count > 0) {
+			var (hash, bytes) = ReadyToDecode.Dequeue();
+			InFlightReads.Remove(hash);
+
+			if (NearbyHashes.Contains(hash)) {
+				Texture2D tex = PictureCache.DecodeAndCacheTexture(hash, bytes);
+				if (tex != null) {
+					BindTextureToNearbyTargets(hash, tex);
+					_decodeCooldownFrames = FramesBetweenDecodes;
+				}
+			}
+		}
+
+		if (Time.unscaledTime < _nextScanTime) return;
+		_nextScanTime = Time.unscaledTime + ScanIntervalSeconds;
+
+		ScanProximity();
+	}
+
+	private void ScanProximity() {
+		Camera cam = Camera.main;
+		if (cam == null) return;
+
+		Vector3 camPos = cam.transform.position;
+		NearbyHashes.Clear();
+
+		for (int i = ActiveFrames.Count - 1; i >= 0; i--) {
+			PictureFrameController frame = ActiveFrames[i];
+			if (frame == null) {
+				ActiveFrames.RemoveAt(i);
+				continue;
+			}
+			if (frame.SourceKind != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(frame.ImageHash)) {
+				frame.IsStreamedIn = false;
+				continue;
+			}
+
+			if (!UpdateHysteresis(frame.transform.position, camPos, ref frame.IsStreamedIn, frame.BindStreamedPlaceholder)) {
+				continue;
+			}
+
+			EnsureHashLoaded(frame.ImageHash, frame.BindStreamedPicture, frame.BindStreamedPlaceholder);
+		}
+
+		for (int i = ActivePictureSigns.Count - 1; i >= 0; i--) {
+			SignController sign = ActivePictureSigns[i];
+			if (sign == null) {
+				ActivePictureSigns.RemoveAt(i);
+				continue;
+			}
+			bool hasFrontBlob = sign.FrontPicture.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(sign.FrontPicture.ImageHash);
+			bool hasBackBlob = sign.IsFlagSign && sign.BackPicture.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(sign.BackPicture.ImageHash);
+			if (!hasFrontBlob && !hasBackBlob) {
+				sign.IsStreamedIn = false;
+				continue;
+			}
+
+			if (!UpdateHysteresis(sign.transform.position, camPos, ref sign.IsStreamedIn, () => sign.BindStreamedPlaceholder())) {
+				continue;
+			}
+
+			if (hasFrontBlob) {
+				string h = sign.FrontPicture.ImageHash;
+				bool sameBack = hasBackBlob && sign.BackPicture.ImageHash == h;
+				EnsureHashLoaded(
+					h,
+					tex => sign.BindStreamedPicture(h, tex),
+					() => sign.BindStreamedPlaceholder(sameBack ? null : false)
+				);
+			}
+			if (hasBackBlob && (!hasFrontBlob || sign.BackPicture.ImageHash != sign.FrontPicture.ImageHash)) {
+				string h = sign.BackPicture.ImageHash;
+				EnsureHashLoaded(
+					h,
+					tex => sign.BindStreamedPicture(h, tex),
+					() => sign.BindStreamedPlaceholder(backFace: true)
+				);
+			}
+		}
+
+		PictureCache.EvictUnusedTextures(NearbyHashes);
+	}
+
+	private static bool UpdateHysteresis(Vector3 pos, Vector3 camPos, ref bool isStreamedIn, Action onUnload) {
+		float distSq = (pos - camPos).sqrMagnitude;
+		if (!isStreamedIn && distSq <= LoadDistanceSq) {
+			isStreamedIn = true;
+		} else if (isStreamedIn && distSq > UnloadDistanceSq) {
+			isStreamedIn = false;
+			onUnload();
+		}
+		return isStreamedIn;
+	}
+
+	private static void EnsureHashLoaded(string hash, Action<Texture2D> bindTexture, Action bindPlaceholder) {
+		NearbyHashes.Add(hash);
+		Texture2D loaded = PictureCache.TryGetLoadedTexture(hash);
+		if (loaded != null) {
+			bindTexture(loaded);
+		} else {
+			bindPlaceholder();
+			if (PictureCache.HasCachedBlob(hash)) {
+				StartAsyncDiskRead(hash);
+			} else if (NetworkManager.IsClient && !NetworkManager.IsServer) {
+				SignageNetwork.RequestPictureBlob(hash);
+			}
+		}
+	}
+
+	private static void BindTextureToNearbyTargets(string hash, Texture2D tex) {
+		for (int i = 0; i < ActiveFrames.Count; i++) {
+			PictureFrameController frame = ActiveFrames[i];
+			if (frame != null && frame.IsStreamedIn
+				&& frame.SourceKind == PictureSourceKind.CustomBlob
+				&& frame.ImageHash == hash) {
+				frame.BindStreamedPicture(tex);
+			}
+		}
+		for (int i = 0; i < ActivePictureSigns.Count; i++) {
+			SignController sign = ActivePictureSigns[i];
+			if (sign != null && sign.IsStreamedIn) {
+				sign.BindStreamedPicture(hash, tex);
+			}
+		}
+	}
+}

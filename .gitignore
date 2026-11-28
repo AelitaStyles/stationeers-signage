@@ -24,3 +24,7 @@ packages/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Derived 3D art assets & Unity AssetBundles (based on vanilla meshes)
+Assets/signage.assets
+Assets/Source/

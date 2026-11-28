@@ -1,0 +1,121 @@
+using Assets.Scripts;
+using Assets.Scripts.Networking;
+using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Pipes;
+using LaunchPadBooster.Networking;
+using Signage.Config;
+using Signage.Pictures;
+using Signage.Signs;
+
+namespace Signage.Networking.Messages;
+
+/// <summary>
+/// Network message synchronising a sign or strip label's face content, paint channels, and picture state.
+/// </summary>
+public sealed class SignConfigMessage : INetworkMessage {
+	public long ThingId;
+	public bool FrontEnabled;
+	public int FrontIconId;
+	public int FrontArrow;
+	public string FrontText;
+	public int FrontBadgeColor = -1;
+	public string FrontBadgeCode;
+	public bool BackEnabled;
+	public int BackIconId;
+	public int BackArrow;
+	public string BackText;
+	public int BackBadgeColor = -1;
+	public string BackBadgeCode;
+	public int SecondaryColorIndex = -1;
+	public byte PrimaryPhosphor;
+	public byte SecondaryPhosphor;
+	public byte FrontPictureSource;
+	public int FrontPictureIndex;
+	public string FrontPictureHash;
+	public byte BackPictureSource;
+	public int BackPictureIndex;
+	public string BackPictureHash;
+
+	public void Serialize(RocketBinaryWriter writer) {
+		writer.WriteInt64(ThingId);
+		writer.WriteBoolean(FrontEnabled);
+		writer.WriteInt32(FrontIconId);
+		writer.WriteInt32(FrontArrow);
+		writer.WriteString(FrontText ?? string.Empty);
+		writer.WriteInt32(FrontBadgeColor);
+		writer.WriteString(FrontBadgeCode ?? string.Empty);
+		writer.WriteBoolean(BackEnabled);
+		writer.WriteInt32(BackIconId);
+		writer.WriteInt32(BackArrow);
+		writer.WriteString(BackText ?? string.Empty);
+		writer.WriteInt32(BackBadgeColor);
+		writer.WriteString(BackBadgeCode ?? string.Empty);
+		writer.WriteInt32(SecondaryColorIndex);
+		writer.WriteByte(PrimaryPhosphor);
+		writer.WriteByte(SecondaryPhosphor);
+		writer.WriteByte(FrontPictureSource);
+		writer.WriteInt32(FrontPictureIndex);
+		writer.WriteString(FrontPictureHash ?? string.Empty);
+		writer.WriteByte(BackPictureSource);
+		writer.WriteInt32(BackPictureIndex);
+		writer.WriteString(BackPictureHash ?? string.Empty);
+	}
+
+	public void Deserialize(RocketBinaryReader reader) {
+		ThingId = reader.ReadInt64();
+		FrontEnabled = reader.ReadBoolean();
+		FrontIconId = reader.ReadInt32();
+		FrontArrow = reader.ReadInt32();
+		FrontText = reader.ReadString() ?? string.Empty;
+		FrontBadgeColor = reader.ReadInt32();
+		FrontBadgeCode = reader.ReadString() ?? string.Empty;
+		BackEnabled = reader.ReadBoolean();
+		BackIconId = reader.ReadInt32();
+		BackArrow = reader.ReadInt32();
+		BackText = reader.ReadString() ?? string.Empty;
+		BackBadgeColor = reader.ReadInt32();
+		BackBadgeCode = reader.ReadString() ?? string.Empty;
+		SecondaryColorIndex = reader.ReadInt32();
+		PrimaryPhosphor = reader.ReadByte();
+		SecondaryPhosphor = reader.ReadByte();
+		FrontPictureSource = reader.ReadByte();
+		FrontPictureIndex = reader.ReadInt32();
+		FrontPictureHash = reader.ReadString() ?? string.Empty;
+		BackPictureSource = reader.ReadByte();
+		BackPictureIndex = reader.ReadInt32();
+		BackPictureHash = reader.ReadString() ?? string.Empty;
+	}
+
+	public void Process(long hostId) {
+		Device device = Thing.Find<Device>(ThingId);
+		SignController sign = device != null ? device.GetComponent<SignController>() : null;
+		if (sign == null) return;
+
+		if (NetworkManager.IsServer && sign.IsPictureSign) {
+			if (!ValidatePictureFaceOnServer(FrontPictureSource, FrontPictureHash)
+				|| (sign.IsFlagSign && !ValidatePictureFaceOnServer(BackPictureSource, BackPictureHash))) {
+				Client sender = Client.Find(hostId);
+				if (sender != null) {
+					SignSerialization.CreateMessage(sign).SendToClient(sender);
+				}
+				return;
+			}
+		}
+
+		SignSerialization.ApplyMessage(sign, this);
+
+		if (NetworkManager.IsServer) {
+			SignSerialization.CreateMessage(sign).SendAll(hostId);
+		}
+	}
+
+	private static bool ValidatePictureFaceOnServer(byte rawSource, string hash) {
+		if ((PictureSourceKind)rawSource != PictureSourceKind.CustomBlob) {
+			return true;
+		}
+		if (!SignageConfig.AllowCustomUploads.Value) {
+			return false;
+		}
+		return PictureSanitizer.IsValidHash(hash) && PictureCache.HasCachedBlob(hash);
+	}
+}

@@ -1,0 +1,95 @@
+using System.Collections.Generic;
+using Assets.Scripts.Objects;
+using Signage.Networking;
+using Signage.Pictures;
+using Signage.Signs;
+
+namespace Signage.UI;
+
+/// <summary>
+/// Unified target adapter allowing <see cref="PicturePickerUI"/> to edit Picture Frames,
+/// Flush Decals, Picture Signs, and double-sided Picture Flag Signs through one code path.
+/// </summary>
+internal interface IPicturePickerTarget {
+	string WindowTitle { get; }
+	bool HasMultipleFaces { get; }
+	bool EditingBackFace { get; set; }
+	bool IsDecal { get; }
+	float DecalScale { get; }
+	string BuiltinGroupKey { get; }
+
+	IReadOnlyList<byte[]> GetBuiltinPictures();
+	int GetCurrentBuiltinIndex();
+	void ApplyBuiltinPicture(int index, float decalScale);
+	void ApplyCustomPicture(string sha256Hex, byte[] sanitizedBytes, float decalScale);
+	void ApplyDecalScaleOnly(float decalScale);
+}
+
+internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
+	private readonly PictureFrame _frame;
+	private readonly PictureFrameController _controller;
+
+	public PictureFramePickerTarget(PictureFrame frame) {
+		_frame = frame;
+		_controller = frame.GetComponent<PictureFrameController>() ?? frame.gameObject.AddComponent<PictureFrameController>();
+	}
+
+	public string WindowTitle => _controller.IsDecal ? "PICTURE DECAL" : "PICTURE FRAME";
+	public bool HasMultipleFaces => false;
+	public bool EditingBackFace { get => false; set { } }
+	public bool IsDecal => _controller.IsDecal;
+	public float DecalScale => _controller.DecalScale > 0f ? _controller.DecalScale : 1f;
+	public string BuiltinGroupKey => _frame.Orientation.ToString();
+
+	public IReadOnlyList<byte[]> GetBuiltinPictures() => BuiltinPictureRegistry.GetAllBuiltinPictures(_frame);
+
+	public int GetCurrentBuiltinIndex() =>
+		_controller.SourceKind == PictureSourceKind.Builtin ? _frame.CurrentPictureIndex : -1;
+
+	public void ApplyBuiltinPicture(int index, float decalScale) {
+		if (_controller.IsDecal) _controller.DecalScale = decalScale;
+		_controller.SetBuiltinPicture(index, broadcast: true);
+	}
+
+	public void ApplyCustomPicture(string sha256Hex, byte[] sanitizedBytes, float decalScale) {
+		if (_controller.IsDecal) _controller.DecalScale = decalScale;
+		SignageNetwork.UploadAndApplyCustomPicture(_frame, sha256Hex, sanitizedBytes);
+	}
+
+	public void ApplyDecalScaleOnly(float decalScale) {
+		if (_controller.IsDecal) {
+			_controller.SetDecalScale(decalScale, broadcast: true);
+		}
+	}
+}
+
+internal sealed class PictureSignPickerTarget : IPicturePickerTarget {
+	private readonly SignController _sign;
+
+	public PictureSignPickerTarget(SignController sign, bool startOnBackFace) {
+		_sign = sign;
+		EditingBackFace = sign.IsFlagSign && startOnBackFace;
+	}
+
+	public string WindowTitle => _sign.IsFlagSign ? "PICTURE FLAG SIGN" : "PICTURE SIGN";
+	public bool HasMultipleFaces => _sign.IsFlagSign;
+	public bool EditingBackFace { get; set; }
+	public bool IsDecal => false;
+	public float DecalScale => 1f;
+	public string BuiltinGroupKey => "Sign";
+
+	public IReadOnlyList<byte[]> GetBuiltinPictures() => BuiltinPictureRegistry.GetAllBuiltinPictures();
+
+	public int GetCurrentBuiltinIndex() {
+		SignPictureFaceState face = EditingBackFace ? _sign.BackPicture : _sign.FrontPicture;
+		return face.Source == PictureSourceKind.Builtin ? face.BuiltinIndex : -1;
+	}
+
+	public void ApplyBuiltinPicture(int index, float decalScale) =>
+		_sign.SetPictureFace(EditingBackFace, PictureSourceKind.Builtin, index, string.Empty, broadcast: true);
+
+	public void ApplyCustomPicture(string sha256Hex, byte[] sanitizedBytes, float decalScale) =>
+		SignageNetwork.UploadAndApplyCustomPicture(_sign, EditingBackFace, sha256Hex, sanitizedBytes);
+
+	public void ApplyDecalScaleOnly(float decalScale) { }
+}

@@ -49,10 +49,10 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
-# Extract AssemblyName from Main.props
-PROPS_FILE="$SCRIPT_DIR/Main.props"
+# Extract AssemblyName from Signage.props
+PROPS_FILE="$SCRIPT_DIR/Signage.props"
 if [[ ! -f "$PROPS_FILE" ]]; then
-	echo "Error: Could not find Main.props in $SCRIPT_DIR" >&2
+	echo "Error: Could not find Signage.props in $SCRIPT_DIR" >&2
 	exit 1
 fi
 
@@ -99,7 +99,7 @@ fi
 
 if [[ "$SKIP_BUILD" == false ]]; then
 	echo "Building $ASSEMBLY_NAME ($CONFIG)..."
-	dotnet build "$SCRIPT_DIR/Main.csproj" -c "$CONFIG"
+	dotnet build "$SCRIPT_DIR/Signage.csproj" -c "$CONFIG"
 fi
 
 DLL_PATH="$SCRIPT_DIR/bin/$CONFIG/net48/$ASSEMBLY_NAME.dll"
@@ -110,11 +110,16 @@ fi
 
 TARGET_DIR="$MODS_DIR/$ASSEMBLY_NAME"
 mkdir -p "$TARGET_DIR"
-cp "$DLL_PATH" "$TARGET_DIR/"
+# Atomic replace so redeploying while Stationeers is running does not corrupt Mono's mmap'd DLL inode
+cp "$DLL_PATH" "$TARGET_DIR/$ASSEMBLY_NAME.dll.tmp"
+mv -f "$TARGET_DIR/$ASSEMBLY_NAME.dll.tmp" "$TARGET_DIR/$ASSEMBLY_NAME.dll"
 
 if [[ -d "$SCRIPT_DIR/About" ]]; then
 	rm -rf "$TARGET_DIR/About"
 	cp -r "$SCRIPT_DIR/About" "$TARGET_DIR/About"
 fi
+
+# Assets/signage.assets is embedded into Signage.dll; remove any stale loose Assets directory
+rm -rf "$TARGET_DIR/Assets"
 
 echo "Deployed $ASSEMBLY_NAME ($CONFIG) to: $TARGET_DIR"

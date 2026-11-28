@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Project Sdk="Microsoft.NET.Sdk">
+	<Import Project="Signage.props" />
+	<Import Project="Template/Template.props" />
+	<Import Project="Template/FindStationeers.props" />
+	<PropertyGroup>
+		<StationeersUiKitDir Condition="'$(StationeersUiKitDir)' == ''">../stationeers-uikit</StationeersUiKitDir>
+	</PropertyGroup>
+	<Import Project="$(StationeersUiKitDir)/StationeersUiKit.props" Condition="Exists('$(StationeersUiKitDir)/StationeersUiKit.props')" />
+	<Target Name="CheckStationeersUiKit" BeforeTargets="BeforeBuild">
+		<Error Condition="!Exists('$(StationeersUiKitDir)/StationeersUiKit.props')" Text="Could not find StationeersUiKit at '$(StationeersUiKitDir)'. Clone stationeers-uikit beside this repo or pass -p:StationeersUiKitDir=/path/to/stationeers-uikit." />
+	</Target>
+	<PropertyGroup>
+		<!-- Krafs.Publicizer and MonoMod.Utils both define IgnoresAccessChecksToAttribute. -->
+		<NoWarn>$(NoWarn);CS0436</NoWarn>
+	</PropertyGroup>
+	<ItemGroup>
+		<Reference Include="LaunchPadBooster">
+			<HintPath>$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/LaunchPadBooster.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="UnityEngine.UnityWebRequestModule">
+			<HintPath>$(StationeersDllDir)/UnityEngine.UnityWebRequestModule.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<Reference Include="UnityEngine.ImageConversionModule">
+			<HintPath>$(StationeersDllDir)/UnityEngine.ImageConversionModule.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
+		<EmbeddedResource Include="Assets/Icons/*.png" />
+	</ItemGroup>
+	<ItemGroup Condition="Exists('Assets/signage.assets')">
+		<EmbeddedResource Include="Assets/signage.assets" LogicalName="Signage.Assets.signage.assets" />
+	</ItemGroup>
+</Project>

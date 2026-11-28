@@ -60,12 +60,8 @@
 			<HintPath>$(StationeersDllDir)/netstandard.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
-		<Reference Include="netstandard">
+		<Reference Include="UnityEngine.UI">
 			<HintPath>$(StationeersDllDir)/UnityEngine.UI.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
-		<Reference Include="Assembly-CSharp">
-			<HintPath>$(StationeersDllDir)/Assembly-CSharp.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
 		<Reference Include="Assembly-CSharp">
@@ -89,8 +85,8 @@
 	</Target>
 	<Target Name="PrintPaths" BeforeTargets="BeforeBuild">
 		<Message Importance="High" Text="StationeersDllDir: $(StationeersDllDir)" />
-		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and $(StationeersDirectory) == ''" Text="Could not find Stationeers automatically, set the path manually in Main.props" />
-		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and $(StationeersDirectory) != ''" Text="Could not find Stationeers at '$(StationeersDirectory)', remove or fix the manual entry in Main.props" />
-		<Warning Text="Found Stationeesr dll files DLLs at $(StationeersDllDir)" />
+		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and $(StationeersDirectory) == ''" Text="Could not find Stationeers automatically, set the path manually in Signage.props" />
+		<Error Condition="!Exists('$(StationeersDllDir)/Assembly-CSharp.dll') and $(StationeersDirectory) != ''" Text="Could not find Stationeers at '$(StationeersDirectory)', remove or fix the manual entry in Signage.props" />
+		<Message Importance="Normal" Text="Found Stationeers DLLs at $(StationeersDllDir)" />
 	</Target>
 </Project>

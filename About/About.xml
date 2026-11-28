@@ -5,7 +5,7 @@
 >
 	<ModID />
 	<Name>Signage</Name>
-	<Author>Aelita</Author>
+	<Author>Snowy</Author>
 	<Version>1.0.0</Version>
 	<Description>[h1]Signage[/h1]
 
@@ -39,6 +39,7 @@
 		[*]Initial release
 		[/list]
 	</ChangeLog>
+	<WorkshopHandle>3847450807</WorkshopHandle>
 	<Tags>
 		<Tag>Mod</Tag>
 	</Tags>

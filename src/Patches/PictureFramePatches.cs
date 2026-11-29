@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
@@ -59,12 +62,9 @@ public static class PictureFramePatches {
 		if (savedData is SignagePictureSaveData data) {
 			PictureFrameController controller = __instance.GetComponent<PictureFrameController>();
 			if (controller != null) {
-				controller.SourceKind = data.SourceKind >= 0 && data.SourceKind <= byte.MaxValue
-					&& Enum.IsDefined(typeof(PictureSourceKind), (byte)data.SourceKind)
-					? (PictureSourceKind)data.SourceKind
-					: PictureSourceKind.Builtin;
+				controller.SourceKind = PictureSanitizer.SanitizeSourceKind(data.SourceKind);
 				controller.ImageHash = data.ImageHash ?? string.Empty;
-				controller.DecalScale = ClampDecalScale(data.DecalScale);
+				controller.DecalScale = DecalVisuals.ClampScale(data.DecalScale);
 				if (controller.SourceKind == PictureSourceKind.CustomBlob || controller.IsDecal) {
 					controller.ApplyCurrentPicture();
 				}
@@ -88,25 +88,18 @@ public static class PictureFramePatches {
 	private static void DeserializeOnJoinPostfix(Thing __instance, RocketBinaryReader reader) {
 		if (__instance is PictureFrame pf) {
 			byte rawKind = reader.ReadByte();
-			PictureSourceKind kind = Enum.IsDefined(typeof(PictureSourceKind), rawKind)
-				? (PictureSourceKind)rawKind
-				: PictureSourceKind.Builtin;
+			PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(rawKind);
 			string hash = reader.ReadString() ?? string.Empty;
 			float decalScale = reader.ReadSingle();
 			PictureFrameController controller = pf.GetComponent<PictureFrameController>();
 			if (controller != null) {
 				controller.SourceKind = kind;
 				controller.ImageHash = hash;
-				controller.DecalScale = ClampDecalScale(decalScale);
+				controller.DecalScale = DecalVisuals.ClampScale(decalScale);
 				if (kind == PictureSourceKind.CustomBlob || controller.IsDecal) {
 					controller.ApplyCurrentPicture();
 				}
 			}
 		}
 	}
-
-	private static float ClampDecalScale(float raw) =>
-		(!float.IsNaN(raw) && !float.IsInfinity(raw) && raw > 0f)
-			? Mathf.Clamp(raw, PictureFrameController.MinDecalScale, PictureFrameController.MaxDecalScale)
-			: 1f;
 }

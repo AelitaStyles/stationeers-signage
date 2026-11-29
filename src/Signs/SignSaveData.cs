@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Xml.Serialization;
 using Assets.Scripts.Objects;
 
@@ -27,6 +30,9 @@ public class SignSaveData : StructureSaveData {
 	public string FrontBadgeCode = string.Empty;
 
 	[XmlElement]
+	public int FrontBorderStyle;
+
+	[XmlElement]
 	public bool BackEnabled = true;
 
 	[XmlElement]
@@ -43,6 +49,9 @@ public class SignSaveData : StructureSaveData {
 
 	[XmlElement]
 	public string BackBadgeCode = string.Empty;
+
+	[XmlElement]
+	public int BackBorderStyle;
 
 	[XmlElement]
 	public float InternalBatteryCharge;
@@ -73,4 +82,10 @@ public class SignSaveData : StructureSaveData {
 
 	[XmlElement]
 	public string BackPictureHash = string.Empty;
+
+	/// <summary>
+	/// 0 = v1.0.0 custom TransitPalette indices; 1 = vanilla Stationeers ColorType indices.
+	/// </summary>
+	[XmlElement]
+	public int BadgePaletteVersion;
 }

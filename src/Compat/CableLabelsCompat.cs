@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections;
 using System.Reflection;
@@ -55,12 +58,13 @@ public static class CableLabelsCompat {
 		_textTextureField = AccessTools.Field(targetType, "_textTexture");
 
 		try {
-			PatchIfFound(harmony, AccessTools.Method(targetType, "Awake"), postfix: nameof(CableLabelAwakePostfix));
-			PatchIfFound(harmony, AccessTools.Method(targetType, "ChangeText", new[] { typeof(string) }), prefix: nameof(CableLabelChangeTextPrefix));
-			PatchIfFound(harmony, AccessTools.Method(targetType, "Draw", new[] { typeof(string) }), prefix: nameof(CableLabelDrawPrefix));
-			PatchIfFound(harmony, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(CableLabelOnRenamedPrefix));
-			PatchIfFound(harmony, AccessTools.Method(targetType, "OnFinishedThingSync"), postfix: nameof(CableLabelOnFinishedSyncPostfix));
-			PatchIfFound(harmony, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(CableLabelDeserializeSavePostfix));
+			Type holder = typeof(CableLabelsCompat);
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "Awake"), postfix: nameof(CableLabelAwakePostfix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.DeclaredMethod(targetType, "ChangeText", new[] { typeof(string) }), prefix: nameof(CableLabelChangeTextPrefix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.DeclaredMethod(targetType, "Draw", new[] { typeof(string) }), prefix: nameof(CableLabelDrawPrefix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(CableLabelOnRenamedPrefix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "OnFinishedThingSync"), postfix: nameof(CableLabelOnFinishedSyncPostfix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(CableLabelDeserializeSavePostfix));
 
 			_installed = true;
 			SignagePlugin.Log?.LogInfo("Cable Labels mod detected — enabled enhanced CableLabel support.");
@@ -69,15 +73,10 @@ public static class CableLabelsCompat {
 		}
 	}
 
-	private static void PatchIfFound(Harmony harmony, MethodInfo target, string prefix = null, string postfix = null) {
-		if (target == null) return;
-		HarmonyMethod pre = prefix != null ? new HarmonyMethod(typeof(CableLabelsCompat), prefix) : null;
-		HarmonyMethod post = postfix != null ? new HarmonyMethod(typeof(CableLabelsCompat), postfix) : null;
-		harmony.Patch(target, prefix: pre, postfix: post);
+	private static void CableLabelAwakePostfix(Thing __instance) {
+		if (!IsCableLabel(__instance) || __instance is not Device device) return;
+		SignPatches.AttachStripLabel(device, _textTextureField);
 	}
-
-	private static void CableLabelAwakePostfix(Device __instance) =>
-		SignPatches.AttachStripLabel(__instance, _textTextureField);
 
 	private static bool CableLabelChangeTextPrefix() => false;
 
@@ -86,12 +85,18 @@ public static class CableLabelsCompat {
 		return false;
 	}
 
-	private static bool CableLabelOnRenamedPrefix(Device __instance) =>
-		SignPatches.HandleOnRenamed(__instance);
+	private static bool CableLabelOnRenamedPrefix(Thing __instance) {
+		if (!IsCableLabel(__instance) || __instance is not Device device) return true;
+		return SignPatches.HandleOnRenamed(device);
+	}
 
-	private static void CableLabelOnFinishedSyncPostfix(Device __instance) =>
-		SignPatches.HandleOnFinishedThingSync(__instance);
+	private static void CableLabelOnFinishedSyncPostfix(Thing __instance) {
+		if (!IsCableLabel(__instance) || __instance is not Device device) return;
+		SignPatches.HandleOnFinishedThingSync(device);
+	}
 
-	private static void CableLabelDeserializeSavePostfix(Device __instance, ThingSaveData savedData) =>
-		SignPatches.HandleDeserializeSave(__instance, savedData);
+	private static void CableLabelDeserializeSavePostfix(Thing __instance, ThingSaveData savedData) {
+		if (!IsCableLabel(__instance) || __instance is not Device device) return;
+		SignPatches.HandleDeserializeSave(device, savedData);
+	}
 }

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections.Generic;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
@@ -118,6 +121,77 @@ public static class TextureUtility {
 			return -1;
 		}
 		return thing.CustomColor != null && thing.CustomColor.IsSet ? thing.CustomColor.Index : -1;
+	}
+
+	/// <summary>
+	/// Enables Standard-shader emission on <paramref name="material"/> with the given colour and optional mask.
+	/// </summary>
+	public static void SetEmission(Material material, Color color, Texture emissionMap = null, bool emissiveIsBlack = true) {
+		if (material == null) return;
+		material.EnableKeyword("_EMISSION");
+		material.globalIlluminationFlags = emissiveIsBlack
+			? MaterialGlobalIlluminationFlags.EmissiveIsBlack
+			: MaterialGlobalIlluminationFlags.None;
+		if (material.HasProperty(EmissionMapId)) {
+			material.SetTexture(EmissionMapId, emissionMap);
+		}
+		if (material.HasProperty(EmissionColorId)) {
+			material.SetColor(EmissionColorId, color);
+		}
+	}
+
+	/// <summary>
+	/// Disables Standard-shader emission and clears any bound emission colour and mask.
+	/// </summary>
+	public static void ClearEmission(Material material) {
+		if (material == null) return;
+		if (material.HasProperty(EmissionColorId)) {
+			material.SetColor(EmissionColorId, Color.black);
+		}
+		if (material.HasProperty(EmissionMapId)) {
+			material.SetTexture(EmissionMapId, null);
+		}
+		material.DisableKeyword("_EMISSION");
+	}
+
+	/// <summary>
+	/// Centre-crops a texture into a square, rotates it 90 degrees clockwise, and returns a new non-readable Texture2D.
+	/// Used to compensate for 1x1 flag meshes whose UVs are rotated 90 degrees counter-clockwise.
+	/// </summary>
+	public static Texture2D CreateRotatedSquareCover(Texture2D source, int size = 512) {
+		Texture2D readable = CopyToReadable(source);
+		if (readable == null) return null;
+		try {
+			int srcW = readable.width;
+			int srcH = readable.height;
+			Color32[] srcPx = readable.GetPixels32();
+			Color32[] square = new Color32[size * size];
+
+			int cropSide = Mathf.Min(srcW, srcH);
+			int x0 = (srcW - cropSide) / 2;
+			int y0 = (srcH - cropSide) / 2;
+			for (int y = 0; y < size; y++) {
+				int sy = y0 + (y * cropSide) / size;
+				int dstRow = y * size;
+				int srcRow = sy * srcW;
+				for (int x = 0; x < size; x++) {
+					int sx = x0 + (x * cropSide) / size;
+					square[dstRow + x] = srcPx[srcRow + sx];
+				}
+			}
+
+			Color32[] rotated = PixelDrawing.RotateSquare90CW(square, size);
+			Texture2D dst = new(size, size, TextureFormat.RGBA32, mipChain: true) {
+				wrapMode = TextureWrapMode.Clamp,
+				filterMode = FilterMode.Trilinear,
+				anisoLevel = 4
+			};
+			dst.SetPixels32(rotated);
+			dst.Apply(updateMipmaps: true, makeNoLongerReadable: true);
+			return dst;
+		} finally {
+			Object.Destroy(readable);
+		}
 	}
 
 	/// <summary>

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Signage.Icons;
 using TMPro;
 using UnityEngine;
@@ -31,6 +34,10 @@ public struct SignFaceLayout {
 	public RectInt StationCircleCodeRect;
 	public string StationCircleCode;
 	public string StationLineLabel;
+
+	public SignBorderStyle BorderStyle;
+	public bool RoundLeftCorners;
+	public bool RoundRightCorners;
 }
 
 /// <summary>
@@ -42,11 +49,24 @@ public static class SignLayoutCalculator {
 	/// <summary>
 	/// Calculates all active element rects for a face of the given pixel size and layout mode.
 	/// </summary>
-	public static SignFaceLayout Compute(int width, int height, SignLayoutMode layoutMode, SignFaceState face) {
+	public static SignFaceLayout Compute(
+		int width,
+		int height,
+		SignLayoutMode layoutMode,
+		SignFaceState face,
+		bool roundLeftCorners = true,
+		bool roundRightCorners = true
+	) {
 		SignFaceLayout layout = default;
 		if (!face.Enabled || width <= 0 || height <= 0) {
 			return layout;
 		}
+
+		bool isStrip = layoutMode == SignLayoutMode.StripLabel;
+		layout.BorderStyle = face.BorderStyle;
+		bool allowRounding = !isStrip && layoutMode != SignLayoutMode.Station2x1;
+		layout.RoundLeftCorners = allowRounding && roundLeftCorners;
+		layout.RoundRightCorners = allowRounding && roundRightCorners;
 
 		if (layoutMode == SignLayoutMode.Station2x1) {
 			ComputeStation(width, height, face, ref layout);
@@ -54,16 +74,48 @@ public static class SignLayoutCalculator {
 		}
 
 		bool isWide = layoutMode is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.StripLabel;
-		bool isStrip = layoutMode == SignLayoutMode.StripLabel;
+
+		// When a non-station sign has a border, inset the inner layout area so icons and text clear the frame
+		// (including the raised bottom casing notch on standard/flag signs).
+		int insetX = 0;
+		int insetTop = 0;
+		int insetBottom = 0;
+		if (face.HasBorder) {
+			int minDim = Mathf.Min(width, height);
+			int border = isStrip
+				? Mathf.Max(12, Mathf.RoundToInt(minDim * 0.085f))
+				: Mathf.Max(14, Mathf.RoundToInt(minDim * 0.06f));
+			int pad = isStrip ? 2 : 6;
+			insetX = border + pad;
+			insetTop = border + pad;
+			bool hasNotch = layout.RoundLeftCorners || layout.RoundRightCorners;
+			insetBottom = (hasNotch ? border + Mathf.RoundToInt(minDim * 0.042f) : border) + pad;
+		}
+
+		int innerW = Mathf.Max(16, width - insetX * 2);
+		int innerH = Mathf.Max(16, height - insetTop - insetBottom);
 
 		if (!isWide) {
-			Compute1x1(width, height, face, ref layout);
+			Compute1x1(innerW, innerH, face, ref layout);
 		} else {
-			ComputeWide(width, height, isStrip, face, ref layout);
+			ComputeWide(innerW, innerH, isStrip, face, ref layout);
+		}
+
+		if (insetX > 0 || insetBottom > 0) {
+			OffsetRects(ref layout, insetX, insetBottom);
 		}
 
 		return layout;
 	}
+
+	private static void OffsetRects(ref SignFaceLayout layout, int dx, int dy) {
+		if (layout.HasText) layout.TextRect = Offset(layout.TextRect, dx, dy);
+		if (layout.HasHero) layout.HeroRect = Offset(layout.HeroRect, dx, dy);
+		if (layout.HasArrow) layout.ArrowRect = Offset(layout.ArrowRect, dx, dy);
+		if (layout.HasBadgeText) layout.BadgeTextRect = Offset(layout.BadgeTextRect, dx, dy);
+	}
+
+	private static RectInt Offset(RectInt r, int dx, int dy) => new(r.x + dx, r.y + dy, r.width, r.height);
 
 	private static void ComputeStation(int width, int height, SignFaceState face, ref SignFaceLayout layout) {
 		int barH = Mathf.RoundToInt(height * 0.37f);
@@ -162,14 +214,14 @@ public static class SignLayoutCalculator {
 		bool hasArrow = face.Arrow != ArrowDirection.None;
 		bool arrowOnLeft = face.Arrow is ArrowDirection.Left or ArrowDirection.UpLeft or ArrowDirection.DownLeft;
 
-		int outerPadX = isStrip ? Mathf.RoundToInt(height * 0.10f) : Mathf.RoundToInt(width * 0.055f);
-		int textPadY = Mathf.RoundToInt(height * (isStrip ? 0.15f : 0.17f));
+		int outerPadX = isStrip ? Mathf.RoundToInt(height * 0.05f) : Mathf.RoundToInt(width * 0.055f);
+		int textPadY = Mathf.RoundToInt(height * (isStrip ? 0.07f : 0.17f));
 		int textH = height - textPadY * 2;
-		int gap = isStrip ? Mathf.RoundToInt(height * 0.08f) : Mathf.RoundToInt(width * 0.032f);
+		int gap = isStrip ? Mathf.RoundToInt(height * 0.07f) : Mathf.RoundToInt(width * 0.032f);
 
 		if (hasHero && hasText && hasArrow) {
-			int heroBox = Mathf.RoundToInt(height * (isStrip ? 0.60f : 0.56f));
-			int arrowBox = Mathf.RoundToInt(height * (isStrip ? 0.38f : 0.30f));
+			int heroBox = Mathf.RoundToInt(height * (isStrip ? 0.74f : 0.56f));
+			int arrowBox = Mathf.RoundToInt(height * (isStrip ? 0.48f : 0.30f));
 			int heroY = (height - heroBox) / 2;
 			int arrowY = (height - arrowBox) / 2;
 			int textW = width - outerPadX * 2 - heroBox - arrowBox - gap * 2;
@@ -204,9 +256,9 @@ public static class SignLayoutCalculator {
 		}
 
 		if (hasHero && hasText) {
-			int heroBox = Mathf.RoundToInt(height * (isStrip ? 0.66f : 0.64f));
+			int heroBox = Mathf.RoundToInt(height * (isStrip ? 0.78f : 0.64f));
 			int heroY = (height - heroBox) / 2;
-			int iconGap = isStrip ? Mathf.RoundToInt(height * 0.10f) : Mathf.RoundToInt(width * 0.04f);
+			int iconGap = isStrip ? Mathf.RoundToInt(height * 0.08f) : Mathf.RoundToInt(width * 0.04f);
 			int heroX = outerPadX;
 			int textX = heroX + heroBox + iconGap;
 			int textW = width - outerPadX - textX;

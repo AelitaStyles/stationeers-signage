@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using Assets.Scripts;
@@ -176,18 +179,11 @@ public static class SignCasingAtlas {
 		bool emitLed = ledState is BatteryLedState.Red or BatteryLedState.Yellow or BatteryLedState.Green or BatteryLedState.Blue;
 		if (emitLed) {
 			Texture2D mask = GetOrCreateLedEmissionMask(w, h);
-			mat.EnableKeyword("_EMISSION");
-			mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-			if (mat.HasProperty(TextureUtility.EmissionMapId)) mat.SetTexture(TextureUtility.EmissionMapId, mask);
-			if (mat.HasProperty(TextureUtility.EmissionColorId)) {
-				Color c = ledColor;
-				float boost = ledState == BatteryLedState.Blue ? 1.8f : 1.35f;
-				mat.SetColor(TextureUtility.EmissionColorId, c * boost);
-			}
+			Color c = ledColor;
+			float boost = ledState == BatteryLedState.Blue ? 1.8f : 1.35f;
+			TextureUtility.SetEmission(mat, c * boost, mask, emissiveIsBlack: true);
 		} else {
-			if (mat.HasProperty(TextureUtility.EmissionColorId)) mat.SetColor(TextureUtility.EmissionColorId, Color.black);
-			if (mat.HasProperty(TextureUtility.EmissionMapId)) mat.SetTexture(TextureUtility.EmissionMapId, null);
-			mat.DisableKeyword("_EMISSION");
+			TextureUtility.ClearEmission(mat);
 		}
 
 		CachedMaterials[key] = mat;

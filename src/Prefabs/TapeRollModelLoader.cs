@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
@@ -25,11 +28,11 @@ public static class TapeRollModelLoader {
 		GameObject prefabAsset = SignageAssetBundle.FindAssetByNames(bundle, "TapeRoll", "ItemTapeRoll", "DuctTapeRoll", "Tape");
 		if (prefabAsset == null) return false;
 
-		PrefabUtils.StripMeshComponents(tapeKit.gameObject);
+		PrefabUtility.StripMeshComponents(tapeKit.gameObject);
 
 		GameObject modelRoot = Object.Instantiate(prefabAsset, tapeKit.transform, false);
 		modelRoot.name = SignageAssetBundle.BundleRootName;
-		PrefabUtils.SetLayerRecursively(modelRoot, tapeKit.gameObject.layer);
+		PrefabUtility.SetLayerRecursively(modelRoot, tapeKit.gameObject.layer);
 
 		Shader playerStandard = Shader.Find("Standard");
 		bool isPatterned = rollStyle != TapeStyle.Solid;
@@ -60,7 +63,7 @@ public static class TapeRollModelLoader {
 						if (m.mainTexture == null) m.color = new Color(0.56f, 0.43f, 0.29f, 1f);
 						if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
 						if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
-						ClearEmission(m);
+						TextureUtility.ClearEmission(m);
 					} else {
 						if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
 						if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.22f);
@@ -78,7 +81,7 @@ public static class TapeRollModelLoader {
 							m.mainTexture = null;
 							m.color = TapeStrip.DefaultDaylight;
 						}
-						ClearEmission(m);
+						TextureUtility.ClearEmission(m);
 					}
 				}
 				updated[i] = m;
@@ -87,8 +90,8 @@ public static class TapeRollModelLoader {
 			ReplaceWithCylindricalRollMesh(mr, mats.Length, coreSlot, sidesSlot, surfaceSlot);
 		}
 
-		PrefabUtils.FitBoundsToModel(tapeKit, modelRoot);
-		PrefabUtils.RebuildThingRenderers(tapeKit, allRenderers);
+		PrefabUtility.FitBoundsToModel(tapeKit, modelRoot);
+		PrefabUtility.RebuildThingRenderers(tapeKit, allRenderers);
 		return true;
 	}
 
@@ -131,17 +134,11 @@ public static class TapeRollModelLoader {
 				}
 
 				if (isGlow && isSurface && isPatterned && patternMask != null) {
-					m.EnableKeyword("_EMISSION");
-					m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-					if (m.HasProperty(TextureUtility.EmissionMapId)) m.SetTexture(TextureUtility.EmissionMapId, patternMask);
-					if (m.HasProperty(TextureUtility.EmissionColorId)) m.SetColor(TextureUtility.EmissionColorId, Color.white * 0.26f);
+					TextureUtility.SetEmission(m, Color.white * 0.26f, patternMask, emissiveIsBlack: true);
 				} else if (p1 != PhosphorColorId.None) {
-					m.EnableKeyword("_EMISSION");
-					m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-					if (m.HasProperty(TextureUtility.EmissionMapId)) m.SetTexture(TextureUtility.EmissionMapId, null);
-					if (m.HasProperty(TextureUtility.EmissionColorId)) m.SetColor(TextureUtility.EmissionColorId, sideGlowColor * 0.24f);
+					TextureUtility.SetEmission(m, sideGlowColor * 0.24f, emissionMap: null, emissiveIsBlack: true);
 				} else {
-					ClearEmission(m);
+					TextureUtility.ClearEmission(m);
 				}
 			}
 		}
@@ -169,12 +166,6 @@ public static class TapeRollModelLoader {
 			|| m.IndexOf("band", StringComparison.OrdinalIgnoreCase) >= 0
 			|| g.IndexOf("surface", StringComparison.OrdinalIgnoreCase) >= 0
 			|| !isSides;
-	}
-
-	private static void ClearEmission(Material m) {
-		m.DisableKeyword("_EMISSION");
-		if (m.HasProperty(TextureUtility.EmissionColorId)) m.SetColor(TextureUtility.EmissionColorId, Color.black);
-		if (m.HasProperty(TextureUtility.EmissionMapId)) m.SetTexture(TextureUtility.EmissionMapId, null);
 	}
 
 	private const int RollSegments = 32;

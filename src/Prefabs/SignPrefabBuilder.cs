@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Reagents;
@@ -11,8 +14,11 @@ namespace Signage.Prefabs;
 /// Builds and registers Standard and Backlit Sign kits and all flat/flag layout variants.
 /// </summary>
 internal static class SignPrefabBuilder {
+	/// <summary>
+	/// Builds and registers all standard and backlit sign kits and layout variants.
+	/// </summary>
 	public static void BuildAll() {
-		MultiConstructor baseKit = Prefab.Find<MultiConstructor>(PrefabRegistry.KitSignStandardName);
+		MultiConstructor baseKit = Prefab.Find<MultiConstructor>(PrefabRegistry.KitSignStandard);
 		Sign baseSign1x1 = Prefab.Find<Sign>("StructureSign1x1");
 		Sign baseSign2x1 = Prefab.Find<Sign>("StructureSign2x1");
 
@@ -21,7 +27,7 @@ internal static class SignPrefabBuilder {
 			return;
 		}
 
-		MultiConstructor backlitKit = PrefabUtils.CloneKit(baseKit, PrefabRegistry.KitSignBacklitName, "Kit (Backlit Sign)");
+		MultiConstructor backlitKit = PrefabUtility.CloneKit(baseKit, PrefabRegistry.KitSignBacklit, "Kit (Backlit Sign)");
 		List<Structure> stdConstructables = new();
 		List<Structure> backlitConstructables = new();
 
@@ -74,7 +80,7 @@ internal static class SignPrefabBuilder {
 
 		baseKit.Constructables = stdConstructables;
 		backlitKit.Constructables = backlitConstructables;
-		PrefabUtils.RegisterCraftableDynamicThing(backlitKit, MachineTier.TierOne);
+		PrefabUtility.RegisterCraftableDynamicThing(backlitKit, MachineTier.TierOne);
 	}
 
 	private static Sign CreateVariant(
@@ -113,7 +119,7 @@ internal static class SignPrefabBuilder {
 		}
 
 		Prefab.RegisterExisting(sign);
-		PrefabUtils.RegisterSourcePrefab(sign);
+		PrefabUtility.RegisterSourcePrefab(sign);
 		return sign;
 	}
 

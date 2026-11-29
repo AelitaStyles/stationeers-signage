@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Utilities;
@@ -13,6 +16,14 @@ internal static class DecalVisuals {
 	public const float BaseDecalSize = 1.0f;
 	public const float MinDecalScale = 0.25f;
 	public const float MaxDecalScale = 4.0f;
+
+	/// <summary>
+	/// Clamps a raw serialized or network decal scale to a safe positive range (defaulting to 1.0).
+	/// </summary>
+	public static float ClampScale(float raw) =>
+		(!float.IsNaN(raw) && !float.IsInfinity(raw) && raw > 0f)
+			? Mathf.Clamp(raw, MinDecalScale, MaxDecalScale)
+			: 1f;
 
 	/// <summary>
 	/// Scales the decal quad and selection collider to match the texture's natural aspect ratio and DecalScale.

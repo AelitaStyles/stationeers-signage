@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.IO;
 using System.Reflection;
@@ -6,19 +9,18 @@ using UnityEngine;
 namespace Signage.Prefabs;
 
 /// <summary>
-/// Loads and caches the embedded/on-disk Signage AssetBundle (Assets/signage.assets)
-/// and resolves prefab assets by candidate names.
+/// Loads and caches the embedded Signage AssetBundle (Signage.Assets.signage.assets)
+/// and resolves prefab assets by name.
 /// </summary>
 internal static class SignageAssetBundle {
 	public const string BundleRootName = "Signage_BundleModel";
 	private const string BundleFileName = "signage.assets";
-	private const string BundleDiskPath = "Assets/" + BundleFileName;
 	private const string EmbeddedBundleResource = "Signage.Assets." + BundleFileName;
 
 	private static AssetBundle _cachedBundle;
 
 	/// <summary>
-	/// Returns the loaded Signage AssetBundle, loading from memory, disk, or embedded resource once.
+	/// Returns the loaded Signage AssetBundle, loading from the embedded assembly resource once.
 	/// </summary>
 	public static AssetBundle Load() {
 		if (_cachedBundle != null) return _cachedBundle;
@@ -30,16 +32,7 @@ internal static class SignageAssetBundle {
 			}
 		}
 
-		string modDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? string.Empty;
-		string diskPath = Path.Combine(modDir, BundleDiskPath);
-		if (File.Exists(diskPath)) {
-			_cachedBundle = AssetBundle.LoadFromFile(diskPath);
-			if (_cachedBundle != null) {
-				return _cachedBundle;
-			}
-		}
-
-		byte[] data = PrefabUtils.ReadEmbeddedResource(Assembly.GetExecutingAssembly(), EmbeddedBundleResource);
+		byte[] data = PrefabUtility.ReadEmbeddedResource(Assembly.GetExecutingAssembly(), EmbeddedBundleResource);
 		if (data != null) {
 			_cachedBundle = AssetBundle.LoadFromMemory(data);
 		}

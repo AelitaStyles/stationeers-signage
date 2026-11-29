@@ -1,9 +1,13 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using Assets.Scripts.Objects;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
 using LaunchPadBooster;
+using Signage.Circuitboards;
 using Signage.Compat;
 using Signage.Config;
 using Signage.Icons;
@@ -49,6 +53,7 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 			BoosterMod.AddSaveDataType<SignagePictureSaveData>();
 			BoosterMod.AddSaveDataType<TapeStripSaveData>();
 			BoosterMod.AddSaveDataType<TapeRollSaveData>();
+			BoosterMod.AddSaveDataType<SignageCircuitboardSaveData>();
 			SignageNetwork.Register(BoosterMod);
 
 			typeof(Prefab).GetEvent("OnPrefabsLoaded")?.AddEventHandler(null, (Action)PrefabRegistry.RegisterAllPrefabs);
@@ -56,6 +61,7 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 			HarmonyInstance = new Harmony(PluginGuid);
 			HarmonyInstance.PatchAll();
 			CableLabelsCompat.TryInstall(HarmonyInstance);
+			ModularConsoleCompat.TryInstall(HarmonyInstance);
 		} catch (Exception ex) {
 			Log.LogError($"Error during Awake: {ex}");
 		}

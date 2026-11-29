@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using Signage.Icons;
@@ -11,7 +14,7 @@ namespace Signage.UI;
 
 /// <summary>
 /// Native uGUI modal opened with the Labeller on Icon, Navigation, Flag, Station,
-/// Pipe Label, and Cable Label signs.
+/// Pipe Label, Cable Label, and Modular Consoles label plate signs.
 /// </summary>
 public sealed class SignPickerUI : ModalWindowBase {
 	protected override string InputStateKey => "SignageSignPicker";
@@ -126,7 +129,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 		BuildArrowSection(panel);
 		BuildIconSection(panel);
 		BuildBadgeSection(panel);
-		SignageUiHelpers.CreateCancelConfirmFooter(panel, Close, ApplyAndClose);
+		ModalBuilder.CreateCancelConfirmFooter(panel, Close, ApplyAndClose);
 
 		_modalRoot.SetActive(false);
 	}
@@ -138,16 +141,16 @@ public sealed class SignPickerUI : ModalWindowBase {
 
 		_flagControlsRow = ModalBuilder.CreateRow(panel, "FlagControls", 30f, 8f);
 		_enableCheckbox = ButtonBuilder.CreateCheckbox(_flagControlsRow.transform, "Show Face", OnEnableCheckboxChanged);
-		SignageUiHelpers.AddFlexSpacer(_flagControlsRow.transform);
+		UiPrimitives.AddFlexSpacer(_flagControlsRow.transform);
 		_copyOtherFaceBtn = ButtonBuilder.Create(_flagControlsRow.transform, "Copy Back", CopyOtherFace, height: 28f, width: 124f);
 		_copyOtherFaceLabel = _copyOtherFaceBtn.GetComponentInChildren<TextMeshProUGUI>();
 
-		_disabledNotice = SignageUiHelpers.CreateRecessedBox(panel, "DisabledNotice", 52f, flexibleHeight: false);
-		SignageUiHelpers.CreateCenteredOverlayLabel(_disabledNotice.transform, "Face hidden.", padX: 12f, padY: 4f);
+		_disabledNotice = ModalBuilder.CreateRecessedBox(panel, "DisabledNotice", 52f, flexibleHeight: false);
+		ModalBuilder.CreateOverlayLabel(_disabledNotice.transform, "Face hidden.", paddingX: 12f, paddingY: 4f);
 	}
 
 	private void BuildTextSection(Transform panel) {
-		_textSection = SignageUiHelpers.CreateSection(panel, "TextSection");
+		_textSection = ModalBuilder.CreateSection(panel, "TextSection");
 		_textInput = InputFieldBuilder.Create(_textSection.transform, "Sign text", 128, height: 88f, multiLine: true);
 		_textInput.onValueChanged.AddListener(val => {
 			SignFaceState f = GetCurrentDraft();
@@ -157,7 +160,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	}
 
 	private void BuildArrowSection(Transform panel) {
-		_arrowSection = SignageUiHelpers.CreateSection(panel, "ArrowSection");
+		_arrowSection = ModalBuilder.CreateSection(panel, "ArrowSection");
 		_arrowDropdown = DropdownBuilder.Create(_arrowSection.transform, GetArrowDropdownOptions(), idx => {
 			SignFaceState f = GetCurrentDraft();
 			f.Arrow = (ArrowDirection)idx;
@@ -166,9 +169,9 @@ public sealed class SignPickerUI : ModalWindowBase {
 	}
 
 	private void BuildIconSection(Transform panel) {
-		_iconSection = SignageUiHelpers.CreateSection(panel, "IconSection");
+		_iconSection = ModalBuilder.CreateSection(panel, "IconSection");
 		_iconSearchInput = InputFieldBuilder.Create(_iconSection.transform, "Search", 48, height: 32f, multiLine: false);
-		SignageUiHelpers.AttachSearchIcon(_iconSearchInput);
+		InputFieldBuilder.AttachSearchIcon(_iconSearchInput);
 		_iconSearchInput.onValueChanged.AddListener(ApplyIconSearchFilter);
 
 		var (_, iconContent, _) = ScrollAreaBuilder.Create(_iconSection.transform, 184f, useGrid: true, cellSize: new Vector2(73f, 54f), columns: 6);
@@ -199,7 +202,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	}
 
 	private void BuildBadgeSection(Transform panel) {
-		_badgeSection = SignageUiHelpers.CreateSection(panel, "LineBadgeSection");
+		_badgeSection = ModalBuilder.CreateSection(panel, "LineBadgeSection");
 		_badgeHeader = ModalBuilder.CreateSectionHeader(_badgeSection.transform, "Circle Label");
 
 		_stationCircleRow = ModalBuilder.CreateRow(_badgeSection.transform, "StationCircleRow", 34f, 10f);
@@ -237,9 +240,9 @@ public sealed class SignPickerUI : ModalWindowBase {
 		});
 
 		GameObject swatchRow = ModalBuilder.CreateRow(_badgeSection.transform, "BadgeSwatchRow", 28f, 5f);
-		for (int i = 0; i < TransitPalette.Count; i++) {
+		for (int i = 0; i < TransitPalette.SelectableCount; i++) {
 			int capturedIdx = i;
-			Image border = SignageUiHelpers.CreateColorSwatchButton(swatchRow.transform, TransitPalette.Swatches[i].Color, () => {
+			Image border = ButtonBuilder.CreateColorSwatch(swatchRow.transform, TransitPalette.GetColor(i), () => {
 				SignFaceState f = GetCurrentDraft();
 				f.BadgeColorIndex = capturedIdx;
 				SetCurrentDraft(f);
@@ -315,7 +318,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	private void SyncUiFromDraft() {
 		if (_target == null) return;
 
-		string ownerName = _target.Owner?.DisplayName;
+		string ownerName = _target.OwnerStructure?.DisplayName;
 		_titleLabel.text = !string.IsNullOrEmpty(ownerName)
 			? ownerName.ToUpperInvariant()
 			: "SIGN";
@@ -405,7 +408,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 			_badgeCodeInput.gameObject.SetActive(showBadgeControls);
 		}
 		foreach (var (idx, border) in _badgeSwatches) {
-			border.color = idx == activeBadge ? UiTheme.AccentOrange : SignageUiHelpers.SwatchBorderColor;
+			border.color = idx == activeBadge ? UiTheme.AccentOrange : UiTheme.SwatchBorder;
 		}
 
 		SignIconId highlightedIcon = circlePicked ? SignIconId.Circle : face.Icon;

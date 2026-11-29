@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Signage.Networking;
@@ -25,6 +28,9 @@ internal interface IPicturePickerTarget {
 	void ApplyDecalScaleOnly(float decalScale);
 }
 
+/// <summary>
+/// Adapts a vanilla <see cref="PictureFrame"/> or Signage Picture Decal to <see cref="IPicturePickerTarget"/>.
+/// </summary>
 internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 	private readonly PictureFrame _frame;
 	private readonly PictureFrameController _controller;
@@ -63,6 +69,9 @@ internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 	}
 }
 
+/// <summary>
+/// Adapts a Signage Picture Sign (flat or double-sided flag) to <see cref="IPicturePickerTarget"/>.
+/// </summary>
 internal sealed class PictureSignPickerTarget : IPicturePickerTarget {
 	private readonly SignController _sign;
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Threading;
 using Assets.Scripts;
 using Assets.Scripts.GridSystem;
@@ -34,10 +37,16 @@ public sealed class SignBacklitPower {
 
 	public bool WasPoweredByCableLastTick => _lastPoweredByCableOnTick >= GameManager.GameTickCount;
 
+	/// <summary>
+	/// Returns true when the sign is receiving cable power or has remaining backup battery charge.
+	/// </summary>
 	public bool HasPower(Device owner) =>
 		(WasPoweredByCableLastTick && owner != null && owner.PowerCableNetwork != null)
 		|| InternalBatteryCharge > 0.01f;
 
+	/// <summary>
+	/// Returns true when the backlit sign should currently illuminate.
+	/// </summary>
 	public bool IsLit(Device owner) {
 		if (owner == null || owner.IsCursor) {
 			return false;

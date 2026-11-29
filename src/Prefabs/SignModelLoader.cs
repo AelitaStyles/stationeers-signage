@@ -1,4 +1,8 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Signage.Signs;
@@ -13,6 +17,64 @@ namespace Signage.Prefabs;
 /// and normalises sign label face materials onto the player-build Standard shader.
 /// </summary>
 public static class SignModelLoader {
+	private static readonly ConcurrentDictionary<(Mesh Mesh, int Submesh), float> SubmeshAspectCache = new();
+
+	/// <summary>
+	/// Measures the physical UV aspect ratio (|dP/du| / |dP/dv|) of a readable label submesh,
+	/// returning <paramref name="defaultAspect"/> if the mesh is unreadable or degenerate.
+	/// </summary>
+	internal static float MeasureSubmeshUvAspect(
+		MeshRenderer renderer,
+		int submeshIndex,
+		float minAspect,
+		float maxAspect,
+		float defaultAspect
+	) {
+		if (renderer == null || submeshIndex < 0) return defaultAspect;
+		MeshFilter mf = renderer.GetComponent<MeshFilter>();
+		Mesh mesh = mf != null ? mf.sharedMesh : null;
+		if (mesh == null || !mesh.isReadable || submeshIndex >= mesh.subMeshCount) return defaultAspect;
+
+		var key = (mesh, submeshIndex);
+		if (SubmeshAspectCache.TryGetValue(key, out float cached)) return cached;
+
+		Vector3[] verts = mesh.vertices;
+		Vector2[] uvs = mesh.uv;
+		int[] tris = mesh.GetTriangles(submeshIndex);
+		if (verts == null || uvs == null || uvs.Length != verts.Length || tris == null || tris.Length < 3) {
+			SubmeshAspectCache[key] = defaultAspect;
+			return defaultAspect;
+		}
+
+		double sumDu = 0.0;
+		double sumDv = 0.0;
+		double totalWeight = 0.0;
+		for (int i = 0; i + 2 < tris.Length; i += 3) {
+			int i0 = tris[i];
+			int i1 = tris[i + 1];
+			int i2 = tris[i + 2];
+			Vector3 dp1 = verts[i1] - verts[i0];
+			Vector3 dp2 = verts[i2] - verts[i0];
+			Vector2 duv1 = uvs[i1] - uvs[i0];
+			Vector2 duv2 = uvs[i2] - uvs[i0];
+			float det = duv1.x * duv2.y - duv2.x * duv1.y;
+			float absDet = Mathf.Abs(det);
+			if (absDet < 1e-7f) continue;
+
+			float invDet = 1f / det;
+			Vector3 dPdu = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
+			Vector3 dPdv = (dp2 * duv1.x - dp1 * duv2.x) * invDet;
+			sumDu += dPdu.magnitude * absDet;
+			sumDv += dPdv.magnitude * absDet;
+			totalWeight += absDet;
+		}
+
+		float aspect = (totalWeight > 1e-7 && sumDv > 1e-7)
+			? Mathf.Clamp((float)(sumDu / sumDv), minAspect, maxAspect)
+			: defaultAspect;
+		SubmeshAspectCache[key] = aspect;
+		return aspect;
+	}
 
 	/// <summary>
 	/// Replaces the vanilla flat Sign mesh with the matching Flag or Backlit model from signage.assets.
@@ -55,7 +117,7 @@ public static class SignModelLoader {
 
 		GameObject modelRoot = Object.Instantiate(prefabAsset, sign.transform, false);
 		modelRoot.name = SignageAssetBundle.BundleRootName;
-		PrefabUtils.SetLayerRecursively(modelRoot, sign.gameObject.layer);
+		PrefabUtility.SetLayerRecursively(modelRoot, sign.gameObject.layer);
 
 		powerPortTransform = FindChildByNames(modelRoot.transform, "PowerPort", "Connection_Power", "PowerConnectorPort");
 
@@ -97,14 +159,19 @@ public static class SignModelLoader {
 		if (frontMr != null) {
 			EnsureLabelMaterialSlot(frontMr, frontMatIdx);
 			if (isFlag) {
-				frontUvFixed = NormalizeLabelFaceUvs(frontMr, frontMatIdx, sign.transform);
+				frontUvFixed = NormalizeLabelFaceUvs(frontMr, frontMatIdx, sign.transform, out bool frontMountOnLeft);
+				if (frontUvFixed) {
+					controller.FlagFrontMountOnLeft = frontMountOnLeft;
+				}
 			}
 			sign.MeshRenderer = frontMr;
 			sign.materialLabelIndex = frontMatIdx;
 		}
 		if (isFlag && backMr != null) {
 			EnsureLabelMaterialSlot(backMr, backMatIdx);
-			NormalizeLabelFaceUvs(backMr, backMatIdx, sign.transform);
+			if (NormalizeLabelFaceUvs(backMr, backMatIdx, sign.transform, out bool backMountOnLeft)) {
+				controller.FlagBackMountOnLeft = backMountOnLeft;
+			}
 			controller.BackFaceRenderer = backMr;
 			controller.BackMaterialIndex = backMatIdx;
 		}
@@ -112,13 +179,13 @@ public static class SignModelLoader {
 		// if the mesh isn't CPU-readable in the AssetBundle, rotate the composited texture 90 deg CW instead.
 		controller.RotateFaceTexture90CW = isFlag && !isWide && !frontUvFixed;
 
-		PrefabUtils.FitBoundsToModel(sign, modelRoot);
+		PrefabUtility.FitBoundsToModel(sign, modelRoot);
 
 		controller.UsesCustomAtlas = foundCasingAtlas;
 		MeshRenderer primaryVisualizer = allRenderers.Length > 0 ? allRenderers[0] : null;
 		sign.Blueprint = null;
-		PrefabUtils.ClearVanillaBuildStateVisuals(sign, primaryVisualizer);
-		PrefabUtils.RebuildThingRenderers(sign, allRenderers);
+		PrefabUtility.ClearVanillaBuildStateVisuals(sign, primaryVisualizer);
+		PrefabUtility.RebuildThingRenderers(sign, allRenderers);
 
 		SignCasingAtlas.ApplyCasingMaterial(controller);
 		return true;
@@ -145,9 +212,7 @@ public static class SignModelLoader {
 		if (mat.HasProperty("_BumpMap")) mat.SetTexture("_BumpMap", null);
 		if (mat.HasProperty("_MetallicGlossMap")) mat.SetTexture("_MetallicGlossMap", null);
 		if (mat.HasProperty("_SpecGlossMap")) mat.SetTexture("_SpecGlossMap", null);
-		if (mat.HasProperty(TextureUtility.EmissionColorId)) mat.SetColor(TextureUtility.EmissionColorId, Color.black);
-		if (mat.HasProperty(TextureUtility.EmissionMapId)) mat.SetTexture(TextureUtility.EmissionMapId, null);
-		mat.DisableKeyword("_EMISSION");
+		TextureUtility.ClearEmission(mat);
 		mat.DisableKeyword("_NORMALMAP");
 		mat.DisableKeyword("_METALLICGLOSSMAP");
 	}
@@ -173,7 +238,8 @@ public static class SignModelLoader {
 	/// Reprojects a flag sign label submesh's UVs directly from its 3D vertex positions and outward normal
 	/// in sign-root space so text and icons are always upright and unmirrored on both 1x1 and 2x1 flag models.
 	/// </summary>
-	private static bool NormalizeLabelFaceUvs(MeshRenderer mr, int submeshIndex, Transform signRoot) {
+	private static bool NormalizeLabelFaceUvs(MeshRenderer mr, int submeshIndex, Transform signRoot, out bool mountOnLeft) {
+		mountOnLeft = false;
 		MeshFilter mf = mr != null ? mr.GetComponent<MeshFilter>() : null;
 		Mesh srcMesh = mf != null ? mf.sharedMesh : null;
 		if (srcMesh == null || !srcMesh.isReadable || submeshIndex < 0 || submeshIndex >= srcMesh.subMeshCount) {
@@ -233,6 +299,8 @@ public static class SignModelLoader {
 		if (rSpan < 1e-4f || ySpan < 1e-4f) {
 			return false;
 		}
+		// The flat wall-mount flange sits on the opposite UV edge from the rounded tip.
+		mountOnLeft = Mathf.Abs(rMin) > Mathf.Abs(rMax);
 
 		// Clone once if this is still the original bundle asset; reuse if front face already cloned it.
 		Mesh targetMesh = srcMesh.name.EndsWith("_UprightUV", StringComparison.Ordinal)

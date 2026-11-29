@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using TMPro;

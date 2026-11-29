@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Objects;
@@ -13,7 +16,7 @@ namespace Signage.Patches;
 /// or flip 180 degrees vertically when aiming across opposite walls or moving from floor/ceiling to a wall.
 /// </summary>
 [HarmonyPatch]
-internal static class PlacementPatches {
+public static class PlacementPatches {
 	private static float _userRollDegrees;
 
 	private static bool IsUprightSignOrPicture(Structure structure) {

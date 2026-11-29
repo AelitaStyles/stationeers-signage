@@ -1,9 +1,13 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using LaunchPadBooster;
 using LaunchPadBooster.Networking;
+using Signage.Circuitboards;
 using Signage.Config;
 using Signage.Networking.Messages;
 using Signage.Paint;
@@ -30,13 +34,25 @@ public static class SignageNetwork {
 		mod.Networking.RegisterMessage<PictureBlobRequestMessage>();
 		mod.Networking.RegisterMessage<PictureBlobRelayMessage>();
 		mod.Networking.RegisterMessage<TapeColorMessage>();
+		mod.Networking.RegisterMessage<CircuitboardConfigMessage>();
+	}
+
+	/// <summary>
+	/// Broadcasts a Signage Console Circuitboard's serialized payload to connected peers.
+	/// </summary>
+	public static void SendCircuitboardConfig(CircuitboardBase board) {
+		if (board == null || board.Board == null) return;
+		SendToPeers(new CircuitboardConfigMessage {
+			ThingId = board.Board.ReferenceId,
+			Payload = board.SerializePayload() ?? string.Empty
+		});
 	}
 
 	/// <summary>
 	/// Broadcasts a sign or strip label's current configuration to connected peers.
 	/// </summary>
 	public static void SendSignConfig(SignController sign) {
-		if (sign == null || sign.Owner == null) return;
+		if (sign == null || sign.OwnerStructure == null) return;
 		SendToPeers(SignSerialization.CreateMessage(sign));
 	}
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Signage.Icons;
 using Signage.Paint;
 using Signage.Utilities;
@@ -39,7 +42,8 @@ public static class SignTextureCompositor {
 		Texture2D rasterizedStationCircleMask = null,
 		PhosphorColorId primaryPhosphor = PhosphorColorId.None,
 		PhosphorColorId secondaryPhosphor = PhosphorColorId.None,
-		bool rotate90CW = false
+		bool rotate90CW = false,
+		bool transparentBackground = false
 	) {
 		if (target == null) return;
 
@@ -57,7 +61,7 @@ public static class SignTextureCompositor {
 		Texture2D badgeMask = layout.HasBadgeText ? rasterizedBadgeMask : null;
 		Texture2D stationCircleMask = layout.HasStationCircleCode ? rasterizedStationCircleMask : null;
 
-		CompositePixels(target, width, height, layout, face, backgroundColor, fg, icon, textMask, badgeMask, stationCircleMask, arrow, isEmissionMask: false, rotate90CW, primaryPhosphor, secondaryPhosphor);
+		CompositePixels(target, width, height, layout, face, backgroundColor, fg, icon, textMask, badgeMask, stationCircleMask, arrow, isEmissionMask: false, rotate90CW, primaryPhosphor, secondaryPhosphor, transparentBackground);
 
 		if (emissionMaskTarget != null && isPhotoluminescent) {
 			Color maskBg = primaryPhosphor != PhosphorColorId.None
@@ -66,7 +70,7 @@ public static class SignTextureCompositor {
 			Color maskFg = secondaryPhosphor != PhosphorColorId.None
 				? PhosphorPalette.GetGlowColor(secondaryPhosphor)
 				: Color.black;
-			CompositePixels(emissionMaskTarget, width, height, layout, face, maskBg, maskFg, icon, textMask, badgeMask, stationCircleMask, arrow, isEmissionMask: true, rotate90CW, primaryPhosphor, secondaryPhosphor);
+			CompositePixels(emissionMaskTarget, width, height, layout, face, maskBg, maskFg, icon, textMask, badgeMask, stationCircleMask, arrow, isEmissionMask: true, rotate90CW, primaryPhosphor, secondaryPhosphor, transparentBackground: false);
 		}
 	}
 
@@ -86,19 +90,21 @@ public static class SignTextureCompositor {
 		bool isEmissionMask,
 		bool rotate90CW,
 		PhosphorColorId primaryPhosphor,
-		PhosphorColorId secondaryPhosphor
+		PhosphorColorId secondaryPhosphor,
+		bool transparentBackground
 	) {
 		Color32[] pixels = new Color32[width * height];
-		Color32 bg = bgColor;
-		bg.a = 255;
-		for (int i = 0; i < pixels.Length; i++) {
-			pixels[i] = bg;
+		if (!transparentBackground) {
+			PixelDrawing.Fill(pixels, new Color(bgColor.r, bgColor.g, bgColor.b, 1f));
 		}
 
 		if (face.Enabled) {
 			if (layout.HasStationStripe) {
 				RenderStation(pixels, width, height, layout, face, textMask, badgeMask, stationCircleMask, bgColor, fgColor, isEmissionMask, primaryPhosphor, secondaryPhosphor);
 			} else {
+				if (layout.BorderStyle != SignBorderStyle.None) {
+					DrawSignBorder(pixels, width, height, layout.BorderStyle, layout.RoundLeftCorners, layout.RoundRightCorners, fgColor);
+				}
 				if (layout.HasHero) {
 					DrawHeroElement(pixels, width, height, layout, face, icon, badgeMask, bgColor, fgColor, isEmissionMask, primaryPhosphor, secondaryPhosphor);
 				}
@@ -112,26 +118,11 @@ public static class SignTextureCompositor {
 		}
 
 		if (rotate90CW && width == height) {
-			pixels = RotateSquarePixels90CW(pixels, width);
+			pixels = PixelDrawing.RotateSquare90CW(pixels, width);
 		}
 
 		target.SetPixels32(pixels);
 		target.Apply(updateMipmaps: true, makeNoLongerReadable: false);
-	}
-
-	/// <summary>
-	/// Rotates a square bottom-up RGBA32 pixel buffer 90 degrees clockwise to compensate for meshes with 90-degree CCW UVs.
-	/// </summary>
-	internal static Color32[] RotateSquarePixels90CW(Color32[] src, int size) {
-		Color32[] dst = new Color32[src.Length];
-		for (int dy = 0; dy < size; dy++) {
-			int sx = size - 1 - dy;
-			int dstRow = dy * size;
-			for (int dx = 0; dx < size; dx++) {
-				dst[dstRow + dx] = src[dx * size + sx];
-			}
-		}
-		return dst;
 	}
 
 	private static void ResolveBadgeColors(
@@ -189,11 +180,26 @@ public static class SignTextureCompositor {
 		);
 		Color circleCodeColor = barFill;
 
-		DrawFilledRect(pixels, width, height, 0, 0, width, layout.StationStripeHeight, barFill);
+		PixelDrawing.FillRect(pixels, width, height, 0, 0, width, layout.StationStripeHeight, barFill);
+
+		if (layout.BorderStyle != SignBorderStyle.None && (!isEmissionMask || barFill.maxColorComponent > 0.01f)) {
+			int stripeH = layout.StationStripeHeight;
+			float lum = TextureUtility.GetLuminance(barFill);
+			Color stripeTint = !isEmissionMask && lum < 0.22f
+				? Color.Lerp(barFill, Color.white, 0.09f)
+				: Color.Lerp(barFill, Color.black, 0.11f);
+			if (layout.BorderStyle == SignBorderStyle.Hazard) {
+				int pitch = Mathf.Max(22, Mathf.RoundToInt(stripeH * 0.18f));
+				DrawHazardRect(pixels, width, height, 0, 0, width, stripeH, pitch, stripeTint);
+			} else {
+				int ruleH = Mathf.Max(6, Mathf.RoundToInt(stripeH * 0.08f));
+				PixelDrawing.FillRect(pixels, width, height, 0, stripeH - ruleH, width, ruleH, stripeTint);
+			}
+		}
 
 		if (layout.HasStationCircle) {
 			RectInt cr = layout.StationCircleRect;
-			DrawFilledCircle(pixels, width, height, cr.x + cr.width * 0.5f, cr.y + cr.height * 0.5f, cr.width * 0.48f, barText);
+			PixelDrawing.DrawDisc(pixels, width, height, cr.x + cr.width * 0.5f, cr.y + cr.height * 0.5f, cr.width * 0.48f, barText);
 
 			if (layout.HasStationCircleCode && circleCodeMask != null) {
 				RectInt ir = layout.StationCircleCodeRect;
@@ -238,7 +244,7 @@ public static class SignTextureCompositor {
 				out Color fill,
 				out Color codeFg
 			);
-			DrawFilledCircle(pixels, width, height, hr.x + hr.width * 0.5f, hr.y + hr.height * 0.5f, hr.width * 0.48f, fill);
+			PixelDrawing.DrawDisc(pixels, width, height, hr.x + hr.width * 0.5f, hr.y + hr.height * 0.5f, hr.width * 0.48f, fill);
 
 			if (layout.HasBadgeText && badgeMask != null) {
 				RectInt br = layout.BadgeTextRect;
@@ -255,36 +261,113 @@ public static class SignTextureCompositor {
 		}
 	}
 
-	private static void DrawFilledRect(Color32[] dst, int dstW, int dstH, int x, int y, int w, int h, Color color) {
-		Color32 c = color;
-		c.a = 255;
-		int x0 = Mathf.Clamp(x, 0, dstW);
-		int x1 = Mathf.Clamp(x + w, 0, dstW);
-		int y0 = Mathf.Clamp(y, 0, dstH);
-		int y1 = Mathf.Clamp(y + h, 0, dstH);
-		for (int py = y0; py < y1; py++) {
+	private static void DrawSignBorder(Color32[] dst, int dstW, int dstH, SignBorderStyle style, bool roundLeftCorners, bool roundRightCorners, Color color) {
+		int minDim = Mathf.Min(dstW, dstH);
+		bool striped = style == SignBorderStyle.Hazard;
+
+		if (!roundLeftCorners && !roundRightCorners) {
+			// Strip labels (Pipe Labels, Cable Labels, Modular Console plates) have sharp rectangular edges:
+			// draw flush to all four edges with zero outer margin so the interior uses the full strip area.
+			int band = Mathf.Max(12, Mathf.RoundToInt(minDim * 0.085f));
+			if (striped) {
+				int pitch = Mathf.Max(18, Mathf.RoundToInt(band * 1.45f));
+				DrawHazardRect(dst, dstW, dstH, 0, 0, dstW, band, pitch, color);
+				DrawHazardRect(dst, dstW, dstH, 0, dstH - band, dstW, band, pitch, color);
+				DrawHazardRect(dst, dstW, dstH, 0, band, band, dstH - band * 2, pitch, color);
+				DrawHazardRect(dst, dstW, dstH, dstW - band, band, band, dstH - band * 2, pitch, color);
+			} else {
+				PixelDrawing.FillRect(dst, dstW, dstH, 0, 0, dstW, band, color);
+				PixelDrawing.FillRect(dst, dstW, dstH, 0, dstH - band, dstW, band, color);
+				PixelDrawing.FillRect(dst, dstW, dstH, 0, band, band, dstH - band * 2, color);
+				PixelDrawing.FillRect(dst, dstW, dstH, dstW - band, band, band, dstH - band * 2, color);
+			}
+			return;
+		}
+
+		// Standard signs round all four corners; projecting Flag signs keep their wall-mount edge square
+		// and round only the outer free edge. Using per-side corner radius keeps the centerline continuous.
+		float border = Mathf.Max(14f, minDim * 0.06f);
+		float cornerRadius = minDim * 0.115f;
+		int pitchRounded = Mathf.Max(20, Mathf.RoundToInt(border * 1.45f));
+		int period = Mathf.Max(4, pitchRounded * 2);
+
+		float hx = dstW * 0.5f;
+		float hy = dstH * 0.5f;
+		float leftR = roundLeftCorners ? cornerRadius : 0f;
+		float rightR = roundRightCorners ? cornerRadius : 0f;
+
+		// Bottom-centre trapezoidal casing notch (measured in UV from the sign mesh:
+		// centred at hx, height 4.2% of minDim, top half-width 25.2%, bottom half-width 31.6%, ~33.3 deg shoulder).
+		float notchH = minDim * 0.042f;
+		float notchHalfTopW = minDim * 0.252f;
+		float notchRun = minDim * 0.064f;
+		float notchHyp = Mathf.Sqrt(notchRun * notchRun + notchH * notchH);
+		float notchNx = notchH / notchHyp;
+		float notchNy = notchRun / notchHyp;
+
+		int skipX0 = Mathf.CeilToInt(leftR + border + 1f);
+		int skipX1 = Mathf.FloorToInt(dstW - rightR - border - 1f);
+		int skipY0 = Mathf.CeilToInt(Mathf.Max(cornerRadius, notchH) + border + 2f);
+		int skipY1 = Mathf.FloorToInt(dstH - cornerRadius - border - 1f);
+
+		for (int py = 0; py < dstH; py++) {
+			float y = py + 0.5f;
+			float absY = Mathf.Abs(y - hy);
 			int row = py * dstW;
-			for (int px = x0; px < x1; px++) {
-				dst[row + px] = c;
+			bool inMiddleY = py >= skipY0 && py < skipY1;
+			bool checkNotch = y < notchH + border + 3f;
+
+			for (int px = 0; px < dstW; px++) {
+				if (inMiddleY && px >= skipX0 && px < skipX1) {
+					px = skipX1 - 1;
+					continue;
+				}
+
+				float x = px + 0.5f;
+				float absX = Mathf.Abs(x - hx);
+				float r = x < hx ? leftR : rightR;
+				float dx = absX - (hx - r);
+				float dy = absY - (hy - r);
+				float qx = dx > 0f ? dx : 0f;
+				float qy = dy > 0f ? dy : 0f;
+				float insideMax = Mathf.Max(dx, dy);
+				float sdf = Mathf.Sqrt(qx * qx + qy * qy) + (insideMax < 0f ? insideMax : 0f) - r;
+
+				if (checkNotch) {
+					float dTop = notchH - y;
+					float dSlope = (notchHalfTopW - absX) * notchNx + (notchH - y) * notchNy;
+					float dNotch = Mathf.Min(dTop, dSlope);
+					if (dNotch > sdf) {
+						sdf = dNotch;
+					}
+				}
+
+				float cov = Mathf.Clamp01(sdf + border + 0.75f);
+				if (cov <= 0.01f) continue;
+
+				if (!striped || (px + py) % period < pitchRounded) {
+					PixelDrawing.BlendPixel(dst, row + px, color, cov);
+				}
 			}
 		}
 	}
 
-	private static void DrawFilledCircle(Color32[] dst, int dstW, int dstH, float cx, float cy, float radius, Color color) {
-		int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - radius - 2f));
-		int x1 = Mathf.Min(dstW - 1, Mathf.CeilToInt(cx + radius + 2f));
-		int y0 = Mathf.Max(0, Mathf.FloorToInt(cy - radius - 2f));
-		int y1 = Mathf.Min(dstH - 1, Mathf.CeilToInt(cy + radius + 2f));
+	private static void DrawHazardRect(Color32[] dst, int dstW, int dstH, int x, int y, int w, int h, int pitch, Color color) {
+		int x0 = Mathf.Clamp(x, 0, dstW);
+		int x1 = Mathf.Clamp(x + w, 0, dstW);
+		int y0 = Mathf.Clamp(y, 0, dstH);
+		int y1 = Mathf.Clamp(y + h, 0, dstH);
+		int period = Mathf.Max(4, pitch * 2);
+		Color32 c = color;
+		c.a = 255;
 
-		for (int py = y0; py <= y1; py++) {
-			float dy = (py + 0.5f) - cy;
+		for (int py = y0; py < y1; py++) {
 			int row = py * dstW;
-			for (int px = x0; px <= x1; px++) {
-				float dx = (px + 0.5f) - cx;
-				float dist = Mathf.Sqrt(dx * dx + dy * dy);
-				float cov = Mathf.Clamp01(radius + 0.75f - dist);
-				if (cov <= 0.005f) continue;
-				BlendPixel(dst, row + px, color, cov);
+			for (int px = x0; px < x1; px++) {
+				int m = (px + py) % period;
+				if (m < pitch) {
+					dst[row + px] = c;
+				}
 			}
 		}
 	}
@@ -321,7 +404,7 @@ public static class SignTextureCompositor {
 				byte aByte = srcPixels[sy * srcW + sx].a;
 				if (aByte == 0) continue;
 
-				BlendPixel(dst, ty * dstW + tx, tint, aByte / 255f);
+				PixelDrawing.BlendPixel(dst, ty * dstW + tx, tint, aByte / 255f);
 			}
 		}
 	}
@@ -367,7 +450,7 @@ public static class SignTextureCompositor {
 						+ SampleMaskCoverage(srcPixels[row1 + sx0 + 1])) * 0.25f;
 					if (c <= 0.015f) continue;
 
-					BlendPixel(dst, ty * dstW + tx, tint, c);
+					PixelDrawing.BlendPixel(dst, ty * dstW + tx, tint, c);
 				}
 			} else {
 				int sy = Mathf.Clamp(Mathf.RoundToInt((y + 0.5f) / drawH * srcH - 0.5f), 0, srcH - 1);
@@ -380,7 +463,7 @@ public static class SignTextureCompositor {
 					float c = SampleMaskCoverage(srcPixels[row + sx]);
 					if (c <= 0.015f) continue;
 
-					BlendPixel(dst, ty * dstW + tx, tint, c);
+					PixelDrawing.BlendPixel(dst, ty * dstW + tx, tint, c);
 				}
 			}
 		}
@@ -392,13 +475,5 @@ public static class SignTextureCompositor {
 		if (sp.g > maxCh) maxCh = sp.g;
 		if (sp.b > maxCh) maxCh = sp.b;
 		return maxCh / 255f;
-	}
-
-	private static void BlendPixel(Color32[] dst, int idx, Color tint, float a) {
-		Color32 bg = dst[idx];
-		byte r = (byte)Mathf.Clamp(Mathf.RoundToInt(bg.r * (1f - a) + tint.r * 255f * a), 0, 255);
-		byte g = (byte)Mathf.Clamp(Mathf.RoundToInt(bg.g * (1f - a) + tint.g * 255f * a), 0, 255);
-		byte b = (byte)Mathf.Clamp(Mathf.RoundToInt(bg.b * (1f - a) + tint.b * 255f * a), 0, 255);
-		dst[idx] = new Color32(r, g, b, 255);
 	}
 }

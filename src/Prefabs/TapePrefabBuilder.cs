@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Reagents;
@@ -44,17 +47,20 @@ internal static class TapePrefabBuilder {
 		(TapeShape.End,                 1,  "End",                 "End")
 	};
 
+	/// <summary>
+	/// Builds and registers all Marking, Hazard, and Chevron tape kits and strip shapes.
+	/// </summary>
 	public static void BuildAll() {
-		MultiConstructor baseKit = Prefab.Find<MultiConstructor>(PrefabRegistry.KitSignStandardName);
+		MultiConstructor baseKit = Prefab.Find<MultiConstructor>(PrefabRegistry.KitSignStandard);
 		Sign baseSign1x1 = Prefab.Find<Sign>("StructureSign1x1");
 		if (baseKit == null || baseSign1x1 == null) return;
 
 		SmallGrid cableRef = Prefab.Find<SmallGrid>("StructureCableStraight");
 		int nonBlockingLayer = cableRef != null ? cableRef.gameObject.layer : baseSign1x1.gameObject.layer;
 
-		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitTapeName,        "Marking Tape", "StructureTape",        "Marking Tape", TapeStyle.Solid,        includeArrow: true);
-		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitHazardTapeName,  "Hazard Tape",  "StructureHazardTape",  "Hazard Tape",  TapeStyle.HazardStripe, includeArrow: false);
-		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitChevronTapeName, "Chevron Tape", "StructureChevronTape", "Chevron Tape", TapeStyle.Chevron,      includeArrow: false);
+		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitTape,        "Marking Tape", "StructureTape",        "Marking Tape", TapeStyle.Solid,        includeArrow: true);
+		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitHazardTape,  "Hazard Tape",  "StructureHazardTape",  "Hazard Tape",  TapeStyle.HazardStripe, includeArrow: false);
+		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitChevronTape, "Chevron Tape", "StructureChevronTape", "Chevron Tape", TapeStyle.Chevron,      includeArrow: false);
 	}
 
 	private static void RegisterKit(
@@ -68,7 +74,7 @@ internal static class TapePrefabBuilder {
 		TapeStyle rollStyle,
 		bool includeArrow
 	) {
-		MultiConstructor tapeKit = PrefabUtils.CloneKit(baseKit, kitPrefabName, kitDisplayName);
+		MultiConstructor tapeKit = PrefabUtility.CloneKit(baseKit, kitPrefabName, kitDisplayName);
 		tapeKit.MaxQuantity = 50;
 		tapeKit.PaintableMaterial = null;
 		tapeKit.CustomColor = new ColorSwatch();
@@ -99,7 +105,7 @@ internal static class TapePrefabBuilder {
 		}
 
 		tapeKit.Constructables = constructables;
-		PrefabUtils.RegisterCraftableDynamicThing(tapeKit, MachineTier.TierOne);
+		PrefabUtility.RegisterCraftableDynamicThing(tapeKit, MachineTier.TierOne);
 	}
 
 	private static void AddPiece(
@@ -139,7 +145,7 @@ internal static class TapePrefabBuilder {
 			sign.BuildStates[0].Tool.EntryQuantity = Mathf.Max(1, lengthCells);
 		}
 
-		PrefabUtils.StripMeshComponents(go);
+		PrefabUtility.StripMeshComponents(go);
 		sign.MeshRenderer = null;
 
 		Mesh mesh = TapeMeshBuilder.CreateTapeMesh(shape, TapeSurfaceOffset, lengthCells, planarHazardUvs: style == TapeStyle.HazardStripe);
@@ -171,14 +177,14 @@ internal static class TapePrefabBuilder {
 		strip.TapeRenderer = tapeMr;
 
 		sign.Blueprint = null;
-		PrefabUtils.ClearVanillaBuildStateVisuals(sign, tapeMr);
-		PrefabUtils.RebuildThingRenderers(sign, tapeMr);
+		PrefabUtility.ClearVanillaBuildStateVisuals(sign, tapeMr);
+		PrefabUtility.RebuildThingRenderers(sign, tapeMr);
 
 		if (owningKit.Thumbnail != null) {
 			sign.Thumbnail = owningKit.Thumbnail;
 		}
 		Prefab.RegisterExisting(sign);
-		PrefabUtils.RegisterSourcePrefab(sign);
+		PrefabUtility.RegisterSourcePrefab(sign);
 		list.Add(sign);
 	}
 }

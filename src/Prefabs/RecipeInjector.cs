@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Util;
@@ -7,30 +10,33 @@ using Signage.Paint;
 namespace Signage.Prefabs;
 
 /// <summary>
-/// Injects crafting recipes for Signage kits and Photoluminescent Spray Cans into
-/// Autolathe, ToolManufactory, and ElectronicsPrinter recipe tables.
+/// Injects crafting recipes for Signage kits, phosphor spray cans, and console circuitboards
+/// into Autolathe, ToolManufactory, and ElectronicsPrinter recipe tables.
 /// </summary>
 public static class RecipeInjector {
+	/// <summary>
+	/// Adds Signage recipes to the matching fabricator's recipe table if not already present.
+	/// </summary>
 	public static void InjectRecipes(DynamicThingRecipeComparable target) {
 		if (target == Autolathe.RecipeComparable) {
-			EnsureRecipe(target, PrefabRegistry.KitPictureFrameName, MachineTier.TierOne, new Recipe {
+			EnsureRecipe(target, PrefabRegistry.KitPictureFrame, MachineTier.TierOne, new Recipe {
 				Iron = 2,
 				Silicon = 1,
 				Time = 5f,
 				Energy = 100f
 			});
 		} else if (target == ToolManufactory.RecipeComparable) {
-			EnsureRecipe(target, PrefabRegistry.KitTapeName, MachineTier.TierOne, new Recipe {
+			EnsureRecipe(target, PrefabRegistry.KitTape, MachineTier.TierOne, new Recipe {
 				Iron = 2,
 				Time = 5f,
 				Energy = 500f
 			});
-			EnsureRecipe(target, PrefabRegistry.KitHazardTapeName, MachineTier.TierOne, new Recipe {
+			EnsureRecipe(target, PrefabRegistry.KitHazardTape, MachineTier.TierOne, new Recipe {
 				Iron = 2,
 				Time = 5f,
 				Energy = 500f
 			});
-			EnsureRecipe(target, PrefabRegistry.KitChevronTapeName, MachineTier.TierOne, new Recipe {
+			EnsureRecipe(target, PrefabRegistry.KitChevronTape, MachineTier.TierOne, new Recipe {
 				Iron = 2,
 				Time = 5f,
 				Energy = 500f
@@ -46,12 +52,52 @@ public static class RecipeInjector {
 				});
 			}
 		} else if (target == ElectronicsPrinter.RecipeComparable) {
-			EnsureRecipe(target, PrefabRegistry.KitSignBacklitName, MachineTier.TierOne, new Recipe {
+			EnsureRecipe(target, PrefabRegistry.KitSignBacklit, MachineTier.TierOne, new Recipe {
 				Iron = 3,
 				Copper = 2,
 				Gold = 1,
 				Time = 10f,
 				Energy = 250f
+			});
+			EnsureRecipe(target, CircuitboardPrefabBuilder.SignName, MachineTier.TierOne, new Recipe {
+				Copper = 5,
+				Gold = 5,
+				Time = 5f,
+				Energy = 100f
+			});
+			EnsureRecipe(target, CircuitboardPrefabBuilder.InfopointName, MachineTier.TierOne, new Recipe {
+				Copper = 5,
+				Gold = 5,
+				Silicon = 2,
+				Time = 5f,
+				Energy = 150f
+			});
+			EnsureRecipe(target, CircuitboardPrefabBuilder.LocalMapName, MachineTier.TierTwo, new Recipe {
+				Copper = 5,
+				Gold = 5,
+				Silicon = 5,
+				Electrum = 4,
+				Solder = 2,
+				Time = 15f,
+				Energy = 1000f
+			});
+			EnsureRecipe(target, CircuitboardPrefabBuilder.TrainTimetableName, MachineTier.TierTwo, new Recipe {
+				Copper = 5,
+				Gold = 5,
+				Silver = 2,
+				Solder = 2,
+				Time = 10f,
+				Energy = 500f
+			});
+			EnsureRecipe(target, CircuitboardPrefabBuilder.TransitMapName, MachineTier.TierTwo, new Recipe {
+				Copper = 5,
+				Gold = 5,
+				Silver = 5,
+				Electrum = 4,
+				Solder = 4,
+				Inconel = 2,
+				Time = 20f,
+				Energy = 1500f
 			});
 		}
 	}

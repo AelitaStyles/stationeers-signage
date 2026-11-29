@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections.Concurrent;
 using Assets.Scripts;
 using Assets.Scripts.GridSystem;
@@ -18,13 +21,12 @@ using UnityEngine;
 namespace Signage.Signs;
 
 /// <summary>
-/// Sibling component attached to Sign, Pipe Label, and Cable Label prefabs.
-/// Keeps the underlying vanilla/modded Device intact while adding icon/text/arrow/station
-/// compositing, picture streaming, dual-can &amp; phosphor spray painting, and backlit backup power.
+/// Sibling component attached to Sign, Pipe Label, Cable Label, and Modular Consoles label plate prefabs.
+/// Keeps the underlying vanilla or modded Structure intact while adding icon/text/arrow/station
+/// compositing, hazard borders, picture streaming, dual-can &amp; phosphor spray painting, and backlit power.
 /// </summary>
 public class SignController : MonoBehaviour, IPhosphorSurface {
 	private static readonly ConcurrentDictionary<Device, SignController> ControllersByDevice = new();
-	private static readonly ConcurrentDictionary<(Mesh Mesh, int Submesh), float> StripAspectCache = new();
 	private const float DefaultStripLabelAspect = 2.5f;
 
 	public SignLayoutMode LayoutMode = SignLayoutMode.Text1x1;
@@ -35,6 +37,8 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	public int BackMaterialIndex;
 	public bool UsesCustomAtlas;
 	public bool RotateFaceTexture90CW;
+	public bool FlagFrontMountOnLeft = true;
+	public bool FlagBackMountOnLeft;
 	public Light BacklightGlow;
 
 	/// <summary>
@@ -56,6 +60,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	public readonly SignBacklitPower BacklitPower = new();
 
 	public Device Owner { get; private set; }
+	public Structure OwnerStructure { get; private set; }
 	public MeshRenderer FrontFaceRenderer { get; private set; }
 	public int FrontMaterialIndex { get; private set; } = -1;
 
@@ -89,6 +94,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 
 	public bool IsWide => LayoutMode is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.Picture2x1 or SignLayoutMode.Station2x1 or SignLayoutMode.StripLabel;
 	public bool IsStripLabel => LayoutMode == SignLayoutMode.StripLabel;
+	public bool IsModularLabel => ModularConsoleCompat.IsModularLabel(OwnerStructure);
 	public bool IsIconSign => LayoutMode is SignLayoutMode.Icon1x1 or SignLayoutMode.IconArrow2x1;
 	public bool IsPictureSign => LayoutMode is SignLayoutMode.Picture1x1 or SignLayoutMode.Picture2x1;
 	public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
@@ -98,7 +104,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		&& (PrimaryPhosphor != PhosphorColorId.None || SecondaryPhosphor != PhosphorColorId.None);
 	public bool IsIlluminated => IsBacklit ? BacklitPower.IsLit(Owner) : IsPhotoluminescent;
 
-	bool IPhosphorSurface.IsSurfaceAlive => this != null && Owner != null && IsPhotoluminescent;
+	bool IPhosphorSurface.IsSurfaceAlive => this != null && OwnerStructure != null && IsPhotoluminescent;
 	Vector3 IPhosphorSurface.WorldPosition => transform.position;
 
 	/// <summary>
@@ -126,82 +132,40 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	}
 
 	private (int Width, int Height) GetCanvasSize() {
-		if (!IsStripLabel) {
+		if (!IsStripLabel && !IsModularLabel) {
 			return (IsWide ? 1024 : 512, 512);
 		}
-		float aspect = ResolveStripLabelAspect();
-		int height = Mathf.Clamp(Mathf.RoundToInt(1024f / aspect / 4f) * 4, 256, 512);
+		bool isModular = IsModularLabel;
+		float aspect = isModular && ModularConsoleCompat.TryGetLabelAspect(OwnerStructure, out float modAspect)
+			? modAspect
+			: SignModelLoader.MeasureSubmeshUvAspect(
+				FrontFaceRenderer,
+				FrontMaterialIndex,
+				isModular ? 0.8f : 1.5f,
+				isModular ? 6.5f : 5f,
+				DefaultStripLabelAspect
+			);
+		if (isModular && aspect <= 1.25f) {
+			return (512, 512);
+		}
+		int minH = isModular ? 160 : 256;
+		int height = Mathf.Clamp(Mathf.RoundToInt(1024f / aspect / 4f) * 4, minH, 512);
 		return (1024, height);
 	}
 
 	/// <summary>
-	/// Measures the physical UV aspect ratio (|dP/du| / |dP/dv|) of the label submesh when readable,
-	/// falling back to the vanilla Pipe Label surface ratio (~2.5:1) so icons and text never stretch.
+	/// Initialises textures, materials, defaults, and streaming hooks when the owning sign or label wakes.
 	/// </summary>
-	private float ResolveStripLabelAspect() {
-		if (FrontFaceRenderer == null || FrontMaterialIndex < 0) {
-			return DefaultStripLabelAspect;
-		}
-		MeshFilter mf = FrontFaceRenderer.GetComponent<MeshFilter>();
-		Mesh mesh = mf != null ? mf.sharedMesh : null;
-		if (mesh == null || !mesh.isReadable || FrontMaterialIndex >= mesh.subMeshCount) {
-			return DefaultStripLabelAspect;
-		}
-		var key = (mesh, FrontMaterialIndex);
-		if (StripAspectCache.TryGetValue(key, out float cached)) {
-			return cached;
-		}
-
-		Vector3[] verts = mesh.vertices;
-		Vector2[] uvs = mesh.uv;
-		int[] tris = mesh.GetTriangles(FrontMaterialIndex);
-		if (verts == null || uvs == null || uvs.Length != verts.Length || tris == null || tris.Length < 3) {
-			StripAspectCache[key] = DefaultStripLabelAspect;
-			return DefaultStripLabelAspect;
-		}
-
-		double sumDu = 0.0;
-		double sumDv = 0.0;
-		double totalWeight = 0.0;
-		for (int i = 0; i + 2 < tris.Length; i += 3) {
-			int i0 = tris[i];
-			int i1 = tris[i + 1];
-			int i2 = tris[i + 2];
-			Vector3 dp1 = verts[i1] - verts[i0];
-			Vector3 dp2 = verts[i2] - verts[i0];
-			Vector2 duv1 = uvs[i1] - uvs[i0];
-			Vector2 duv2 = uvs[i2] - uvs[i0];
-			float det = duv1.x * duv2.y - duv2.x * duv1.y;
-			float absDet = Mathf.Abs(det);
-			if (absDet < 1e-7f) continue;
-
-			float invDet = 1f / det;
-			Vector3 dPdu = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
-			Vector3 dPdv = (dp2 * duv1.x - dp1 * duv2.x) * invDet;
-			sumDu += dPdu.magnitude * absDet;
-			sumDv += dPdv.magnitude * absDet;
-			totalWeight += absDet;
-		}
-
-		float aspect = (totalWeight > 1e-7 && sumDv > 1e-7)
-			? Mathf.Clamp((float)(sumDu / sumDv), 1.5f, 5f)
-			: DefaultStripLabelAspect;
-		StripAspectCache[key] = aspect;
-		return aspect;
-	}
-
-	/// <summary>
-	/// Initialises textures, materials, defaults, and streaming hooks when the owning Device wakes.
-	/// </summary>
-	public void OnSignAwake(Device owner) {
-		Owner = owner;
-		if (owner != null) {
-			ControllersByDevice[owner] = this;
+	public void OnSignAwake(Structure owner) {
+		OwnerStructure = owner;
+		Owner = owner as Device;
+		if (Owner != null) {
+			ControllersByDevice[Owner] = this;
 		}
 		ResolveFrontSurface(owner);
 		TextureUtility.EnsureRendererPropertyDictionaries(owner);
 
-		if (IsBacklit && Owner.UsedPower <= 0f) {
+		if (IsBacklit && Owner != null && Owner.UsedPower <= 0f) {
 			Owner.UsedPower = 5f;
 		}
 
@@ -214,6 +178,9 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 				PictureStreamManager.RegisterSign(this);
 			} else {
 				(int w, int h) = GetCanvasSize();
+				if (ModularConsoleCompat.IsModularLabel(owner) && w == h) {
+					LayoutMode = SignLayoutMode.Icon1x1;
+				}
 
 				_frontTexture = CreateSignTexture(w, h);
 				if (_frontMaterial != null) {
@@ -231,7 +198,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		RefreshVisuals();
 	}
 
-	private void ApplyInitialDefaults(Device owner) {
+	private void ApplyInitialDefaults(Structure owner) {
 		if (_defaultsApplied) return;
 		_defaultsApplied = true;
 
@@ -260,20 +227,25 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		} else if (IsStripLabel) {
 			FrontFace.Text = owner is Label pipeLabel
 				? pipeLabel.DefaultString
-				: (CableLabelsCompat.IsCableLabel(owner) ? "Cable Label" : (owner.DisplayName ?? string.Empty));
+				: (CableLabelsCompat.IsCableLabel(owner)
+					? "Cable Label"
+					: (owner != null ? (owner.CustomName ?? owner.DisplayName ?? string.Empty) : string.Empty));
 		}
 	}
 
-	private void ResolveFrontSurface(Device owner) {
+	private void ResolveFrontSurface(Structure owner) {
 		if (owner is Sign sign) {
 			FrontFaceRenderer = sign.MeshRenderer;
 			FrontMaterialIndex = sign.materialLabelIndex;
 		} else if (owner is Label pipeLabel) {
 			FrontFaceRenderer = pipeLabel.MeshRenderer;
 			FrontMaterialIndex = pipeLabel.materialLabelIndex;
-		} else if (CableLabelsCompat.TryGetLabelSurface(owner, out MeshRenderer mr, out int matIdx)) {
+		} else if (CableLabelsCompat.TryGetLabelSurface(owner as Device, out MeshRenderer mr, out int matIdx)) {
 			FrontFaceRenderer = mr;
 			FrontMaterialIndex = matIdx;
+		} else if (ModularConsoleCompat.TryGetLabelSurface(owner, out MeshRenderer modMr, out int modIdx)) {
+			FrontFaceRenderer = modMr;
+			FrontMaterialIndex = modIdx;
 		} else {
 			FrontFaceRenderer = null;
 			FrontMaterialIndex = -1;
@@ -321,7 +293,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	}
 
 	private void Update() {
-		if (_needsDeferredRefresh && !GameManager.IsBatchMode && Owner != null && GameManager.GameState == GameState.Running) {
+		if (_needsDeferredRefresh && !GameManager.IsBatchMode && OwnerStructure != null && GameManager.GameState == GameState.Running) {
 			_needsDeferredRefresh = false;
 			RefreshVisuals();
 		}
@@ -359,7 +331,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		if (PrimaryPhosphor != PhosphorColorId.None) {
 			return PhosphorPalette.GetDaylightColor(PrimaryPhosphor);
 		}
-		int swatchIdx = TextureUtility.GetCustomColorIndex(Owner);
+		int swatchIdx = TextureUtility.GetCustomColorIndex(OwnerStructure);
 		if (swatchIdx >= 0) {
 			ColorSwatch swatch = GameManager.GetColorSwatch(swatchIdx);
 			if (swatch != null) {
@@ -389,7 +361,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	/// Re-renders sign faces, updates casing atlas &amp; LED state, and synchronises emission.
 	/// </summary>
 	public void RefreshVisuals() {
-		if (GameManager.IsBatchMode || Owner == null) {
+		if (GameManager.IsBatchMode || OwnerStructure == null) {
 			return;
 		}
 		if (GameManager.GameState != GameState.Running) {
@@ -432,9 +404,9 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 			}
 		}
 
-		RenderFace(_frontTexture, _frontEmissionTexture, FrontFace, bg, fgOverride, isGlow);
+		RenderFace(_frontTexture, _frontEmissionTexture, FrontFace, bg, fgOverride, isGlow, isBackFace: false);
 		if (IsFlagSign) {
-			RenderFace(_backTexture, _backEmissionTexture, BackFace, bg, fgOverride, isGlow);
+			RenderFace(_backTexture, _backEmissionTexture, BackFace, bg, fgOverride, isGlow, isBackFace: true);
 		}
 
 		FinalizeFrameVisuals(bg);
@@ -446,38 +418,33 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		SignFaceState face,
 		Color bg,
 		Color? fgOverride,
-		bool isGlow
+		bool isGlow,
+		bool isBackFace
 	) {
 		if (target == null) return;
 
-		SignFaceLayout layout = SignLayoutCalculator.Compute(target.width, target.height, LayoutMode, face);
+		bool isModular = IsModularLabel;
+		bool roundLeft = !isModular;
+		bool roundRight = !isModular;
+		if (IsFlagSign) {
+			bool mountOnLeft = isBackFace ? FlagBackMountOnLeft : FlagFrontMountOnLeft;
+			roundLeft = !mountOnLeft;
+			roundRight = mountOnLeft;
+		}
+		SignFaceLayout layout = SignLayoutCalculator.Compute(target.width, target.height, LayoutMode, face, roundLeft, roundRight);
 		Texture2D textMask = null;
 		Texture2D badgeMask = null;
 		Texture2D stationCircleMask = null;
 		try {
 			if (layout.HasText) {
-				textMask = SignTextRenderer.RenderTextMask(face.Text, layout.TextRect.width, layout.TextRect.height, layout.TextAlignment);
-				if (textMask == null && !string.IsNullOrWhiteSpace(face.Text)) {
-					ScheduleDeferredRefresh();
-				}
+				textMask = RenderMaskOrDefer(face.Text, layout.TextRect, layout.TextAlignment);
 			}
 			if (layout.HasBadgeText) {
 				string badgeText = IsStationSign ? layout.StationLineLabel : face.BadgeCode;
-				badgeMask = SignTextRenderer.RenderTextMask(badgeText, layout.BadgeTextRect.width, layout.BadgeTextRect.height, layout.BadgeTextAlignment);
-				if (badgeMask == null && !string.IsNullOrWhiteSpace(badgeText)) {
-					ScheduleDeferredRefresh();
-				}
+				badgeMask = RenderMaskOrDefer(badgeText, layout.BadgeTextRect, layout.BadgeTextAlignment);
 			}
 			if (layout.HasStationCircleCode) {
-				stationCircleMask = SignTextRenderer.RenderTextMask(
-					layout.StationCircleCode,
-					layout.StationCircleCodeRect.width,
-					layout.StationCircleCodeRect.height,
-					TextAlignmentOptions.Center
-				);
-				if (stationCircleMask == null && !string.IsNullOrWhiteSpace(layout.StationCircleCode)) {
-					ScheduleDeferredRefresh();
-				}
+				stationCircleMask = RenderMaskOrDefer(layout.StationCircleCode, layout.StationCircleCodeRect, TextAlignmentOptions.Center);
 			}
 
 			SignTextureCompositor.RenderFace(
@@ -493,7 +460,8 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 				rasterizedStationCircleMask: stationCircleMask,
 				primaryPhosphor: PrimaryPhosphor,
 				secondaryPhosphor: SecondaryPhosphor,
-				rotate90CW: RotateFaceTexture90CW
+				rotate90CW: RotateFaceTexture90CW,
+				transparentBackground: isModular && PrimaryPhosphor == PhosphorColorId.None
 			);
 		} finally {
 			if (textMask != null) Destroy(textMask);
@@ -502,53 +470,69 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		}
 	}
 
-	private void BindLiveMaterials(bool normalizeNew) {
-		if (FrontFaceRenderer == null && Owner != null) {
-			ResolveFrontSurface(Owner);
+	private Texture2D RenderMaskOrDefer(string text, RectInt rect, TextAlignmentOptions alignment) {
+		Texture2D mask = SignTextRenderer.RenderTextMask(text, rect.width, rect.height, alignment);
+		if (mask == null && !string.IsNullOrWhiteSpace(text)) {
+			ScheduleDeferredRefresh();
 		}
-		if (FrontFaceRenderer != null && FrontMaterialIndex >= 0) {
-			Material[] mats = FrontFaceRenderer.materials;
-			if (mats != null && FrontMaterialIndex < mats.Length) {
-				Material nextFront = mats[FrontMaterialIndex];
-				bool replaced = _frontMaterial != nextFront;
-				if (replaced) {
-					if (_frontMaterial != null) {
-						Destroy(_frontMaterial);
-					}
-					_boundFrontPictureSource = null;
-				}
-				_frontMaterial = nextFront;
-				if (replaced && normalizeNew && _frontMaterial != null) {
-					SignModelLoader.NormalizeLabelMaterial(_frontMaterial);
-				}
-				if (Owner is Sign ownerSign) {
-					ownerSign._material = _frontMaterial;
-				}
-				if (_frontTexture != null && _frontMaterial != null) {
-					_frontMaterial.mainTexture = _frontTexture;
-				}
-			}
+		return mask;
+	}
+
+	private void BindLiveMaterials(bool normalizeNew) {
+		if (FrontFaceRenderer == null && OwnerStructure != null) {
+			ResolveFrontSurface(OwnerStructure);
 		}
 
-		if (IsFlagSign && BackFaceRenderer != null) {
-			Material[] mats = BackFaceRenderer.materials;
-			if (mats != null && BackMaterialIndex >= 0 && BackMaterialIndex < mats.Length) {
-				Material nextBack = mats[BackMaterialIndex];
-				bool replaced = _backMaterial != nextBack;
-				if (replaced) {
-					if (_backMaterial != null) {
-						Destroy(_backMaterial);
-					}
-					_boundBackPictureSource = null;
-				}
-				_backMaterial = nextBack;
-				if (replaced && normalizeNew && _backMaterial != null) {
-					SignModelLoader.NormalizeLabelMaterial(_backMaterial);
-				}
-				if (_backTexture != null && _backMaterial != null) {
-					_backMaterial.mainTexture = _backTexture;
-				}
+		BindFaceMaterial(
+			FrontFaceRenderer,
+			FrontMaterialIndex,
+			ref _frontMaterial,
+			ref _boundFrontPictureSource,
+			_frontTexture,
+			normalizeNew: normalizeNew && !IsModularLabel
+		);
+		if (Owner is Sign ownerSign && _frontMaterial != null) {
+			ownerSign._material = _frontMaterial;
+		}
+
+		if (IsFlagSign) {
+			BindFaceMaterial(
+				BackFaceRenderer,
+				BackMaterialIndex,
+				ref _backMaterial,
+				ref _boundBackPictureSource,
+				_backTexture,
+				normalizeNew: normalizeNew
+			);
+		}
+	}
+
+	private static void BindFaceMaterial(
+		MeshRenderer renderer,
+		int materialIndex,
+		ref Material liveMaterial,
+		ref Texture2D boundPictureSource,
+		Texture2D faceTexture,
+		bool normalizeNew
+	) {
+		if (renderer == null || materialIndex < 0) return;
+		Material[] mats = renderer.materials;
+		if (mats == null || materialIndex >= mats.Length) return;
+
+		Material next = mats[materialIndex];
+		bool replaced = liveMaterial != next;
+		if (replaced) {
+			if (liveMaterial != null) {
+				Destroy(liveMaterial);
 			}
+			boundPictureSource = null;
+		}
+		liveMaterial = next;
+		if (replaced && normalizeNew && liveMaterial != null) {
+			SignModelLoader.NormalizeLabelMaterial(liveMaterial);
+		}
+		if (faceTexture != null && liveMaterial != null) {
+			liveMaterial.mainTexture = faceTexture;
 		}
 	}
 
@@ -596,7 +580,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		}
 
 		if (RotateFaceTexture90CW && tex != null && tex.width > 0 && tex.height > 0) {
-			Texture2D rotated = CreateRotatedSquarePicture(tex);
+			Texture2D rotated = TextureUtility.CreateRotatedSquareCover(tex, size: 512);
 			if (rotated != null) {
 				if (isBack) {
 					if (_backTexture != null) Destroy(_backTexture);
@@ -622,40 +606,6 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		mat.mainTexture = tex;
 		TextureUtility.ApplyCoverTiling(mat, tex, IsWide ? 2f : 1f);
 		return true;
-	}
-
-	private static Texture2D CreateRotatedSquarePicture(Texture2D src) {
-		const int size = 512;
-		Texture2D readable = TextureUtility.CopyToReadable(src);
-		if (readable == null) return null;
-		try {
-			int srcW = readable.width;
-			int srcH = readable.height;
-			Color32[] srcPx = readable.GetPixels32();
-			Color32[] square = new Color32[size * size];
-
-			// Centre-crop cover into a square before rotating 90 deg CW
-			int cropSide = Mathf.Min(srcW, srcH);
-			int x0 = (srcW - cropSide) / 2;
-			int y0 = (srcH - cropSide) / 2;
-			for (int y = 0; y < size; y++) {
-				int sy = y0 + (y * cropSide) / size;
-				int dstRow = y * size;
-				int srcRow = sy * srcW;
-				for (int x = 0; x < size; x++) {
-					int sx = x0 + (x * cropSide) / size;
-					square[dstRow + x] = srcPx[srcRow + sx];
-				}
-			}
-
-			Color32[] rotated = SignTextureCompositor.RotateSquarePixels90CW(square, size);
-			Texture2D dst = CreateSignTexture(size, size);
-			dst.SetPixels32(rotated);
-			dst.Apply(updateMipmaps: true, makeNoLongerReadable: true);
-			return dst;
-		} finally {
-			Destroy(readable);
-		}
 	}
 
 	/// <summary>
@@ -746,30 +696,15 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	private static void ApplyFaceEmission(Material mat, Texture2D faceTex, bool enabled, float intensity, bool isPhotoluminescent) {
 		if (mat == null) return;
 		if (enabled && intensity > 0.001f && faceTex != null) {
-			mat.EnableKeyword("_EMISSION");
-			mat.globalIlluminationFlags = isPhotoluminescent
-				? MaterialGlobalIlluminationFlags.EmissiveIsBlack
-				: MaterialGlobalIlluminationFlags.None;
-			if (mat.HasProperty(TextureUtility.EmissionMapId)) {
-				mat.SetTexture(TextureUtility.EmissionMapId, faceTex);
-			}
-			if (mat.HasProperty(TextureUtility.EmissionColorId)) {
-				mat.SetColor(TextureUtility.EmissionColorId, Color.white * intensity);
-			}
+			TextureUtility.SetEmission(mat, Color.white * intensity, faceTex, emissiveIsBlack: isPhotoluminescent);
 		} else {
-			if (mat.HasProperty(TextureUtility.EmissionColorId)) {
-				mat.SetColor(TextureUtility.EmissionColorId, Color.black);
-			}
-			if (mat.HasProperty(TextureUtility.EmissionMapId)) {
-				mat.SetTexture(TextureUtility.EmissionMapId, null);
-			}
-			mat.DisableKeyword("_EMISSION");
+			TextureUtility.ClearEmission(mat);
 		}
 	}
 
 	private void SyncPhosphorRegistration() {
 		if (GameManager.IsBatchMode) return;
-		bool shouldRun = IsPhotoluminescent && Owner != null && !Owner.IsCursor;
+		bool shouldRun = IsPhotoluminescent && OwnerStructure != null && !OwnerStructure.IsCursor;
 		if (shouldRun && !_phosphorRegistered) {
 			_lastLightSampleTime = Time.time;
 			_nextLightSampleTime = Time.time + UnityEngine.Random.Range(0.25f, 1.75f);
@@ -858,21 +793,33 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 
 	// --- Backlit power delegation ---
 
+	/// <summary>
+	/// Returns the watts drawn by this backlit sign on the given cable network.
+	/// </summary>
 	public float GetBacklitUsedPower(CableNetwork cableNetwork) =>
 		IsBacklit ? BacklitPower.GetUsedPower(Owner, cableNetwork) : 0f;
 
+	/// <summary>
+	/// Handles incoming power delivered to a backlit sign from its cable network.
+	/// </summary>
 	public void OnBacklitReceivePower(CableNetwork cableNetwork, float powerAdded) {
 		if (IsBacklit) {
 			BacklitPower.ReceivePower(Owner, cableNetwork, powerAdded, _lastBacklitLit, LastLedState);
 		}
 	}
 
+	/// <summary>
+	/// Advances backup-battery discharge and visual dirty state on each power tick.
+	/// </summary>
 	public void OnBacklitPowerTick() {
 		if (IsBacklit) {
 			BacklitPower.OnPowerTick(Owner, _lastBacklitLit, LastLedState);
 		}
 	}
 
+	/// <summary>
+	/// Re-evaluates lit and LED states after power or interactable changes.
+	/// </summary>
 	public void CheckBacklitPowerState() {
 		if (IsBacklit) {
 			BacklitPower.CheckState(Owner, _lastBacklitLit, LastLedState);

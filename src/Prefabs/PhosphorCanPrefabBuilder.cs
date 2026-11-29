@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
 using Reagents;
@@ -12,6 +15,9 @@ namespace Signage.Prefabs;
 /// side strips of ItemSprayCanRed while preserving the matte black body and white nozzle.
 /// </summary>
 internal static class PhosphorCanPrefabBuilder {
+	/// <summary>
+	/// Builds and registers all glow-in-the-dark phosphor spray can prefabs.
+	/// </summary>
 	public static void BuildAll() {
 		SprayCan sourceCan = FindSourceSprayCan();
 		if (sourceCan == null) {
@@ -116,10 +122,7 @@ internal static class PhosphorCanPrefabBuilder {
 					m.name = $"SignagePhosphorCanMat_{spec.Id}";
 					m.color = Color.white;
 					m.mainTexture = canAlbedo;
-					m.EnableKeyword("_EMISSION");
-					m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-					if (m.HasProperty("_EmissionMap")) m.SetTexture("_EmissionMap", canEmission);
-					if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.white * 0.24f);
+					TextureUtility.SetEmission(m, Color.white * 0.24f, canEmission);
 					mats[i] = m;
 					changed = true;
 				} else if (origPaint != null && (mats[i] == origPaint || (!string.IsNullOrEmpty(origPaintName) && mats[i].name == origPaintName))) {
@@ -127,10 +130,7 @@ internal static class PhosphorCanPrefabBuilder {
 					if (standard != null && (m.shader == null || m.shader.name == "Standard")) m.shader = standard;
 					m.name = $"SignagePhosphorStripMat_{spec.Id}";
 					m.color = spec.DaylightColor;
-					m.EnableKeyword("_EMISSION");
-					m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-					if (m.HasProperty("_EmissionMap")) m.SetTexture("_EmissionMap", null);
-					if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", spec.GlowColor * 0.24f);
+					TextureUtility.SetEmission(m, spec.GlowColor * 0.24f, emissionMap: null);
 					mats[i] = m;
 					changed = true;
 				}
@@ -147,7 +147,7 @@ internal static class PhosphorCanPrefabBuilder {
 			cameraRollDeg: -42f,
 			padRatio: 0.03f
 		);
-		PrefabUtils.RegisterCraftableDynamicThing(can, MachineTier.TierOne);
+		PrefabUtility.RegisterCraftableDynamicThing(can, MachineTier.TierOne);
 	}
 
 	private static void BuildRecoloredTextures(

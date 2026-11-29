@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
@@ -20,12 +23,14 @@ public sealed class SignConfigMessage : INetworkMessage {
 	public string FrontText;
 	public int FrontBadgeColor = -1;
 	public string FrontBadgeCode;
+	public byte FrontBorderStyle;
 	public bool BackEnabled;
 	public int BackIconId;
 	public int BackArrow;
 	public string BackText;
 	public int BackBadgeColor = -1;
 	public string BackBadgeCode;
+	public byte BackBorderStyle;
 	public int SecondaryColorIndex = -1;
 	public byte PrimaryPhosphor;
 	public byte SecondaryPhosphor;
@@ -44,12 +49,14 @@ public sealed class SignConfigMessage : INetworkMessage {
 		writer.WriteString(FrontText ?? string.Empty);
 		writer.WriteInt32(FrontBadgeColor);
 		writer.WriteString(FrontBadgeCode ?? string.Empty);
+		writer.WriteByte(FrontBorderStyle);
 		writer.WriteBoolean(BackEnabled);
 		writer.WriteInt32(BackIconId);
 		writer.WriteInt32(BackArrow);
 		writer.WriteString(BackText ?? string.Empty);
 		writer.WriteInt32(BackBadgeColor);
 		writer.WriteString(BackBadgeCode ?? string.Empty);
+		writer.WriteByte(BackBorderStyle);
 		writer.WriteInt32(SecondaryColorIndex);
 		writer.WriteByte(PrimaryPhosphor);
 		writer.WriteByte(SecondaryPhosphor);
@@ -69,12 +76,14 @@ public sealed class SignConfigMessage : INetworkMessage {
 		FrontText = reader.ReadString() ?? string.Empty;
 		FrontBadgeColor = reader.ReadInt32();
 		FrontBadgeCode = reader.ReadString() ?? string.Empty;
+		FrontBorderStyle = reader.ReadByte();
 		BackEnabled = reader.ReadBoolean();
 		BackIconId = reader.ReadInt32();
 		BackArrow = reader.ReadInt32();
 		BackText = reader.ReadString() ?? string.Empty;
 		BackBadgeColor = reader.ReadInt32();
 		BackBadgeCode = reader.ReadString() ?? string.Empty;
+		BackBorderStyle = reader.ReadByte();
 		SecondaryColorIndex = reader.ReadInt32();
 		PrimaryPhosphor = reader.ReadByte();
 		SecondaryPhosphor = reader.ReadByte();
@@ -87,8 +96,8 @@ public sealed class SignConfigMessage : INetworkMessage {
 	}
 
 	public void Process(long hostId) {
-		Device device = Thing.Find<Device>(ThingId);
-		SignController sign = device != null ? device.GetComponent<SignController>() : null;
+		Structure structure = Thing.Find<Structure>(ThingId);
+		SignController sign = structure != null ? structure.GetComponent<SignController>() : null;
 		if (sign == null) return;
 
 		if (NetworkManager.IsServer && sign.IsPictureSign) {

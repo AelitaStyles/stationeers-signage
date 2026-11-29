@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using Cysharp.Threading.Tasks;
 using Signage.Pictures;
@@ -46,6 +49,9 @@ internal sealed class PictureUrlPreviewController {
 		_preferAlpha = preferAlpha;
 	}
 
+	/// <summary>
+	/// Returns true when <paramref name="url"/> is an absolute HTTP or HTTPS URL with a host.
+	/// </summary>
 	public static bool IsValidHttpUrl(string url) {
 		if (string.IsNullOrWhiteSpace(url)) return false;
 		return Uri.TryCreate(url.Trim(), UriKind.Absolute, out Uri uri)
@@ -53,16 +59,25 @@ internal sealed class PictureUrlPreviewController {
 			&& !string.IsNullOrEmpty(uri.Host);
 	}
 
+	/// <summary>
+	/// Returns true when sanitized image bytes are already downloaded and ready for <paramref name="url"/>.
+	/// </summary>
 	public bool HasReadyPreviewFor(string url) =>
 		string.Equals((url ?? string.Empty).Trim(), PreviewedUrl, StringComparison.Ordinal)
 		&& PreviewedBytes != null
 		&& !string.IsNullOrEmpty(PreviewedHash);
 
+	/// <summary>
+	/// Cancels any in-flight preview download and clears the current preview texture.
+	/// </summary>
 	public void CancelAndClear() {
 		_generation++;
 		ClearPreviewVisuals();
 	}
 
+	/// <summary>
+	/// Starts a debounced (or immediate) preview fetch for <paramref name="rawUrl"/>.
+	/// </summary>
 	public void Trigger(string rawUrl, bool immediate) {
 		_generation++;
 		int gen = _generation;

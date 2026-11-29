@@ -1,6 +1,10 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Signage.Pictures;
+using Signage.Utilities;
 using UnityEngine;
 
 namespace Signage.Prefabs;
@@ -14,8 +18,11 @@ internal static class PictureDecalPrefabBuilder {
 	// Front quad sits at 0.1315 m (+1.5 mm) and backing quad 0.5 mm behind it at 0.1310 m (+1.0 mm).
 	private const float DecalSurfaceOffset = 0.1315f;
 
+	/// <summary>
+	/// Builds and registers the Flush Wall Decal kit and its 1x1 and 2x1 variants.
+	/// </summary>
 	public static void BuildAll() {
-		MultiConstructor picKit = Prefab.Find<MultiConstructor>(PrefabRegistry.KitPictureFrameName);
+		MultiConstructor picKit = Prefab.Find<MultiConstructor>(PrefabRegistry.KitPictureFrame);
 		if (picKit == null) {
 			SignagePlugin.Log?.LogWarning("ItemKitPictureFrame not found; skipping picture decal setup.");
 			return;
@@ -91,14 +98,14 @@ internal static class PictureDecalPrefabBuilder {
 			}
 			MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
 			if (srcMf != null && srcMf.sharedMesh != null) {
-				Bounds localBounds = PrefabUtils.TransformBounds(srcMr.transform, go.transform, srcMf.sharedMesh.bounds);
+				Bounds localBounds = PrefabUtility.TransformBounds(srcMr.transform, go.transform, srcMf.sharedMesh.bounds);
 				facingNegZ = Mathf.Abs(localBounds.min.z) > Mathf.Abs(localBounds.max.z);
 				float decalZ = facingNegZ ? -DecalSurfaceOffset : DecalSurfaceOffset;
 				localCenter = new Vector3(localBounds.center.x, localBounds.center.y, decalZ);
 			}
 		}
 
-		PrefabUtils.StripMeshComponents(go);
+		PrefabUtility.StripMeshComponents(go);
 
 		GameObject quadGo = new GameObject("FlushDecalQuad");
 		quadGo.layer = go.layer;
@@ -141,11 +148,11 @@ internal static class PictureDecalPrefabBuilder {
 
 		pf.Blueprint = null;
 		pf.PaintableMaterial = null;
-		PrefabUtils.ClearVanillaBuildStateVisuals(pf, quadMr);
-		PrefabUtils.RebuildThingRenderers(pf, quadMr, backMr);
+		PrefabUtility.ClearVanillaBuildStateVisuals(pf, quadMr);
+		PrefabUtility.RebuildThingRenderers(pf, quadMr, backMr);
 
 		Prefab.RegisterExisting(pf);
-		PrefabUtils.RegisterSourcePrefab(pf);
+		PrefabUtility.RegisterSourcePrefab(pf);
 		return pf;
 	}
 
@@ -195,9 +202,7 @@ internal static class PictureDecalPrefabBuilder {
 		mat.renderQueue = 2450;
 		mat.SetFloat("_Glossiness", 0.15f);
 		mat.SetFloat("_Metallic", 0f);
-		mat.DisableKeyword("_EMISSION");
-		if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", Color.black);
-		if (mat.HasProperty("_EmissionMap")) mat.SetTexture("_EmissionMap", null);
+		TextureUtility.ClearEmission(mat);
 		return mat;
 	}
 

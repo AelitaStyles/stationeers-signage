@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using Assets.Scripts;
 using Assets.Scripts.GridSystem;
@@ -191,15 +194,10 @@ public static class TapePatches {
 	private static void ApplySavedChannels(ITapeColorChannels target, int secondaryColorIndex, int rawPrimary, int rawSecondary) {
 		if (target == null) return;
 		target.SecondaryColorIndex = secondaryColorIndex;
-		target.PrimaryPhosphor = SanitizePhosphor(rawPrimary);
-		target.SecondaryPhosphor = SanitizePhosphor(rawSecondary);
+		target.PrimaryPhosphor = PhosphorPalette.Sanitize(rawPrimary);
+		target.SecondaryPhosphor = PhosphorPalette.Sanitize(rawSecondary);
 		target.RefreshColors();
 	}
-
-	private static PhosphorColorId SanitizePhosphor(int raw) =>
-		raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(PhosphorColorId), (byte)raw)
-			? (PhosphorColorId)raw
-			: PhosphorColorId.None;
 
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Thing), nameof(Thing.SerializeOnJoin))]

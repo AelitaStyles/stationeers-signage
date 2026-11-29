@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
+using System;
 using UnityEngine;
 
 namespace Signage.Paint;
@@ -74,6 +78,14 @@ public static class PhosphorPalette {
 	/// </summary>
 	public static Color GetGlowColor(PhosphorColorId id) =>
 		TryGet(id, out PhosphorSpec spec) ? spec.GlowColor : All[0].GlowColor;
+
+	/// <summary>
+	/// Clamps a raw serialized or network phosphor ID to a valid <see cref="PhosphorColorId"/>.
+	/// </summary>
+	public static PhosphorColorId Sanitize(int raw) =>
+		raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(PhosphorColorId), (byte)raw)
+			? (PhosphorColorId)raw
+			: PhosphorColorId.None;
 }
 
 /// <summary>

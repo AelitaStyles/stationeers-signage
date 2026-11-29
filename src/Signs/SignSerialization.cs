@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using Assets.Scripts.Networking;
 using Signage.Icons;
@@ -28,6 +31,7 @@ public static class SignSerialization {
 		data.FrontText = sign.FrontFace.Text ?? string.Empty;
 		data.FrontBadgeColor = sign.FrontFace.BadgeColorIndex;
 		data.FrontBadgeCode = sign.FrontFace.BadgeCode ?? string.Empty;
+		data.FrontBorderStyle = (int)sign.FrontFace.BorderStyle;
 
 		data.BackEnabled = sign.BackFace.Enabled;
 		data.BackIconId = (int)sign.BackFace.Icon;
@@ -35,6 +39,7 @@ public static class SignSerialization {
 		data.BackText = sign.BackFace.Text ?? string.Empty;
 		data.BackBadgeColor = sign.BackFace.BadgeColorIndex;
 		data.BackBadgeCode = sign.BackFace.BadgeCode ?? string.Empty;
+		data.BackBorderStyle = (int)sign.BackFace.BorderStyle;
 
 		data.InternalBatteryCharge = sign.BacklitPower.InternalBatteryCharge;
 		data.SecondaryColorIndex = sign.SecondaryColorIndex;
@@ -47,6 +52,7 @@ public static class SignSerialization {
 		data.BackPictureSource = (int)sign.BackPicture.Source;
 		data.BackPictureIndex = sign.BackPicture.BuiltinIndex;
 		data.BackPictureHash = sign.BackPicture.ImageHash ?? string.Empty;
+		data.BadgePaletteVersion = 1;
 	}
 
 	/// <summary>
@@ -55,35 +61,44 @@ public static class SignSerialization {
 	public static void ReadFromSaveData(SignController sign, SignSaveData data) {
 		if (sign == null || data == null) return;
 
+		int frontBadgeColor = data.BadgePaletteVersion < 1
+			? TransitPalette.MigrateLegacyIndex(data.FrontBadgeColor)
+			: data.FrontBadgeColor;
+		int backBadgeColor = data.BadgePaletteVersion < 1
+			? TransitPalette.MigrateLegacyIndex(data.BackBadgeColor)
+			: data.BackBadgeColor;
+
 		sign.FrontFace = SanitizeFace(
 			!sign.IsFlagSign || data.FrontEnabled,
 			data.FrontIconId,
 			data.FrontArrow,
 			data.FrontText,
-			data.FrontBadgeColor,
-			data.FrontBadgeCode
+			frontBadgeColor,
+			data.FrontBadgeCode,
+			data.FrontBorderStyle
 		);
 		sign.BackFace = SanitizeFace(
 			data.BackEnabled,
 			data.BackIconId,
 			data.BackArrow,
 			data.BackText,
-			data.BackBadgeColor,
-			data.BackBadgeCode
+			backBadgeColor,
+			data.BackBadgeCode,
+			data.BackBorderStyle
 		);
 
 		sign.BacklitPower.InternalBatteryCharge = ClampBatteryCharge(data.InternalBatteryCharge, sign.BacklitPower.MaxBatteryCharge);
 		sign.SecondaryColorIndex = data.SecondaryColorIndex;
-		sign.PrimaryPhosphor = SanitizePhosphor(data.PrimaryPhosphor);
-		sign.SecondaryPhosphor = SanitizePhosphor(data.SecondaryPhosphor);
+		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(data.PrimaryPhosphor);
+		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(data.SecondaryPhosphor);
 
 		sign.FrontPicture = new SignPictureFaceState {
-			Source = SanitizePictureSource(data.FrontPictureSource),
+			Source = PictureSanitizer.SanitizeSourceKind(data.FrontPictureSource),
 			BuiltinIndex = data.FrontPictureIndex,
 			ImageHash = data.FrontPictureHash ?? string.Empty
 		};
 		sign.BackPicture = new SignPictureFaceState {
-			Source = SanitizePictureSource(data.BackPictureSource),
+			Source = PictureSanitizer.SanitizeSourceKind(data.BackPictureSource),
 			BuiltinIndex = data.BackPictureIndex,
 			ImageHash = data.BackPictureHash ?? string.Empty
 		};
@@ -119,37 +134,58 @@ public static class SignSerialization {
 		sign.BackFace = ReadFace(reader);
 		sign.BacklitPower.InternalBatteryCharge = ClampBatteryCharge(reader.ReadSingle(), sign.BacklitPower.MaxBatteryCharge);
 		sign.SecondaryColorIndex = reader.ReadInt32();
-		sign.PrimaryPhosphor = SanitizePhosphor(reader.ReadByte());
-		sign.SecondaryPhosphor = SanitizePhosphor(reader.ReadByte());
+		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
+		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
 		sign.FrontPicture = new SignPictureFaceState {
-			Source = SanitizePictureSource(reader.ReadByte()),
+			Source = PictureSanitizer.SanitizeSourceKind(reader.ReadByte()),
 			BuiltinIndex = reader.ReadInt32(),
 			ImageHash = reader.ReadString() ?? string.Empty
 		};
 		sign.BackPicture = new SignPictureFaceState {
-			Source = SanitizePictureSource(reader.ReadByte()),
+			Source = PictureSanitizer.SanitizeSourceKind(reader.ReadByte()),
 			BuiltinIndex = reader.ReadInt32(),
 			ImageHash = reader.ReadString() ?? string.Empty
 		};
 	}
 
 	/// <summary>
+	/// Consumes a sign join-sync payload from <paramref name="reader"/> without applying it,
+	/// preventing stream desynchronisation if a target controller could not be attached.
+	/// </summary>
+	public static void SkipJoinStream(RocketBinaryReader reader) {
+		ReadFace(reader);
+		ReadFace(reader);
+		reader.ReadSingle();
+		reader.ReadInt32();
+		reader.ReadByte();
+		reader.ReadByte();
+		reader.ReadByte();
+		reader.ReadInt32();
+		reader.ReadString();
+		reader.ReadByte();
+		reader.ReadInt32();
+		reader.ReadString();
+	}
+
+	/// <summary>
 	/// Builds a network message snapshot from a sign's current state.
 	/// </summary>
 	public static SignConfigMessage CreateMessage(SignController sign) => new() {
-		ThingId = sign.Owner.ReferenceId,
+		ThingId = sign.OwnerStructure.ReferenceId,
 		FrontEnabled = sign.FrontFace.Enabled,
 		FrontIconId = (int)sign.FrontFace.Icon,
 		FrontArrow = (int)sign.FrontFace.Arrow,
 		FrontText = sign.FrontFace.Text ?? string.Empty,
 		FrontBadgeColor = sign.FrontFace.BadgeColorIndex,
 		FrontBadgeCode = sign.FrontFace.BadgeCode ?? string.Empty,
+		FrontBorderStyle = (byte)sign.FrontFace.BorderStyle,
 		BackEnabled = sign.BackFace.Enabled,
 		BackIconId = (int)sign.BackFace.Icon,
 		BackArrow = (int)sign.BackFace.Arrow,
 		BackText = sign.BackFace.Text ?? string.Empty,
 		BackBadgeColor = sign.BackFace.BadgeColorIndex,
 		BackBadgeCode = sign.BackFace.BadgeCode ?? string.Empty,
+		BackBorderStyle = (byte)sign.BackFace.BorderStyle,
 		SecondaryColorIndex = sign.SecondaryColorIndex,
 		PrimaryPhosphor = (byte)sign.PrimaryPhosphor,
 		SecondaryPhosphor = (byte)sign.SecondaryPhosphor,
@@ -171,7 +207,8 @@ public static class SignSerialization {
 			msg.FrontArrow,
 			msg.FrontText,
 			msg.FrontBadgeColor,
-			msg.FrontBadgeCode
+			msg.FrontBadgeCode,
+			msg.FrontBorderStyle
 		);
 		SignFaceState back = SanitizeFace(
 			msg.BackEnabled,
@@ -179,24 +216,25 @@ public static class SignSerialization {
 			msg.BackArrow,
 			msg.BackText,
 			msg.BackBadgeColor,
-			msg.BackBadgeCode
+			msg.BackBadgeCode,
+			msg.BackBorderStyle
 		);
 
 		if (sign.IsPictureSign) {
 			sign.FrontPicture = new SignPictureFaceState {
-				Source = SanitizePictureSource(msg.FrontPictureSource),
+				Source = PictureSanitizer.SanitizeSourceKind(msg.FrontPictureSource),
 				BuiltinIndex = msg.FrontPictureIndex,
 				ImageHash = msg.FrontPictureHash ?? string.Empty
 			};
 			sign.BackPicture = new SignPictureFaceState {
-				Source = SanitizePictureSource(msg.BackPictureSource),
+				Source = PictureSanitizer.SanitizeSourceKind(msg.BackPictureSource),
 				BuiltinIndex = msg.BackPictureIndex,
 				ImageHash = msg.BackPictureHash ?? string.Empty
 			};
 		}
 
-		sign.PrimaryPhosphor = SanitizePhosphor(msg.PrimaryPhosphor);
-		sign.SecondaryPhosphor = SanitizePhosphor(msg.SecondaryPhosphor);
+		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(msg.PrimaryPhosphor);
+		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(msg.SecondaryPhosphor);
 		sign.ApplyConfig(front, back, msg.SecondaryColorIndex, broadcast: false);
 	}
 
@@ -207,6 +245,7 @@ public static class SignSerialization {
 		writer.WriteString(face.Text ?? string.Empty);
 		writer.WriteInt32(face.BadgeColorIndex);
 		writer.WriteString(face.BadgeCode ?? string.Empty);
+		writer.WriteByte((byte)face.BorderStyle);
 	}
 
 	private static SignFaceState ReadFace(RocketBinaryReader reader) => SanitizeFace(
@@ -215,27 +254,21 @@ public static class SignSerialization {
 		reader.ReadInt32(),
 		reader.ReadString(),
 		reader.ReadInt32(),
-		reader.ReadString()
+		reader.ReadString(),
+		reader.ReadByte()
 	);
 
-	private static SignFaceState SanitizeFace(bool enabled, int iconId, int arrow, string text, int badgeColor, string badgeCode) => new() {
+	private static SignFaceState SanitizeFace(bool enabled, int iconId, int arrow, string text, int badgeColor, string badgeCode, int borderStyleRaw) => new() {
 		Enabled = enabled,
 		Icon = Enum.IsDefined(typeof(SignIconId), iconId) ? (SignIconId)iconId : SignIconId.None,
 		Arrow = Enum.IsDefined(typeof(ArrowDirection), arrow) ? (ArrowDirection)arrow : ArrowDirection.None,
 		Text = ClampString(text, MaxTextLength),
 		BadgeColorIndex = badgeColor,
-		BadgeCode = ClampString(badgeCode, MaxBadgeCodeLength)
+		BadgeCode = ClampString(badgeCode, MaxBadgeCodeLength),
+		BorderStyle = borderStyleRaw >= 0 && borderStyleRaw <= byte.MaxValue && Enum.IsDefined(typeof(SignBorderStyle), (byte)borderStyleRaw)
+			? (SignBorderStyle)borderStyleRaw
+			: SignBorderStyle.None
 	};
-
-	private static PhosphorColorId SanitizePhosphor(int raw) =>
-		raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(PhosphorColorId), (byte)raw)
-			? (PhosphorColorId)raw
-			: PhosphorColorId.None;
-
-	private static PictureSourceKind SanitizePictureSource(int raw) =>
-		raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(PictureSourceKind), (byte)raw)
-			? (PictureSourceKind)raw
-			: PictureSourceKind.Builtin;
 
 	private static float ClampBatteryCharge(float raw, float max) =>
 		(float.IsNaN(raw) || float.IsInfinity(raw)) ? 0f : Mathf.Clamp(raw, 0f, max);

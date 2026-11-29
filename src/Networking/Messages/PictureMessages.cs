@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
@@ -58,9 +61,7 @@ public sealed class PictureSetMessage : INetworkMessage {
 			}
 		}
 
-		float clampedScale = (!float.IsNaN(DecalScale) && !float.IsInfinity(DecalScale) && DecalScale > 0f)
-			? Mathf.Clamp(DecalScale, PictureFrameController.MinDecalScale, PictureFrameController.MaxDecalScale)
-			: 1f;
+		float clampedScale = DecalVisuals.ClampScale(DecalScale);
 		DecalScale = clampedScale;
 		controller.DecalScale = clampedScale;
 

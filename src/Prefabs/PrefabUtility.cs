@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -15,7 +18,7 @@ namespace Signage.Prefabs;
 /// Shared helpers for cloning kits, registering craftable prefabs, stripping old meshes,
 /// and fitting colliders to custom bundle models.
 /// </summary>
-internal static class PrefabUtils {
+internal static class PrefabUtility {
 	/// <summary>
 	/// Clones a vanilla MultiConstructor kit prefab with a new name, hash, and empty constructable list.
 	/// </summary>

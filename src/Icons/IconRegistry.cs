@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -575,7 +578,7 @@ public static class IconRegistry {
 	}
 
 	private static Texture2D LoadEmbeddedResource(Assembly asm, string resourceName, bool makeNoLongerReadable) {
-		byte[] data = PrefabUtils.ReadEmbeddedResource(asm, resourceName);
+		byte[] data = PrefabUtility.ReadEmbeddedResource(asm, resourceName);
 		if (data == null) {
 			return null;
 		}

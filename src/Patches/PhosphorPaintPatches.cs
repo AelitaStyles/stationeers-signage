@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using Assets.Scripts;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Localization2;
@@ -184,7 +187,7 @@ public static class PhosphorPaintPatches {
 		out bool supportsPhosphor,
 		out bool supportsSecondary
 	) {
-		sign = thing is Device ? thing.GetComponent<SignController>() : null;
+		sign = thing is Structure ? thing.GetComponent<SignController>() : null;
 		tape = sign == null ? thing.GetComponent<ITapeColorChannels>() : null;
 		supportsPhosphor = (sign != null && !sign.IsBacklit && !sign.IsPictureSign) || tape != null;
 		supportsSecondary = (sign != null && !sign.IsPictureSign) || (tape != null && tape.SupportsSecondary);

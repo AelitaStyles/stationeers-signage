@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections.Generic;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
@@ -288,26 +291,19 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 			mat.mainTexture = null;
 			if (primaryPhosphor != PhosphorColorId.None) {
 				mat.color = PhosphorPalette.GetDaylightColor(primaryPhosphor);
-				mat.EnableKeyword("_EMISSION");
-				mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-				if (mat.HasProperty(TextureUtility.EmissionColorId)) {
-					mat.SetColor(TextureUtility.EmissionColorId, PhosphorPalette.GetGlowColor(primaryPhosphor) * 0.28f);
-				}
+				TextureUtility.SetEmission(mat, PhosphorPalette.GetGlowColor(primaryPhosphor) * 0.28f);
 			} else {
 				mat.color = painted ?? DefaultDaylight;
-				mat.DisableKeyword("_EMISSION");
+				TextureUtility.ClearEmission(mat);
 			}
 		} else {
 			var (albedo, mask) = GetOrCreatePatternTextures(style, colorIdx, painted, secondaryIdx, secondary, primaryPhosphor, secondaryPhosphor, variant);
 			mat.color = Color.white;
 			mat.mainTexture = albedo;
 			if (isGlow && mask != null) {
-				mat.EnableKeyword("_EMISSION");
-				mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
-				if (mat.HasProperty(TextureUtility.EmissionMapId)) mat.SetTexture(TextureUtility.EmissionMapId, mask);
-				if (mat.HasProperty(TextureUtility.EmissionColorId)) mat.SetColor(TextureUtility.EmissionColorId, Color.white * 0.28f);
+				TextureUtility.SetEmission(mat, Color.white * 0.28f, mask);
 			} else {
-				mat.DisableKeyword("_EMISSION");
+				TextureUtility.ClearEmission(mat);
 			}
 		}
 

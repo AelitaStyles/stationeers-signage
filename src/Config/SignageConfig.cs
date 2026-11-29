@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.IO;
 using BepInEx.Configuration;
@@ -23,7 +26,7 @@ public static class SignageConfig {
 			"Pictures",
 			"AllowCustomUploads",
 			true,
-			"Allow players to upload custom images (server setting)."
+			"Allow players to upload custom images (server only)."
 		);
 
 		MaxUploadBytes = config.Bind(
@@ -31,7 +34,7 @@ public static class SignageConfig {
 			"MaxUploadBytes",
 			512 * 1024,
 			new ConfigDescription(
-				"Max size in bytes for an uploaded image (capped at 960 KB to fit LaunchPadBooster's 1 MB message buffer).",
+				"Max uploaded image size in bytes (up to 960 KB).",
 				new AcceptableValueRange<int>(32 * 1024, 960 * 1024)
 			)
 		);
@@ -61,7 +64,7 @@ public static class SignageConfig {
 			"MaxUploadsPerMinute",
 			8,
 			new ConfigDescription(
-				"Max custom image uploads per player per minute (server setting).",
+				"Max custom image uploads per player per minute (server only).",
 				new AcceptableValueRange<int>(1, 60)
 			)
 		);

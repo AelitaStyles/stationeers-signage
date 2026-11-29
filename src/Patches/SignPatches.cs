@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System.Collections;
 using System.Reflection;
 using Assets.Scripts;
@@ -7,6 +10,7 @@ using Assets.Scripts.Networks;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
 using HarmonyLib;
+using Signage.Compat;
 using Signage.Signs;
 using Signage.Tape;
 using UnityEngine;
@@ -19,8 +23,6 @@ namespace Signage.Patches;
 /// </summary>
 [HarmonyPatch]
 public static class SignPatches {
-	private static readonly FieldInfo LabelTextTextureField = AccessTools.Field(typeof(Label), "_textTexture");
-
 	// --- Vanilla Signs ---
 
 	[HarmonyPostfix]
@@ -66,7 +68,7 @@ public static class SignPatches {
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Label), nameof(Label.Awake))]
 	private static void LabelAwakePostfix(Label __instance) =>
-		AttachStripLabel(__instance, LabelTextTextureField);
+		AttachStripLabel(__instance);
 
 	[HarmonyPrefix]
 	[HarmonyPriority(Priority.First)]
@@ -113,47 +115,57 @@ public static class SignPatches {
 	private static void LabelDeserializeSavePostfix(Label __instance, ThingSaveData savedData) =>
 		HandleDeserializeSave(__instance, savedData);
 
-	// --- Shared Sign / Pipe Label / Cable Label helpers ---
+	// --- Shared Sign / Pipe Label / Cable Label / Modular Label helpers ---
 
-	internal static void AttachStripLabel(Device device, FieldInfo textTextureField) {
-		if (device == null) return;
-		if (WorldSetting.Current == null && GameManager.GameState == GameState.None) return;
-		SignController controller = device.GetComponent<SignController>();
+	/// <summary>
+	/// Attaches and initialises a strip-label <see cref="SignController"/> on a Pipe Label,
+	/// Cable Label, or Modular Consoles label plate, releasing any vanilla/modded RenderTexture safely.
+	/// </summary>
+	internal static SignController AttachStripLabel(Structure structure, FieldInfo textTextureField = null, bool force = false) {
+		if (structure == null) return null;
+		if (!force && WorldSetting.Current == null && GameManager.GameState == GameState.None) return null;
+		SignController controller = structure.GetComponent<SignController>();
 		if (controller == null) {
-			controller = device.gameObject.AddComponent<SignController>();
+			controller = structure.gameObject.AddComponent<SignController>();
 			controller.LayoutMode = SignLayoutMode.StripLabel;
 			controller.MountMode = SignMountMode.Flat;
 			controller.LightingMode = SignLightingMode.Standard;
 		}
-		if (textTextureField?.GetValue(device) is RenderTexture rt) {
-			textTextureField.SetValue(device, null);
-			if (rt != null) {
-				// Defer destruction slightly so any third-party mod (e.g. Modular Console's TextQueue)
-				// that already queued this RenderTexture in Label.Awake finishes rendering offscreen
-				// instead of hitting a null targetTexture and flashing onto the main viewport.
-				Object.Destroy(rt, 10f);
-			}
+		RenderTexture existingRt = null;
+		if (structure is Label pipeLabel && pipeLabel._textTexture != null) {
+			existingRt = pipeLabel._textTexture;
+			pipeLabel._textTexture = null;
+		} else if (textTextureField?.GetValue(structure) is RenderTexture reflectedRt) {
+			textTextureField.SetValue(structure, null);
+			existingRt = reflectedRt;
 		}
-		controller.OnSignAwake(device);
+		if (existingRt != null) {
+			// Defer destruction slightly so any third-party mod (e.g. Modular Console's TextQueue)
+			// that already queued this RenderTexture in Awake finishes rendering offscreen
+			// instead of hitting a null targetTexture and flashing onto the main viewport.
+			Object.Destroy(existingRt, 10f);
+		}
+		controller.OnSignAwake(structure);
+		return controller;
 	}
 
-	internal static bool HandleOnRenamed(Device device) {
-		if (device == null) return true;
-		SignController controller = device.GetComponent<SignController>();
+	internal static bool HandleOnRenamed(Structure owner) {
+		if (owner == null) return true;
+		SignController controller = owner.GetComponent<SignController>();
 		if (controller == null) return true;
 
-		controller.FrontFace.Text = device.DisplayName ?? string.Empty;
+		controller.FrontFace.Text = owner.DisplayName ?? string.Empty;
 		controller.RefreshVisuals();
 		return false;
 	}
 
-	internal static void HandleOnFinishedThingSync(Device device) {
-		if (device == null) return;
-		SignController controller = device.GetComponent<SignController>();
+	internal static void HandleOnFinishedThingSync(Structure owner) {
+		if (owner == null) return;
+		SignController controller = owner.GetComponent<SignController>();
 		if (controller == null) return;
 
 		if (!controller.IsIconSign && !controller.IsFlagSign && !controller.IsPictureSign && !controller.IsStationSign && !controller.IsStripLabel) {
-			controller.FrontFace.Text = device.DisplayName ?? string.Empty;
+			controller.FrontFace.Text = owner.DisplayName ?? string.Empty;
 		}
 		controller.RefreshVisuals();
 	}
@@ -187,7 +199,7 @@ public static class SignPatches {
 	private static void SetCustomColorSwatchPostfix(Thing __instance) => RefreshOnColorChange(__instance);
 
 	private static void RefreshOnColorChange(Thing thing) {
-		if (thing is Device) {
+		if (thing is Structure) {
 			thing.GetComponent<SignController>()?.RefreshVisuals();
 		}
 	}
@@ -247,7 +259,7 @@ public static class SignPatches {
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Structure), nameof(Structure.SerializeSave))]
 	private static bool SerializeSavePrefix(Structure __instance, ref ThingSaveData __result) {
-		if (__instance is Device && __instance.GetComponent<SignController>() != null) {
+		if (__instance is Device && !ModularConsoleCompat.IsModularLabel(__instance) && __instance.GetComponent<SignController>() != null) {
 			ThingSaveData savedData = new SignSaveData();
 			__instance.InitialiseSaveData(ref savedData);
 			__result = savedData;
@@ -259,7 +271,7 @@ public static class SignPatches {
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Structure), nameof(Structure.InitialiseSaveData))]
 	private static void InitialiseSaveDataPostfix(Structure __instance, ref ThingSaveData savedData) {
-		if (__instance is Device && savedData is SignSaveData data) {
+		if (__instance is Device && !ModularConsoleCompat.IsModularLabel(__instance) && savedData is SignSaveData data) {
 			SignController controller = __instance.GetComponent<SignController>();
 			if (controller != null) {
 				SignSerialization.WriteToSaveData(controller, data);
@@ -270,7 +282,7 @@ public static class SignPatches {
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Thing), nameof(Thing.SerializeOnJoin))]
 	private static void SerializeOnJoinPostfix(Thing __instance, RocketBinaryWriter writer) {
-		if (__instance is Device) {
+		if (__instance is Device && !ModularConsoleCompat.IsModularLabel(__instance)) {
 			SignController controller = __instance.GetComponent<SignController>();
 			if (controller != null) {
 				SignSerialization.WriteJoinStream(controller, writer);
@@ -281,10 +293,10 @@ public static class SignPatches {
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Thing), nameof(Thing.DeserializeOnJoin))]
 	private static void DeserializeOnJoinPostfix(Thing __instance, RocketBinaryReader reader) {
-		if (__instance is Device device) {
+		if (__instance is Device device && !ModularConsoleCompat.IsModularLabel(device)) {
 			SignController controller = device.GetComponent<SignController>();
-			if (controller == null && (device is Label || Compat.CableLabelsCompat.IsCableLabel(device))) {
-				AttachStripLabel(device, device is Label ? LabelTextTextureField : null);
+			if (controller == null && (device is Label || CableLabelsCompat.IsCableLabel(device))) {
+				AttachStripLabel(device, force: true);
 				controller = device.GetComponent<SignController>();
 			}
 			if (controller != null) {

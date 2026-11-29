@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -184,12 +187,12 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		sle.minHeight = 18f;
 		sle.flexibleHeight = 0f;
 
-		_confirmBtn = SignageUiHelpers.CreateCancelConfirmFooter(panel, () => Close(), () => ConfirmSelectionAsync().Forget());
+		_confirmBtn = ModalBuilder.CreateCancelConfirmFooter(panel, () => Close(), () => ConfirmSelectionAsync().Forget());
 		_modalRoot.SetActive(false);
 	}
 
 	private void BuildBuiltinPane(Transform panel) {
-		_builtinPane = SignageUiHelpers.CreateFlexPane(panel, "BuiltinPane");
+		_builtinPane = ModalBuilder.CreateFlexPane(panel, "BuiltinPane");
 		var (_, content, _) = ScrollAreaBuilder.Create(
 			_builtinPane.transform, 360f, useGrid: true,
 			cellSize: new Vector2(TileWidth, TileHeight), columns: 3, flexibleHeight: true
@@ -198,7 +201,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	}
 
 	private void BuildCustomPane(Transform panel) {
-		_customPane = SignageUiHelpers.CreateFlexPane(panel, "CustomPane");
+		_customPane = ModalBuilder.CreateFlexPane(panel, "CustomPane");
 		GameObject headerRow = ModalBuilder.CreateRow(_customPane.transform, "LocalHeader", 26f, 8f);
 		_localFolderHeader = ModalBuilder.CreateSectionHeader(headerRow.transform, "CustomPictures");
 		_localFolderHeader.overflowMode = TextOverflowModes.Ellipsis;
@@ -211,15 +214,15 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			cellSize: new Vector2(TileWidth, TileHeight), columns: 3, flexibleHeight: true
 		);
 		_localGridContent = content;
-		_localEmptyOverlay = SignageUiHelpers.CreateCenteredOverlayLabel(viewport, "No images found.", padX: 24f, padY: 16f);
+		_localEmptyOverlay = ModalBuilder.CreateOverlayLabel(viewport, "No images found.", paddingX: 24f, paddingY: 16f);
 		_localEmptyOverlay.gameObject.SetActive(false);
 	}
 
 	private void BuildUrlPane(Transform panel) {
-		_urlPane = SignageUiHelpers.CreateFlexPane(panel, "UrlPane");
+		_urlPane = ModalBuilder.CreateFlexPane(panel, "UrlPane");
 		_urlInput = InputFieldBuilder.Create(_urlPane.transform, "https://example.com/image.png", 512, height: 40f, multiLine: false);
 
-		GameObject previewFrame = SignageUiHelpers.CreateRecessedBox(_urlPane.transform, "UrlPreviewFrame", 160f, flexibleHeight: true);
+		GameObject previewFrame = ModalBuilder.CreateRecessedBox(_urlPane.transform, "UrlPreviewFrame", 160f, flexibleHeight: true);
 
 		GameObject pvImgGo = new GameObject("PreviewImage", typeof(RectTransform), typeof(RawImage));
 		pvImgGo.transform.SetParent(previewFrame.transform, false);
@@ -233,7 +236,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		previewImg.raycastTarget = false;
 		previewImg.enabled = false;
 
-		TextMeshProUGUI previewStatus = SignageUiHelpers.CreateCenteredOverlayLabel(
+		TextMeshProUGUI previewStatus = ModalBuilder.CreateOverlayLabel(
 			previewFrame.transform,
 			"Preview"
 		);
@@ -334,7 +337,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	private void PopulateBuiltinGrid() {
 		_thumbnailLoadGeneration++;
 		int gen = _thumbnailLoadGeneration;
-		ClearChildren(_builtinGridContent);
+		UiPrimitives.ClearChildren(_builtinGridContent);
 		_builtinTiles.Clear();
 
 		IReadOnlyList<byte[]> pictures = _target?.GetBuiltinPictures();
@@ -386,7 +389,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	private void PopulateLocalGrid() {
 		_thumbnailLoadGeneration++;
 		int gen = _thumbnailLoadGeneration;
-		ClearChildren(_localGridContent);
+		UiPrimitives.ClearChildren(_localGridContent);
 		_localTiles.Clear();
 
 		_localFolderHeader.text = SignageConfig.CustomPicturesFolder.Value;
@@ -487,12 +490,6 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		thumb.Apply(updateMipmaps: false, makeNoLongerReadable: true);
 		ThumbnailCache[key] = thumb;
 		return thumb;
-	}
-
-	private static void ClearChildren(Transform parent) {
-		for (int i = parent.childCount - 1; i >= 0; i--) {
-			Destroy(parent.GetChild(i).gameObject);
-		}
 	}
 
 	private async UniTaskVoid ConfirmSelectionAsync() {

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Net;
 using System.Net.Sockets;
@@ -27,6 +30,14 @@ public static class PictureSanitizer {
 	public const int MaxRawSourceBytes = 4 * 1024 * 1024; // 4 MB
 	public const int MaxProtocolUploadBytes = 960 * 1024; // Hard ceiling matching LaunchPadBooster's 1 MB message buffer
 	public const int MaxProtocolTextureDimension = 2048;
+
+	/// <summary>
+	/// Clamps a raw serialized or network picture source value to a valid <see cref="PictureSourceKind"/>.
+	/// </summary>
+	public static PictureSourceKind SanitizeSourceKind(int raw) =>
+		raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(PictureSourceKind), (byte)raw)
+			? (PictureSourceKind)raw
+			: PictureSourceKind.Builtin;
 
 	/// <summary>
 	/// Returns true when <paramref name="hash"/> is a 64-character lowercase hexadecimal SHA-256 digest.

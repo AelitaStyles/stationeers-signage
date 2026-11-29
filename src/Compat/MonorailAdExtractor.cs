@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
@@ -200,7 +203,7 @@ public static class MonorailAdExtractor {
 				rtInst.localPosition = Vector3.zero;
 				rtInst.localScale = Vector3.one;
 			}
-			PrefabUtils.SetLayerRecursively(canvasGo, captureLayer);
+			PrefabUtility.SetLayerRecursively(canvasGo, captureLayer);
 
 			Canvas.ForceUpdateCanvases();
 			LayoutRebuilder.ForceRebuildLayoutImmediate(canvasGo.transform as RectTransform);

@@ -3,7 +3,7 @@
 	<PropertyGroup>
 		<ModID>stationeers-signage</ModID>
 		<AssemblyName>Signage</AssemblyName>
-		<Description>Expands signs and labels, and adds floor/wall tape, glow-in-the-dark spray paint, and craftable picture frames and wall decals.</Description>
+		<Description>Expands signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.</Description>
 
 		<!-- Optional: Set this if Stationeers is not found automatically (Steam root, Stationeers folder, or Managed folder). -->
 		<StationeersDirectory></StationeersDirectory>

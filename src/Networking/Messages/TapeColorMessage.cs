@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
 using System;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
@@ -36,10 +39,8 @@ public sealed class TapeColorMessage : INetworkMessage {
 		if (target == null) return;
 
 		int secIdx = target.SupportsSecondary ? SecondaryColorIndex : -1;
-		PhosphorColorId p1 = Enum.IsDefined(typeof(PhosphorColorId), PrimaryPhosphor) ? (PhosphorColorId)PrimaryPhosphor : PhosphorColorId.None;
-		PhosphorColorId p2 = target.SupportsSecondary && Enum.IsDefined(typeof(PhosphorColorId), SecondaryPhosphor)
-			? (PhosphorColorId)SecondaryPhosphor
-			: PhosphorColorId.None;
+		PhosphorColorId p1 = PhosphorPalette.Sanitize(PrimaryPhosphor);
+		PhosphorColorId p2 = target.SupportsSecondary ? PhosphorPalette.Sanitize(SecondaryPhosphor) : PhosphorColorId.None;
 
 		target.SecondaryColorIndex = secIdx;
 		target.PrimaryPhosphor = p1;

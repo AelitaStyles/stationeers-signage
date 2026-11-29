@@ -221,11 +221,11 @@ public static class PictureSanitizer {
 				return false;
 			}
 
-			int maxDim = SignageConfig.MaxTextureDimension.Value;
+			int maxDim = SignageConfig.EffectiveMaxTextureDimension;
 			Texture2D working = TextureUtility.ResizeIfLarger(decoded, maxDim);
 			try {
 				bool hasTransparency = fmt == DetectedImageFormat.Png && (preferAlpha || HasAnyTransparency(working));
-				int maxBytes = SignageConfig.MaxUploadBytes.Value;
+				int maxBytes = SignageConfig.EffectiveMaxUploadBytes;
 
 				byte[] encoded = null;
 				if (hasTransparency) {

@@ -500,7 +500,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 				ConfirmBuiltinSelection();
 				break;
 			case PickerTab.Custom:
-				ConfirmLocalFileSelection();
+				await ConfirmLocalFileSelectionAsync();
 				break;
 			case PickerTab.ImportUrl:
 				await ConfirmUrlSelectionAsync();
@@ -520,7 +520,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		Close();
 	}
 
-	private void ConfirmLocalFileSelection() {
+	private async UniTask ConfirmLocalFileSelectionAsync() {
 		if (_selectedLocalFile == null || !_selectedLocalFile.Exists) {
 			if (_target.IsDecal) {
 				_target.ApplyDecalScaleOnly(_selectedDecalScale);
@@ -530,17 +530,25 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			_statusLabel.text = "Select an image.";
 			return;
 		}
+		if (!SignageConfig.EffectiveAllowCustomUploads) {
+			_statusLabel.text = "Custom image uploads are disabled on this server.";
+			return;
+		}
+
+		byte[] sanitized;
+		string hash;
 		try {
 			byte[] raw = File.ReadAllBytes(_selectedLocalFile.FullName);
-			if (!PictureSanitizer.TrySanitizeForUpload(raw, _target.IsDecal, out byte[] sanitized, out string hash, out string err)) {
+			if (!PictureSanitizer.TrySanitizeForUpload(raw, _target.IsDecal, out sanitized, out hash, out string err)) {
 				_statusLabel.text = err;
 				return;
 			}
-			_target.ApplyCustomPicture(hash, sanitized, _selectedDecalScale);
-			Close();
 		} catch (Exception) {
 			_statusLabel.text = "Could not read file.";
+			return;
 		}
+
+		await UploadAndCloseAsync(hash, sanitized);
 	}
 
 	private async UniTask ConfirmUrlSelectionAsync() {
@@ -550,9 +558,12 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			Close();
 			return;
 		}
+		if (!SignageConfig.EffectiveAllowCustomUploads) {
+			_statusLabel.text = "Custom image uploads are disabled on this server.";
+			return;
+		}
 		if (_urlPreview.HasReadyPreviewFor(url)) {
-			_target.ApplyCustomPicture(_urlPreview.PreviewedHash, _urlPreview.PreviewedBytes, _selectedDecalScale);
-			Close();
+			await UploadAndCloseAsync(_urlPreview.PreviewedHash, _urlPreview.PreviewedBytes);
 			return;
 		}
 		if (!PictureUrlPreviewController.IsValidHttpUrl(url)) {
@@ -570,7 +581,32 @@ public sealed class PicturePickerUI : ModalWindowBase {
 				_statusLabel.text = error;
 				return;
 			}
-			_target.ApplyCustomPicture(hash, bytes, _selectedDecalScale);
+
+			_statusLabel.text = "Uploading...";
+			var (uploadOk, uploadError) = await _target.ApplyCustomPictureAsync(hash, bytes, _selectedDecalScale);
+			if (_target == null) return;
+			if (!uploadOk) {
+				_statusLabel.text = uploadError;
+				return;
+			}
+			Close(force: true);
+		} finally {
+			_busy = false;
+			UpdateConfirmInteractable();
+		}
+	}
+
+	private async UniTask UploadAndCloseAsync(string hash, byte[] sanitizedBytes) {
+		_busy = true;
+		UpdateConfirmInteractable();
+		_statusLabel.text = "Uploading...";
+		try {
+			var (ok, error) = await _target.ApplyCustomPictureAsync(hash, sanitizedBytes, _selectedDecalScale);
+			if (_target == null) return;
+			if (!ok) {
+				_statusLabel.text = error;
+				return;
+			}
 			Close(force: true);
 		} finally {
 			_busy = false;

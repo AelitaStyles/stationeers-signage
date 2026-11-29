@@ -6,7 +6,7 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>1.1.0</Version>
+	<Version>1.1.1</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
@@ -18,20 +18,20 @@
 		[*][b]Tape Borders:[/b] Use Hazard Tape (striped) or Marking Tape (solid) on any sign or label to add a border in its foreground colour. Remove with a Crowbar or the same tape.
 		[*][b]Console Circuitboards:[/b] Craftable in the Electronics Printer:
 			[list]
-			[*][b]Sign (Tier 1):[/b] Icon and message display with colours, optional animated hazard border, and IC10 control ([code]Mode[/code], [code]Setting[/code], [code]Color[/code]).
+			[*][b]Sign (Tier 1):[/b] Icon and message display with colours, optional animated hazard border, and IC10 control (Mode, Setting, Color).
 			[*][b]Infopoint (Tier 1):[/b] Multi-page Markdown kiosk. Opens when tapped or triggered by a linked Occupancy Sensor, with IC10 control.
 			[*][b]Local Map (Tier 2):[/b] Floor plan of connected rooms on the console's level with door markers, custom room names and colours, rotation, and a "You Are Here" pin.
 			[/list]
 		[*][b]Floor &amp; Wall Tape:[/b] Marking, Hazard, and Chevron tape in the Tool Manufactory (straights, corners, junctions, arrows, and ends). Paint a roll to set the colour of strips placed from it.
 		[*][b]Glow-in-the-Dark Spray Paint:[/b] Six phosphor colours (green, aqua, blue, amber, red, white) in the Tool Manufactory for signs, labels, and tape. Charges from nearby light and glows in the dark.
-		[*][b]Picture Frames &amp; Wall Decals:[/b] Kit (Picture Frame) in the Autolathe, including resizable frameless decals with PNG transparency. Supports built-in art, local files in [code]My Games/Stationeers/CustomPictures/[/code], or image URLs, synced in multiplayer.
+		[*][b]Picture Frames &amp; Wall Decals:[/b] Kit (Picture Frame) in the Autolathe, including resizable frameless decals with PNG transparency. Supports built-in art, local files in [i]My Games/Stationeers/CustomPictures/[/i], or image URLs, synced in multiplayer.
 		[/list]
 
 		[h2]Optional Mod Support[/h2]
 		[list]
 		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245]Mon-o-Rail[/url][/b] (by JacksonTheMaster &amp; WIKUS): Adds Station Signs, Mon-o-Rail ads for picture frames, a [b]Transit Map[/b] circuitboard (schematic network map with station merging, line colours, and live train markers), and a [b]Train Timetable[/b] circuitboard (live arrivals, boarding alerts, and ETAs).
-		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3755414853]Modular Consoles Reloaded[/url]:[/b] Adds icons, arrows, tape borders, and phosphor glow to Modular Console labels, and fits all Signage circuitboards to Modular Console screens.
-		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3408132778]Large Consoles[/url]:[/b] Circuitboards adapt to multi-tile displays with extra detail for maps and timetables.
+		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3755414853]Modular Consoles Reloaded[/url][/b] (by WIKUS, JacksonTheMaster &amp; aproposmath): Adds icons, arrows, tape borders, and phosphor glow to Modular Console labels, and fits all Signage circuitboards to Modular Console screens.
+		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3408132778]Large Consoles[/url][/b] (by WIKUS): Circuitboards adapt to multi-tile displays with extra detail for maps and timetables.
 		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3845464932]Sprayer MkII[/url]:[/b] Dual-can colour and phosphor spraying.
 		[*][b][url=https://steamcommunity.com/sharedfiles/filedetails/?id=3842098701]Cable Labels[/url][/b] (by erefewinter): Adds icons, arrows, tape borders, and paint to cable labels.
 		[/list]
@@ -43,6 +43,10 @@
 		Requires [url=https://github.com/StationeersLaunchPad/StationeersLaunchPad]StationeersLaunchPad[/url] (and BepInEx). Subscribing on Steam alone will not load this mod.
 	</Description>
 	<ChangeLog>
+		[h3]Version 1.1.1:[/h3]
+		[list]
+		[*]Internal multiplayer networking improvements
+		[/list]
 		[h3]Version 1.1.0:[/h3]
 		[list]
 		[*]Added Sign, Infopoint (multi-page Markdown), and Local Map Console circuitboards

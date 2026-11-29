@@ -3,7 +3,10 @@
 
 using System;
 using System.IO;
+using Assets.Scripts.Networking;
 using BepInEx.Configuration;
+using Signage.Pictures;
+using UnityEngine;
 
 namespace Signage.Config;
 
@@ -11,12 +14,48 @@ namespace Signage.Config;
 /// BepInEx configuration entries for custom picture uploads, caching, and local artwork folders.
 /// </summary>
 public static class SignageConfig {
+	public const int MinUploadBytes = 32 * 1024;
+	public const int MinTextureDimension = 128;
+
 	public static ConfigEntry<bool> AllowCustomUploads { get; private set; }
 	public static ConfigEntry<int> MaxUploadBytes { get; private set; }
 	public static ConfigEntry<int> MaxTextureDimension { get; private set; }
 	public static ConfigEntry<int> MaxPictureCacheMb { get; private set; }
 	public static ConfigEntry<int> MaxUploadsPerMinute { get; private set; }
 	public static ConfigEntry<string> CustomPicturesFolder { get; private set; }
+
+	private static bool? _serverAllowCustomUploads;
+	private static int? _serverMaxUploadBytes;
+	private static int? _serverMaxTextureDimension;
+
+	public static bool EffectiveAllowCustomUploads =>
+		IsRemoteClient && _serverAllowCustomUploads.HasValue
+			? _serverAllowCustomUploads.Value
+			: AllowCustomUploads.Value;
+
+	public static int EffectiveMaxUploadBytes =>
+		IsRemoteClient && _serverMaxUploadBytes.HasValue
+			? _serverMaxUploadBytes.Value
+			: MaxUploadBytes.Value;
+
+	public static int EffectiveMaxTextureDimension =>
+		IsRemoteClient && _serverMaxTextureDimension.HasValue
+			? _serverMaxTextureDimension.Value
+			: MaxTextureDimension.Value;
+
+	private static bool IsRemoteClient => NetworkManager.IsClient && !NetworkManager.IsServer;
+
+	internal static void ApplyServerPicturePolicy(bool allowCustomUploads, int maxUploadBytes, int maxTextureDimension) {
+		_serverAllowCustomUploads = allowCustomUploads;
+		_serverMaxUploadBytes = Mathf.Clamp(maxUploadBytes, MinUploadBytes, PictureSanitizer.MaxProtocolUploadBytes);
+		_serverMaxTextureDimension = Mathf.Clamp(maxTextureDimension, MinTextureDimension, PictureSanitizer.MaxProtocolTextureDimension);
+	}
+
+	internal static void ClearServerPicturePolicy() {
+		_serverAllowCustomUploads = null;
+		_serverMaxUploadBytes = null;
+		_serverMaxTextureDimension = null;
+	}
 
 	/// <summary>
 	/// Binds all Signage configuration entries to the plugin's BepInEx ConfigFile.

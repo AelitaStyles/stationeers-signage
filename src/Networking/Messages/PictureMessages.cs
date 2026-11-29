@@ -4,6 +4,7 @@
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
+using Cysharp.Threading.Tasks;
 using LaunchPadBooster.Networking;
 using Signage.Config;
 using Signage.Pictures;
@@ -78,91 +79,117 @@ public sealed class PictureSetMessage : INetworkMessage {
 }
 
 /// <summary>
-/// Shared binary payload base for custom picture blob upload and relay messages.
+/// Client-to-host RPC uploading a sanitised custom picture blob with server validation and explicit rejection reason.
 /// </summary>
-public abstract class PictureBlobPayloadMessage : INetworkMessage {
+public sealed class PictureBlobUploadRpc : INetworkRPC {
 	public string ImageHash;
 	public byte[] Bytes;
 
-	public void Serialize(RocketBinaryWriter writer) {
+	public bool Accepted;
+	public string Error;
+
+	public void SerializeCall(RocketBinaryWriter writer) {
 		writer.WriteString(ImageHash ?? string.Empty);
 		SignageNetwork.WriteByteArray(writer, Bytes);
 	}
 
-	public void Deserialize(RocketBinaryReader reader) {
+	public void DeserializeCall(RocketBinaryReader reader) {
 		ImageHash = reader.ReadString() ?? string.Empty;
 		Bytes = SignageNetwork.ReadByteArray(reader, PictureSanitizer.MaxProtocolUploadBytes);
 	}
 
-	public abstract void Process(long hostId);
-}
-
-/// <summary>
-/// Client-to-host custom picture blob upload message (rate-limited and validated server-side).
-/// </summary>
-public sealed class PictureBlobUploadMessage : PictureBlobPayloadMessage {
-	public override void Process(long hostId) {
-		if (!NetworkManager.IsServer) return;
-
-		if (!SignageConfig.AllowCustomUploads.Value) {
-			SignagePlugin.Log?.LogWarning($"Ignored upload from {hostId}: AllowCustomUploads is disabled.");
-			return;
+	public UniTask ProcessCall(long clientId) {
+		if (!NetworkManager.IsServer) {
+			Accepted = false;
+			Error = "Not connected to server.";
+			return UniTask.CompletedTask;
 		}
 
-		if (!SignageNetwork.CheckUploadRateLimit(hostId)) {
-			SignagePlugin.Log?.LogWarning($"Rate-limited picture upload from {hostId}.");
-			return;
+		if (!SignageConfig.AllowCustomUploads.Value) {
+			SignagePlugin.Log?.LogWarning($"Rejected upload from {clientId}: AllowCustomUploads is disabled.");
+			Accepted = false;
+			Error = "Custom image uploads are disabled on this server.";
+			return UniTask.CompletedTask;
+		}
+
+		if (!SignageNetwork.CheckUploadRateLimit(clientId)) {
+			SignagePlugin.Log?.LogWarning($"Rate-limited picture upload from {clientId}.");
+			Accepted = false;
+			Error = "Upload rate limit reached. Try again shortly.";
+			return UniTask.CompletedTask;
 		}
 
 		if (!PictureSanitizer.ValidateUploadedBlob(Bytes, ImageHash, out string err)) {
-			SignagePlugin.Log?.LogWarning($"Rejected invalid upload from {hostId}: {err}");
-			return;
+			SignagePlugin.Log?.LogWarning($"Rejected invalid upload from {clientId}: {err}");
+			Accepted = false;
+			Error = string.IsNullOrEmpty(err) ? "Upload rejected by server." : err;
+			return UniTask.CompletedTask;
 		}
 
 		if (!PictureCache.HasCachedBlob(ImageHash)) {
 			PictureCache.StoreValidatedBlob(ImageHash, Bytes);
 		}
+
+		Accepted = true;
+		Error = string.Empty;
+		return UniTask.CompletedTask;
+	}
+
+	public void SerializeResult(RocketBinaryWriter writer) {
+		writer.WriteBoolean(Accepted);
+		writer.WriteString(Error ?? string.Empty);
+	}
+
+	public void DeserializeResult(RocketBinaryReader reader) {
+		Accepted = reader.ReadBoolean();
+		Error = reader.ReadString() ?? string.Empty;
 	}
 }
 
 /// <summary>
-/// Client-to-host demand request for a missing custom picture blob when approaching a frame or sign.
+/// Client-to-host RPC fetching a missing custom picture blob by SHA-256 hash.
 /// </summary>
-public sealed class PictureBlobRequestMessage : INetworkMessage {
+public sealed class PictureBlobFetchRpc : INetworkRPC {
 	public string ImageHash;
 
-	public void Serialize(RocketBinaryWriter writer) => writer.WriteString(ImageHash ?? string.Empty);
+	public bool Found;
+	public byte[] Bytes;
 
-	public void Deserialize(RocketBinaryReader reader) => ImageHash = reader.ReadString() ?? string.Empty;
-
-	public void Process(long hostId) {
-		if (!NetworkManager.IsServer) return;
-		if (!PictureSanitizer.IsValidHash(ImageHash)) return;
-		if (!PictureCache.TryReadCachedBlob(ImageHash, out byte[] bytes)) return;
-
-		PictureBlobRelayMessage relay = new() {
-			ImageHash = ImageHash,
-			Bytes = bytes
-		};
-		Client client = Client.Find(hostId);
-		if (client == null) return;
-		relay.SendToClient(client);
+	public void SerializeCall(RocketBinaryWriter writer) {
+		writer.WriteString(ImageHash ?? string.Empty);
 	}
-}
 
-/// <summary>
-/// Host-to-client response relaying a validated custom picture blob to the requesting client.
-/// </summary>
-public sealed class PictureBlobRelayMessage : PictureBlobPayloadMessage {
-	public override void Process(long hostId) {
-		if (NetworkManager.IsServer) return;
+	public void DeserializeCall(RocketBinaryReader reader) {
+		ImageHash = reader.ReadString() ?? string.Empty;
+	}
 
-		if (!PictureSanitizer.ValidateUploadedBlob(Bytes, ImageHash, out string err, useProtocolCaps: true)) {
-			SignagePlugin.Log?.LogWarning($"Ignored invalid relayed picture blob: {err}");
-			PictureCache.ClearRequestInFlight(ImageHash);
-			return;
+	public UniTask ProcessCall(long clientId) {
+		if (!NetworkManager.IsServer || !PictureSanitizer.IsValidHash(ImageHash)) {
+			Found = false;
+			Bytes = null;
+			return UniTask.CompletedTask;
 		}
 
-		PictureCache.StoreValidatedBlob(ImageHash, Bytes);
+		if (PictureCache.TryReadCachedBlob(ImageHash, out byte[] bytes)) {
+			Found = true;
+			Bytes = bytes;
+		} else {
+			Found = false;
+			Bytes = null;
+		}
+
+		return UniTask.CompletedTask;
+	}
+
+	public void SerializeResult(RocketBinaryWriter writer) {
+		writer.WriteBoolean(Found);
+		if (Found) {
+			SignageNetwork.WriteByteArray(writer, Bytes);
+		}
+	}
+
+	public void DeserializeResult(RocketBinaryReader reader) {
+		Found = reader.ReadBoolean();
+		Bytes = Found ? SignageNetwork.ReadByteArray(reader, PictureSanitizer.MaxProtocolUploadBytes) : null;
 	}
 }

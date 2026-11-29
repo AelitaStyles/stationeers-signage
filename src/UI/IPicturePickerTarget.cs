@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
+using Cysharp.Threading.Tasks;
 using Signage.Networking;
 using Signage.Pictures;
 using Signage.Signs;
@@ -24,7 +25,7 @@ internal interface IPicturePickerTarget {
 	IReadOnlyList<byte[]> GetBuiltinPictures();
 	int GetCurrentBuiltinIndex();
 	void ApplyBuiltinPicture(int index, float decalScale);
-	void ApplyCustomPicture(string sha256Hex, byte[] sanitizedBytes, float decalScale);
+	UniTask<(bool ok, string error)> ApplyCustomPictureAsync(string sha256Hex, byte[] sanitizedBytes, float decalScale);
 	void ApplyDecalScaleOnly(float decalScale);
 }
 
@@ -57,9 +58,14 @@ internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 		_controller.SetBuiltinPicture(index, broadcast: true);
 	}
 
-	public void ApplyCustomPicture(string sha256Hex, byte[] sanitizedBytes, float decalScale) {
+	public async UniTask<(bool ok, string error)> ApplyCustomPictureAsync(string sha256Hex, byte[] sanitizedBytes, float decalScale) {
+		float previousScale = _controller.DecalScale;
 		if (_controller.IsDecal) _controller.DecalScale = decalScale;
-		SignageNetwork.UploadAndApplyCustomPicture(_frame, sha256Hex, sanitizedBytes);
+		var result = await SignageNetwork.UploadAndApplyCustomPictureAsync(_frame, sha256Hex, sanitizedBytes);
+		if (!result.ok && _controller != null && _controller.IsDecal) {
+			_controller.DecalScale = previousScale;
+		}
+		return result;
 	}
 
 	public void ApplyDecalScaleOnly(float decalScale) {
@@ -97,8 +103,8 @@ internal sealed class PictureSignPickerTarget : IPicturePickerTarget {
 	public void ApplyBuiltinPicture(int index, float decalScale) =>
 		_sign.SetPictureFace(EditingBackFace, PictureSourceKind.Builtin, index, string.Empty, broadcast: true);
 
-	public void ApplyCustomPicture(string sha256Hex, byte[] sanitizedBytes, float decalScale) =>
-		SignageNetwork.UploadAndApplyCustomPicture(_sign, EditingBackFace, sha256Hex, sanitizedBytes);
+	public UniTask<(bool ok, string error)> ApplyCustomPictureAsync(string sha256Hex, byte[] sanitizedBytes, float decalScale) =>
+		SignageNetwork.UploadAndApplyCustomPictureAsync(_sign, EditingBackFace, sha256Hex, sanitizedBytes);
 
 	public void ApplyDecalScaleOnly(float decalScale) { }
 }

@@ -1,4 +1,8 @@
-﻿using System;
+﻿// Copyright (c) 2026 Aelita Styles
+// Based on stationeers-example-mod by aproposmath (https://github.com/aproposmath/stationeers-example-mod)
+// SPDX-License-Identifier: MIT
+
+using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;

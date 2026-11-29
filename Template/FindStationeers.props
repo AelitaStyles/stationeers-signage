@@ -1,4 +1,9 @@
 <?xml version="1.0"?>
+<!--
+  Copyright (c) 2026 Aelita Styles
+  Based on stationeers-example-mod by aproposmath (https://github.com/aproposmath/stationeers-example-mod)
+  SPDX-License-Identifier: MIT
+-->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
 	<PropertyGroup>
 		<DllSubDir>steamapps/common/Stationeers/rocketstation_Data/Managed</DllSubDir>

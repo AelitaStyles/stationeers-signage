@@ -87,11 +87,12 @@ public static class CircuitboardPatches {
 	}
 
 	// Signage circuitboards do not rely on vanilla LinkedDevices, so report operable / non-error
-	// to keep the hosting Console's error indicator light off.
+	// to keep the hosting Console's error indicator light off. Use TryGetForMotherboard since
+	// status / error getters may be queried from background simulation threads.
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Motherboard), nameof(Motherboard.IsOperable), MethodType.Getter)]
 	private static bool MotherboardIsOperablePrefix(Motherboard __instance, ref bool __result) {
-		if (__instance.GetComponent<CircuitboardBase>() != null) {
+		if (CircuitboardBase.TryGetForMotherboard(__instance, out _)) {
 			__result = true;
 			return false;
 		}
@@ -101,7 +102,7 @@ public static class CircuitboardPatches {
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.IsError), MethodType.Getter)]
 	private static bool GasDisplayIsErrorPrefix(GasDisplay __instance, ref bool __result) {
-		if (__instance.GetComponent<CircuitboardBase>() != null) {
+		if (CircuitboardBase.TryGetForMotherboard(__instance, out _)) {
 			__result = false;
 			return false;
 		}

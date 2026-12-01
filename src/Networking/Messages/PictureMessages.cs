@@ -43,7 +43,8 @@ public sealed class PictureSetMessage : INetworkMessage {
 		PictureFrameController controller = frame != null ? frame.GetComponent<PictureFrameController>() : null;
 		if (controller == null) return;
 
-		PictureSourceKind kind = (PictureSourceKind)SourceKind;
+		PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(SourceKind);
+		SourceKind = (byte)kind;
 		if (kind == PictureSourceKind.CustomBlob) {
 			if (!PictureSanitizer.IsValidHash(ImageHash)) return;
 			if (NetworkManager.IsServer && (!SignageConfig.AllowCustomUploads.Value || !PictureCache.HasCachedBlob(ImageHash))) {
@@ -73,6 +74,9 @@ public sealed class PictureSetMessage : INetworkMessage {
 		}
 
 		if (NetworkManager.IsServer) {
+			SourceKind = (byte)controller.SourceKind;
+			BuiltinIndex = frame.CurrentPictureIndex;
+			ImageHash = controller.ImageHash ?? string.Empty;
 			this.SendAll(hostId);
 		}
 	}

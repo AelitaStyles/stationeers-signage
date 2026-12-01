@@ -27,6 +27,11 @@ namespace Signage.Signs;
 /// </summary>
 public class SignController : MonoBehaviour, IPhosphorSurface {
 	private static readonly ConcurrentDictionary<Device, SignController> ControllersByDevice = new();
+
+	/// <summary>
+	/// Clears the device-to-controller lookup table on world unload.
+	/// </summary>
+	internal static void ClearSessionState() => ControllersByDevice.Clear();
 	private const float DefaultStripLabelAspect = 2.5f;
 
 	public SignLayoutMode LayoutMode = SignLayoutMode.Text1x1;
@@ -104,7 +109,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		&& (PrimaryPhosphor != PhosphorColorId.None || SecondaryPhosphor != PhosphorColorId.None);
 	public bool IsIlluminated => IsBacklit ? BacklitPower.IsLit(Owner) : IsPhotoluminescent;
 
-	bool IPhosphorSurface.IsSurfaceAlive => this != null && OwnerStructure != null && IsPhotoluminescent;
+	bool IPhosphorSurface.IsSurfaceAlive => this != null && OwnerStructure != null && !OwnerStructure.BeingDestroyed && IsPhotoluminescent;
 	Vector3 IPhosphorSurface.WorldPosition => transform.position;
 
 	/// <summary>
@@ -170,9 +175,9 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		}
 
 		ApplyInitialDefaults(owner);
-		BindLiveMaterials(normalizeNew: true);
 
 		if (!GameManager.IsBatchMode) {
+			BindLiveMaterials(normalizeNew: true);
 			if (IsPictureSign) {
 				PictureCache.OnBlobAvailable += HandlePictureBlobAvailable;
 				PictureStreamManager.RegisterSign(this);

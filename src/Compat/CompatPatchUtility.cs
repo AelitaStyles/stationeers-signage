@@ -4,6 +4,7 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
+using Stationeers.ModKit;
 
 namespace Signage.Compat;
 
@@ -21,9 +22,13 @@ internal static class CompatPatchUtility {
 		string prefix = null,
 		string postfix = null
 	) {
-		if (target == null) return;
-		HarmonyMethod pre = prefix != null ? new HarmonyMethod(patchHolder, prefix) : null;
-		HarmonyMethod post = postfix != null ? new HarmonyMethod(patchHolder, postfix) : null;
-		harmony.Patch(target, prefix: pre, postfix: post);
+		SoftModCompat.TryPatch(
+			harmony,
+			patchHolder,
+			target,
+			prefix: prefix,
+			postfix: postfix,
+			logWarning: msg => SignagePlugin.Log?.LogWarning(msg)
+		);
 	}
 }

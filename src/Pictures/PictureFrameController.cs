@@ -34,8 +34,10 @@ public class PictureFrameController : MonoBehaviour {
 
 	private void Awake() {
 		_frame = GetComponent<PictureFrame>();
-		PictureCache.OnBlobAvailable += HandleBlobAvailable;
-		PictureStreamManager.RegisterFrame(this);
+		if (!GameManager.IsBatchMode) {
+			PictureCache.OnBlobAvailable += HandleBlobAvailable;
+			PictureStreamManager.RegisterFrame(this);
+		}
 	}
 
 	private void OnDestroy() {
@@ -104,8 +106,12 @@ public class PictureFrameController : MonoBehaviour {
 	public void SetDecalScale(float scale, bool broadcast = true) {
 		DecalScale = Mathf.Clamp(scale, MinDecalScale, MaxDecalScale);
 		if (IsDecal) {
-			Material mat = ResolvePictureMaterial();
-			DecalVisuals.UpdateDimensions(this, _frame, mat != null ? mat.mainTexture : _boundTexture);
+			Texture tex = null;
+			if (!GameManager.IsBatchMode) {
+				Material mat = ResolvePictureMaterial();
+				tex = mat != null ? mat.mainTexture : _boundTexture;
+			}
+			DecalVisuals.UpdateDimensions(this, _frame, tex);
 		}
 		if (broadcast && _frame != null) {
 			SignageNetwork.SendPictureSet(_frame, SourceKind, _frame.CurrentPictureIndex, ImageHash, DecalScale);
@@ -152,7 +158,7 @@ public class PictureFrameController : MonoBehaviour {
 	}
 
 	internal void BindDecalMaterialToFrame() {
-		if (!IsDecal) return;
+		if (GameManager.IsBatchMode || !IsDecal) return;
 		_frame ??= GetComponent<PictureFrame>();
 		if (_frame == null) return;
 		Material mat = ResolvePictureMaterial();
@@ -162,6 +168,7 @@ public class PictureFrameController : MonoBehaviour {
 	}
 
 	private void ApplyBuiltinTexture() {
+		if (GameManager.IsBatchMode || _frame == null) return;
 		Material mat = ResolvePictureMaterial();
 		if (mat != null) {
 			_frame.PictureImage = mat;

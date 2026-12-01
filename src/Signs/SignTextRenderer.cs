@@ -21,6 +21,19 @@ public static class SignTextRenderer {
 	private static TextMeshPro _tmp;
 	private static TMP_FontAsset _cachedFont;
 
+	/// <summary>
+	/// Destroys the persistent offscreen text rendering rig and clears cached font references on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		if (_rig != null) {
+			Object.Destroy(_rig);
+			_rig = null;
+		}
+		_camera = null;
+		_tmp = null;
+		_cachedFont = null;
+	}
+
 	private static bool EnsureRig() {
 		if (_rig != null && _camera != null && _tmp != null) {
 			return true;

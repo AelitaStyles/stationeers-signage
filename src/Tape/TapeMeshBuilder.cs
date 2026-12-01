@@ -82,26 +82,26 @@ public static class TapeMeshBuilder {
 				break;
 
 			case TapeShape.TJunction:
-				// Chevrons point end -> start: main bar flows +X -> -X, stem merges inward (+Y -> center)
+				// Chevrons point end -> start: main bar flows +X -> -X, stem merges inward (+Y -> centre)
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
 				break;
 
 			case TapeShape.TJunctionMergeRight:
-				// Chevrons point end -> start: main bar flows -X -> +X, stem merges inward (+Y -> center)
+				// Chevrons point end -> start: main bar flows -X -> +X, stem merges inward (+Y -> centre)
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(HalfCell, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
 				break;
 
 			case TapeShape.TJunctionToFork:
-				// Chevrons point end -> start: both main arms converge inward (-X -> center, +X -> center) and exit outward (+Y)
+				// Chevrons point end -> start: both main arms converge inward (-X -> centre, +X -> centre) and exit outward (+Y)
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfWidth, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(HalfWidth, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfCell), new Vector2(0f, -HalfWidth), TapeWidth, surfaceZ, exactUvPitch: true);
 				break;
 
 			case TapeShape.Cross:
-				// Chevrons point end -> start: 3-to-1 merge (+X, -Y, +Y all flow inward toward center, exiting along -X)
+				// Chevrons point end -> start: 3-to-1 merge (+X, -Y, +Y all flow inward toward centre, exiting along -X)
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, -HalfWidth), new Vector2(0f, -HalfCell), TapeWidth, surfaceZ);
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);

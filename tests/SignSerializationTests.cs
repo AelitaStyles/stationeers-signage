@@ -1,0 +1,316 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
+using System.IO;
+using Assets.Scripts.Networking;
+using Signage.Icons;
+using Signage.Networking.Messages;
+using Signage.Paint;
+using Signage.Pictures;
+using Signage.Signs;
+using Xunit;
+
+namespace Signage.Tests;
+
+public sealed class SignSerializationTests {
+	private static SignController CreateSampleSign(bool isFlag = true, bool isPicture = true) {
+		SignController sign = new() {
+			MountMode = isFlag ? SignMountMode.Flag : SignMountMode.Flat,
+			LayoutMode = isPicture ? SignLayoutMode.Picture2x1 : SignLayoutMode.Station2x1,
+			OwnerStructure = { ReferenceId = 424242L },
+			FrontFace = new SignFaceState {
+				Enabled = true,
+				Icon = SignIconId.Circle,
+				Arrow = ArrowDirection.UpRight,
+				Text = "HYDRO-01",
+				BadgeColorIndex = 4,
+				BadgeCode = "L1|CENTRAL",
+				BorderStyle = SignBorderStyle.Hazard
+			},
+			BackFace = new SignFaceState {
+				Enabled = false,
+				Icon = SignIconId.Airlock,
+				Arrow = ArrowDirection.DownLeft,
+				Text = "AIRLOCK B",
+				BadgeColorIndex = 2,
+				BadgeCode = "A2",
+				BorderStyle = SignBorderStyle.Solid
+			},
+			SecondaryColorIndex = 5,
+			PrimaryPhosphor = PhosphorColorId.Green,
+			SecondaryPhosphor = PhosphorColorId.Amber,
+			FrontPicture = new SignPictureFaceState {
+				Source = PictureSourceKind.CustomBlob,
+				BuiltinIndex = 3,
+				ImageHash = new string('a', 64)
+			},
+			BackPicture = new SignPictureFaceState {
+				Source = PictureSourceKind.Builtin,
+				BuiltinIndex = 7,
+				ImageHash = string.Empty
+			}
+		};
+		sign.BacklitPower.InternalBatteryCharge = 1234.5f;
+		return sign;
+	}
+
+	[Fact]
+	public void SaveData_RoundTrip_PreservesFullStateAndSetsPaletteVersion() {
+		SignController source = CreateSampleSign(isFlag: true, isPicture: true);
+		SignSaveData data = new();
+
+		SignSerialization.WriteToSaveData(source, data);
+
+		Assert.Equal(1, data.BadgePaletteVersion);
+
+		SignController restored = new() { MountMode = SignMountMode.Flag, LayoutMode = SignLayoutMode.Picture2x1 };
+		SignSerialization.ReadFromSaveData(restored, data);
+
+		Assert.Equal(source.FrontFace, restored.FrontFace);
+		Assert.Equal(source.BackFace, restored.BackFace);
+		Assert.Equal(source.BacklitPower.InternalBatteryCharge, restored.BacklitPower.InternalBatteryCharge);
+		Assert.Equal(source.SecondaryColorIndex, restored.SecondaryColorIndex);
+		Assert.Equal(source.PrimaryPhosphor, restored.PrimaryPhosphor);
+		Assert.Equal(source.SecondaryPhosphor, restored.SecondaryPhosphor);
+		Assert.Equal(source.FrontPicture, restored.FrontPicture);
+		Assert.Equal(source.BackPicture, restored.BackPicture);
+	}
+
+	[Theory]
+	[InlineData(0, 4)]   // Red -> Red
+	[InlineData(1, 3)]   // Orange -> Orange
+	[InlineData(2, 5)]   // Yellow -> Yellow
+	[InlineData(3, 2)]   // Green -> Green
+	[InlineData(4, 0)]   // Cyan -> Blue
+	[InlineData(5, 0)]   // Blue -> Blue
+	[InlineData(6, 0)]   // Indigo -> Blue
+	[InlineData(7, 11)]  // Purple -> Purple
+	[InlineData(8, 10)]  // Pink -> Pink
+	[InlineData(9, 8)]   // Brown -> Brown
+	[InlineData(10, 1)]  // Grey -> Gray
+	[InlineData(11, 6)]  // White -> White
+	[InlineData(-1, -1)]
+	[InlineData(12, -1)]
+	[InlineData(999, -1)]
+	[InlineData(int.MinValue, -1)]
+	public void TransitPalette_MigrateLegacyIndex_MapsV100Indices(int legacyIndex, int expectedVanilla) {
+		Assert.Equal(expectedVanilla, TransitPalette.MigrateLegacyIndex(legacyIndex));
+	}
+
+	[Fact]
+	public void ReadFromSaveData_V100Save_MigratesLegacyBadgeColours() {
+		SignSaveData legacy = new() {
+			BadgePaletteVersion = 0,
+			FrontBadgeColor = 0, // v1.0.0 Red -> vanilla Red (4)
+			BackBadgeColor = 10  // v1.0.0 Grey -> vanilla Gray (1)
+		};
+		SignController sign = new();
+
+		SignSerialization.ReadFromSaveData(sign, legacy);
+
+		Assert.Equal(4, sign.FrontFace.BadgeColorIndex);
+		Assert.Equal(1, sign.BackFace.BadgeColorIndex);
+	}
+
+	[Fact]
+	public void ReadFromSaveData_V1Save_DoesNotRemapBadgeColours() {
+		SignSaveData modern = new() {
+			BadgePaletteVersion = 1,
+			FrontBadgeColor = 0, // vanilla Blue stays 0
+			BackBadgeColor = 10  // vanilla Pink stays 10
+		};
+		SignController sign = new();
+
+		SignSerialization.ReadFromSaveData(sign, modern);
+
+		Assert.Equal(0, sign.FrontFace.BadgeColorIndex);
+		Assert.Equal(10, sign.BackFace.BadgeColorIndex);
+	}
+
+	[Fact]
+	public void ReadFromSaveData_ClampsStringsEnumsPhosphorsAndBattery() {
+		SignSaveData malformed = new() {
+			BadgePaletteVersion = 1,
+			FrontEnabled = false,
+			FrontIconId = 99999,
+			FrontArrow = -42,
+			FrontText = new string('X', 200),
+			FrontBadgeCode = new string('B', 100),
+			FrontBorderStyle = 300,
+			BackIconId = -1,
+			BackArrow = 99,
+			BackText = null,
+			BackBadgeCode = null,
+			BackBorderStyle = -5,
+			InternalBatteryCharge = 999_999f,
+			PrimaryPhosphor = 250,
+			SecondaryPhosphor = -3,
+			FrontPictureSource = 99,
+			BackPictureSource = -1,
+			FrontPictureHash = null,
+			BackPictureHash = null
+		};
+
+		SignController flatSign = new() { MountMode = SignMountMode.Flat };
+		SignSerialization.ReadFromSaveData(flatSign, malformed);
+
+		Assert.True(flatSign.FrontFace.Enabled); // Non-flag signs force front enabled
+		Assert.Equal(SignIconId.None, flatSign.FrontFace.Icon);
+		Assert.Equal(ArrowDirection.None, flatSign.FrontFace.Arrow);
+		Assert.Equal(128, flatSign.FrontFace.Text.Length);
+		Assert.Equal(64, flatSign.FrontFace.BadgeCode.Length);
+		Assert.Equal(SignBorderStyle.None, flatSign.FrontFace.BorderStyle);
+
+		Assert.Equal(SignIconId.None, flatSign.BackFace.Icon);
+		Assert.Equal(ArrowDirection.None, flatSign.BackFace.Arrow);
+		Assert.Equal(string.Empty, flatSign.BackFace.Text);
+		Assert.Equal(string.Empty, flatSign.BackFace.BadgeCode);
+		Assert.Equal(SignBorderStyle.None, flatSign.BackFace.BorderStyle);
+
+		Assert.Equal(flatSign.BacklitPower.MaxBatteryCharge, flatSign.BacklitPower.InternalBatteryCharge);
+		Assert.Equal(PhosphorColorId.None, flatSign.PrimaryPhosphor);
+		Assert.Equal(PhosphorColorId.None, flatSign.SecondaryPhosphor);
+		Assert.Equal(PictureSourceKind.Builtin, flatSign.FrontPicture.Source);
+		Assert.Equal(PictureSourceKind.Builtin, flatSign.BackPicture.Source);
+		Assert.Equal(string.Empty, flatSign.FrontPicture.ImageHash);
+		Assert.Equal(string.Empty, flatSign.BackPicture.ImageHash);
+	}
+
+	[Theory]
+	[InlineData(float.NaN, 0f)]
+	[InlineData(float.PositiveInfinity, 0f)]
+	[InlineData(float.NegativeInfinity, 0f)]
+	[InlineData(-50f, 0f)]
+	[InlineData(5000f, 3600f)]
+	[InlineData(1800f, 1800f)]
+	public void ReadFromSaveData_ClampsBatteryEdgeValues(float rawCharge, float expectedCharge) {
+		SignSaveData data = new() { InternalBatteryCharge = rawCharge, BadgePaletteVersion = 1 };
+		SignController sign = new();
+
+		SignSerialization.ReadFromSaveData(sign, data);
+
+		Assert.Equal(expectedCharge, sign.BacklitPower.InternalBatteryCharge);
+	}
+
+	[Fact]
+	public void JoinStream_WriteReadAndSkip_PreserveExactAlignment() {
+		SignController first = CreateSampleSign(isFlag: true, isPicture: true);
+		SignController second = CreateSampleSign(isFlag: false, isPicture: true);
+		second.FrontFace.Text = "SECOND SIGN";
+		second.FrontFace.Enabled = false;
+		second.PrimaryPhosphor = PhosphorColorId.Blue;
+		second.BacklitPower.InternalBatteryCharge = 42f;
+
+		using MemoryStream ms = new();
+		using (RocketBinaryWriter writer = new(ms)) {
+			SignSerialization.WriteJoinStream(first, writer);
+			SignSerialization.WriteJoinStream(second, writer);
+		}
+
+		// Read both sequentially
+		ms.Position = 0;
+		using (RocketBinaryReader reader = new(ms)) {
+			SignController readFirst = new() { MountMode = SignMountMode.Flag };
+			SignController readSecond = new() { MountMode = SignMountMode.Flat };
+			SignSerialization.ReadJoinStream(readFirst, reader);
+			SignSerialization.ReadJoinStream(readSecond, reader);
+
+			Assert.Equal(first.FrontFace, readFirst.FrontFace);
+			Assert.Equal(first.BackFace, readFirst.BackFace);
+			Assert.Equal(first.FrontPicture, readFirst.FrontPicture);
+			Assert.Equal("SECOND SIGN", readSecond.FrontFace.Text);
+			Assert.True(readSecond.FrontFace.Enabled); // Flat sign forces front enabled
+			Assert.Equal(PhosphorColorId.Blue, readSecond.PrimaryPhosphor);
+			Assert.Equal(42f, readSecond.BacklitPower.InternalBatteryCharge);
+			Assert.Equal(ms.Length, ms.Position);
+		}
+
+		// Skip first, then read second
+		ms.Position = 0;
+		using (RocketBinaryReader reader = new(ms)) {
+			SignSerialization.SkipJoinStream(reader);
+			SignController readSecond = new() { MountMode = SignMountMode.Flat };
+			SignSerialization.ReadJoinStream(readSecond, reader);
+
+			Assert.Equal("SECOND SIGN", readSecond.FrontFace.Text);
+			Assert.Equal(PhosphorColorId.Blue, readSecond.PrimaryPhosphor);
+			Assert.Equal(ms.Length, ms.Position);
+		}
+	}
+
+	[Fact]
+	public void Message_CreateAndApply_RoundTripsAndRespectsIsPictureSign() {
+		SignController source = CreateSampleSign(isFlag: true, isPicture: true);
+		SignConfigMessage msg = SignSerialization.CreateMessage(source);
+
+		Assert.Equal(424242L, msg.ThingId);
+
+		SignController pictureTarget = new() { MountMode = SignMountMode.Flag, LayoutMode = SignLayoutMode.Picture2x1 };
+		SignSerialization.ApplyMessage(pictureTarget, msg);
+
+		Assert.Equal(source.FrontFace, pictureTarget.FrontFace);
+		Assert.Equal(source.BackFace, pictureTarget.BackFace);
+		Assert.Equal(source.FrontPicture, pictureTarget.FrontPicture);
+		Assert.Equal(source.BackPicture, pictureTarget.BackPicture);
+		Assert.Equal(source.PrimaryPhosphor, pictureTarget.PrimaryPhosphor);
+		Assert.Equal(source.SecondaryPhosphor, pictureTarget.SecondaryPhosphor);
+		Assert.False(pictureTarget.LastBroadcastFlag);
+
+		// Non-picture sign should ignore picture fields in the message
+		SignController textTarget = new() { MountMode = SignMountMode.Flag, LayoutMode = SignLayoutMode.Text2x1 };
+		SignSerialization.ApplyMessage(textTarget, msg);
+
+		Assert.Equal(SignPictureFaceState.Default, textTarget.FrontPicture);
+		Assert.Equal(SignPictureFaceState.Default, textTarget.BackPicture);
+	}
+
+	[Fact]
+	public void SaveData_NullArguments_DoNotThrow() {
+		SignSerialization.WriteToSaveData(null, new SignSaveData());
+		SignSerialization.WriteToSaveData(new SignController(), null);
+		SignSerialization.ReadFromSaveData(null, new SignSaveData());
+		SignSerialization.ReadFromSaveData(new SignController(), null);
+	}
+
+	[Theory]
+	[InlineData("L1", "NORTH", "L1|NORTH", "L1", "NORTH")]
+	[InlineData("", "NORTH", "NORTH", "", "NORTH")]
+	[InlineData("L1", "", "L1|", "L1", "")]
+	[InlineData("", "", "", "", "")]
+	[InlineData("A|B", "C|D", "AB|CD", "AB", "CD")]
+	public void StationBadgeCode_PackAndSplit_RoundTrips(
+		string circleIn,
+		string labelIn,
+		string expectedPacked,
+		string expectedCircle,
+		string expectedLabel
+	) {
+		string packed = SignFaceState.PackStationBadgeCode(circleIn, labelIn);
+		Assert.Equal(expectedPacked, packed);
+
+		SignFaceState.SplitStationBadgeCode(packed, out string circleOut, out string labelOut);
+		Assert.Equal(expectedCircle, circleOut);
+		Assert.Equal(expectedLabel, labelOut);
+	}
+
+	[Theory]
+	[InlineData(ArrowDirection.Left, ArrowDirection.Right)]
+	[InlineData(ArrowDirection.Right, ArrowDirection.Left)]
+	[InlineData(ArrowDirection.UpLeft, ArrowDirection.UpRight)]
+	[InlineData(ArrowDirection.UpRight, ArrowDirection.UpLeft)]
+	[InlineData(ArrowDirection.DownLeft, ArrowDirection.DownRight)]
+	[InlineData(ArrowDirection.DownRight, ArrowDirection.DownLeft)]
+	[InlineData(ArrowDirection.Up, ArrowDirection.Up)]
+	[InlineData(ArrowDirection.Down, ArrowDirection.Down)]
+	[InlineData(ArrowDirection.None, ArrowDirection.None)]
+	public void SignFaceState_Mirrored_FlipsHorizontalArrowsOnly(ArrowDirection input, ArrowDirection expected) {
+		SignFaceState face = SignFaceState.Blank;
+		face.Arrow = input;
+		face.Text = "EXIT";
+
+		SignFaceState mirrored = face.Mirrored();
+
+		Assert.Equal(expected, mirrored.Arrow);
+		Assert.Equal("EXIT", mirrored.Text);
+	}
+}

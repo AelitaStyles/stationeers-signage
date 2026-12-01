@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
 using Reagents;
@@ -29,7 +30,7 @@ internal static class PhosphorCanPrefabBuilder {
 		Material origPaint = sourceCan.PaintMaterial;
 		string origPaintName = origPaint != null ? origPaint.name : null;
 
-		Texture sourceCanMainTex = FindFirstMainTexture(sourceCan);
+		Texture sourceCanMainTex = !GameManager.IsBatchMode ? FindFirstMainTexture(sourceCan) : null;
 		Texture2D readableTex = sourceCanMainTex != null ? TextureUtility.CopyToReadable(sourceCanMainTex) : null;
 		Color32[] srcPixels = readableTex != null ? readableTex.GetPixels32() : null;
 		int texW = readableTex != null ? readableTex.width : 0;
@@ -141,12 +142,14 @@ internal static class PhosphorCanPrefabBuilder {
 			}
 		}
 
-		PrefabThumbnailRenderer.AssignRenderedThumbnail(
-			can,
-			new Vector3(-0.36f, 0.52f, 0.78f),
-			cameraRollDeg: -42f,
-			padRatio: 0.03f
-		);
+		if (!GameManager.IsBatchMode) {
+			PrefabThumbnailRenderer.AssignRenderedThumbnail(
+				can,
+				new Vector3(-0.36f, 0.52f, 0.78f),
+				cameraRollDeg: -42f,
+				padRatio: 0.03f
+			);
+		}
 		PrefabUtility.RegisterCraftableDynamicThing(can, MachineTier.TierOne);
 	}
 

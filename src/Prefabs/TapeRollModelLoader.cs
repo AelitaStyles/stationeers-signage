@@ -7,6 +7,7 @@ using Assets.Scripts.Objects;
 using Signage.Paint;
 using Signage.Tape;
 using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -53,9 +54,6 @@ public static class TapeRollModelLoader {
 			for (int i = 0; i < mats.Length; i++) {
 				Material src = mats[i];
 				Material m = src != null ? new Material(src) : (playerStandard != null ? new Material(playerStandard) : null);
-				if (m != null && playerStandard != null && (m.shader == null || m.shader.name == "Standard")) {
-					m.shader = playerStandard;
-				}
 				if (m != null) {
 					ClassifySlot(m.name, mr.gameObject.name, out bool isCore, out bool isSurface);
 					if (isCore) {
@@ -89,6 +87,8 @@ public static class TapeRollModelLoader {
 			mr.sharedMaterials = updated;
 			ReplaceWithCylindricalRollMesh(mr, mats.Length, coreSlot, sidesSlot, surfaceSlot);
 		}
+
+		PrefabMaterialHelper.RebindBundleShaders(modelRoot, playerStandard);
 
 		PrefabUtility.FitBoundsToModel(tapeKit, modelRoot);
 		PrefabUtility.RebuildThingRenderers(tapeKit, allRenderers);

@@ -6,24 +6,24 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>1.1.1</Version>
+	<Version>1.1.2</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
 
 		[h2]Features[/h2]
 		[list]
-		[*][b]Expanded Sign Kits:[/b] Kit (Sign) in the Autolathe and Kit (Backlit Sign) in the Electronics Printer add Icon, Navigation, Picture, and double-sided Flag signs. Backlit signs draw 5 W with a small built-in backup battery. Use a Labeller on any sign to edit it.
-		[*][b]Upgraded Pipe Labels:[/b] Adds icons (gas, liquid, element, and alloy symbols), directional arrows, and painting.
-		[*][b]Tape Borders:[/b] Use Hazard Tape (striped) or Marking Tape (solid) on any sign or label to add a border in its foreground colour. Remove with a Crowbar or the same tape.
+		[*][b]Expanded Sign Kits:[/b] Kit (Sign) in the Autolathe and Kit (Backlit Sign) in the Electronics Printer add Icon, Navigation, Picture, and double-sided Flag signs. Backlit signs draw 5 W with a built-in backup battery. Edit any sign with a Labeller.
+		[*][b]Upgraded Pipe Labels:[/b] Adds gas, liquid, element, and alloy icons, directional arrows, and painting.
+		[*][b]Tape Borders:[/b] Apply Hazard Tape (striped) or Marking Tape (solid) to any sign or label for a border in its foreground colour. Remove with a Crowbar or the same tape.
 		[*][b]Console Circuitboards:[/b] Craftable in the Electronics Printer:
 			[list]
-			[*][b]Sign (Tier 1):[/b] Icon and message display with colours, optional animated hazard border, and IC10 control (Mode, Setting, Color).
-			[*][b]Infopoint (Tier 1):[/b] Multi-page Markdown kiosk. Opens when tapped or triggered by a linked Occupancy Sensor, with IC10 control.
-			[*][b]Local Map (Tier 2):[/b] Floor plan of connected rooms on the console's level with door markers, custom room names and colours, rotation, and a "You Are Here" pin.
+			[*][b]Sign (Tier 1):[/b] Icon and message display with custom colours, optional animated hazard border, and IC10 control (Mode, Setting, Color).
+			[*][b]Infopoint (Tier 1):[/b] Multi-page Markdown kiosk opened by tapping or via a linked Occupancy Sensor, with IC10 control.
+			[*][b]Local Map (Tier 2):[/b] Floor plan of connected rooms on the console's level with door markers, room names and colours, rotation, and a "You Are Here" pin.
 			[/list]
 		[*][b]Floor &amp; Wall Tape:[/b] Marking, Hazard, and Chevron tape in the Tool Manufactory (straights, corners, junctions, arrows, and ends). Paint a roll to set the colour of strips placed from it.
-		[*][b]Glow-in-the-Dark Spray Paint:[/b] Six phosphor colours (green, aqua, blue, amber, red, white) in the Tool Manufactory for signs, labels, and tape. Charges from nearby light and glows in the dark.
+		[*][b]Glow-in-the-Dark Spray Paint:[/b] Six phosphor colours (green, aqua, blue, amber, red, white) in the Tool Manufactory for signs, labels, and tape. Charges from light and glows in the dark.
 		[*][b]Picture Frames &amp; Wall Decals:[/b] Kit (Picture Frame) in the Autolathe, including resizable frameless decals with PNG transparency. Supports built-in art, local files in [i]My Games/Stationeers/CustomPictures/[/i], or image URLs, synced in multiplayer.
 		[/list]
 
@@ -41,8 +41,22 @@
 
 		[h2]Requirements[/h2]
 		Requires [url=https://github.com/StationeersLaunchPad/StationeersLaunchPad]StationeersLaunchPad[/url] (and BepInEx). Subscribing on Steam alone will not load this mod.
+
+		[h2]Bug Reports &amp; Contributions[/h2]
+		Source code, bug reports, and pull requests are welcome on [url=https://github.com/AelitaStyles/stationeers-signage]GitHub[/url].
+
+		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 1.1.2:[/h3]
+		[list]
+		[*]Fixed custom picture, tape, and casing VRAM/cache leaks across world reloads
+		[*]Fixed open sign/picture modals staying locked if a world unloads or disconnects
+		[*]Fixed off-thread safety for Infopoint sensors, Sign circuitboard IC10 overrides, and console error hooks
+		[*]Added dedicated server guards for picture frames, signs, and phosphor can prefabs
+		[*]Fixed Transit Map cycling palette colours properly for newly discovered routes
+		[*]Fixed tape pieces starting misaligned instead of flush on the aimed wall, floor, or ceiling, and fixed pressing C to rotate tape pieces 90 degrees in-plane without errors
+		[/list]
 		[h3]Version 1.1.1:[/h3]
 		[list]
 		[*]Internal multiplayer networking improvements

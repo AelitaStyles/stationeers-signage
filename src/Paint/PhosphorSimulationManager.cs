@@ -27,6 +27,9 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 	private const float ActiveRadiusSq = 45f * 45f;
 	private const int MaxSurfacesPerFrame = 20;
 
+	/// <summary>
+	/// Lightweight snapshot of a scene point or spot light used for phosphor charging calculations.
+	/// </summary>
 	public struct CachedLight {
 		public Vector3 Position;
 		public Vector3 Forward;
@@ -59,6 +62,28 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 	public static void Unregister(IPhosphorSurface surface) {
 		if (surface != null) {
 			ActiveSurfaces.Remove(surface);
+		}
+	}
+
+	/// <summary>
+	/// Clears registered surfaces and cached lights on world unload.
+	/// </summary>
+	internal static void ClearSessionState() {
+		ActiveSurfaces.Clear();
+		_lights = System.Array.Empty<CachedLight>();
+		_nextLightRefresh = 0f;
+		_roundRobinCursor = 0;
+	}
+
+	/// <summary>
+	/// Clears session state and destroys the persistent runner GameObject on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		ClearSessionState();
+		if (_instance != null) {
+			PhosphorSimulationManager runner = _instance;
+			_instance = null;
+			Destroy(runner.gameObject);
 		}
 	}
 

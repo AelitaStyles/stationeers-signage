@@ -67,7 +67,7 @@ public static class CableLabelsCompat {
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(CableLabelDeserializeSavePostfix));
 
 			_installed = true;
-			SignagePlugin.Log?.LogInfo("Cable Labels mod detected — enabled enhanced CableLabel support.");
+			SignagePlugin.Log?.LogInfo("Cable Labels detected: enabled CableLabel support.");
 		} catch (Exception ex) {
 			SignagePlugin.Log?.LogWarning($"Failed to patch CableLabels.CableLabel: {ex}");
 		}

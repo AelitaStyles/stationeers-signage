@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
 using Assets.Scripts.Objects.Electrical;
@@ -22,6 +23,9 @@ namespace Signage.Circuitboards;
 /// notices, multi-page topic menus, lightweight markdown formatting, and an auto-return bar.
 /// </summary>
 public sealed class InfopointCircuitboard : CircuitboardBase {
+	/// <summary>
+	/// Single topic page displayed by an Infopoint kiosk.
+	/// </summary>
 	public sealed class InfoPage {
 		public string Title = "Information";
 		public string Body = string.Empty;
@@ -64,13 +68,13 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 	private float _nextSensorPollTime;
 	private readonly HashSet<long> _currentlyTriggeredSensors = new();
 
-	// Live IC10 overrides (volatile for background-thread IC10 reads/writes)
+	// Live IC10 overrides & off-thread sensor event queue (safe for background-thread IC10/sensor callbacks)
 	private volatile bool _logicForceOpen;
 	private volatile int _logicPageOverride; // 0 = none, 1..N = 1-based page index
 	private volatile bool _logicStateDirty;
-	private volatile bool _sensorClearedPending;
 	private volatile bool _visualDirty;
 	private volatile bool _broadcastDirty;
+	private readonly ConcurrentQueue<(long SensorId, bool IsTriggered)> _pendingSensorEvents = new();
 
 	// Live screen widgets
 	private GameObject _idleView;
@@ -146,6 +150,7 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		tapBtn.targetGraphic = clickOverlay;
 		tapBtn.transition = Selectable.Transition.None;
 		tapBtn.onClick.AddListener(HandleManualOpen);
+		ScreenAudio.Attach(_idleView, playClick: true, playHover: false);
 
 		VerticalLayoutGroup layout = _idleView.AddComponent<VerticalLayoutGroup>();
 		layout.padding = new RectOffset(28, 28, 30, 22);
@@ -482,7 +487,7 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		var devices = HostConsole?.DataCable?.CableNetwork?.DataDeviceList;
 		if (devices == null) return result;
 		foreach (Device dev in devices) {
-			if (dev is OccupancySensor sensor && sensor != null) {
+			if (dev is OccupancySensor sensor && sensor != null && !sensor.BeingDestroyed) {
 				result.Add(sensor);
 			}
 		}
@@ -492,22 +497,27 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 	// --- Interaction, Presence & Animation ---
 
 	public override void OnLinkedSensorTriggered(OccupancySensor sensor, bool isTriggered) {
-		if (sensor == null || !LinkedSensorIds.Contains(sensor.ReferenceId)) return;
+		if (ReferenceEquals(sensor, null)) return;
+		_pendingSensorEvents.Enqueue((sensor.ReferenceId, isTriggered));
+	}
 
-		if (isTriggered) {
-			_currentlyTriggeredSensors.Add(sensor.ReferenceId);
-			_sensorClearedPending = false;
-			_sensorClearedAt = -1f;
-			if (_liveState == LiveViewState.Idle) {
-				EnsureAtLeastOnePage();
-				_liveState = Pages.Count > 1 ? LiveViewState.Menu : LiveViewState.Page;
-				_activePageIndex = 0;
-				_visualDirty = true;
-			}
-		} else {
-			_currentlyTriggeredSensors.Remove(sensor.ReferenceId);
-			if (_currentlyTriggeredSensors.Count == 0 && _liveState != LiveViewState.Idle) {
-				_sensorClearedPending = true;
+	private void DrainPendingSensorEvents(float now) {
+		while (_pendingSensorEvents.TryDequeue(out var ev)) {
+			if (!LinkedSensorIds.Contains(ev.SensorId)) continue;
+			if (ev.IsTriggered) {
+				_currentlyTriggeredSensors.Add(ev.SensorId);
+				_sensorClearedAt = -1f;
+				if (_liveState == LiveViewState.Idle) {
+					EnsureAtLeastOnePage();
+					_liveState = Pages.Count > 1 ? LiveViewState.Menu : LiveViewState.Page;
+					_activePageIndex = 0;
+					_visualDirty = true;
+				}
+			} else {
+				_currentlyTriggeredSensors.Remove(ev.SensorId);
+				if (_currentlyTriggeredSensors.Count == 0 && _liveState != LiveViewState.Idle) {
+					_sensorClearedAt = now;
+				}
 			}
 		}
 	}
@@ -556,16 +566,11 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 	private void Update() {
 		float now = Time.unscaledTime;
 
+		DrainPendingSensorEvents(now);
 		if (_logicStateDirty) {
 			_logicStateDirty = false;
 			ApplyLogicStateToLiveView();
 			_visualDirty = true;
-		}
-		if (_sensorClearedPending) {
-			_sensorClearedPending = false;
-			if (_currentlyTriggeredSensors.Count == 0 && _liveState != LiveViewState.Idle) {
-				_sensorClearedAt = now;
-			}
 		}
 		if (_broadcastDirty) {
 			_broadcastDirty = false;
@@ -843,6 +848,7 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		Pages.Clear();
 		if (!string.IsNullOrEmpty(parts[4])) {
 			foreach (string tok in parts[4].Split(';')) {
+				if (Pages.Count >= MaxPages) break;
 				int sep = tok.IndexOf(':');
 				if (sep < 0) continue;
 				Pages.Add(new InfoPage {

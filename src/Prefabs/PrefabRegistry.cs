@@ -3,7 +3,11 @@
 
 using System;
 using Assets.Scripts.Objects;
+using HarmonyLib;
 using Signage.Compat;
+using Signage.Pictures;
+using Signage.Tape;
+using KitThumbnailRenderer = Stationeers.PrefabKit.PrefabThumbnailRenderer;
 
 namespace Signage.Prefabs;
 
@@ -43,4 +47,27 @@ public static class PrefabRegistry {
 			SignagePlugin.Log?.LogError($"Failed while registering prefabs: {ex}");
 		}
 	}
+
+	/// <summary>
+	/// Resets prefab registration and destroys generated thumbnail and casing caches on <see cref="Prefab.Clear"/>.
+	/// </summary>
+	internal static void Reset() {
+		_registered = false;
+		KitThumbnailRenderer.Reset();
+		SignCasingAtlas.Reset();
+		SignModelLoader.Reset();
+		TapeStrip.ResetStaticCaches();
+		TapeRoll.ResetThumbnailCache();
+		BuiltinPictureRegistry.ClearDecodedTextures();
+	}
+}
+
+/// <summary>
+/// Resets Signage's prefab registration and generated caches whenever Stationeers clears its prefab table.
+/// </summary>
+[HarmonyPatch(typeof(Prefab), nameof(Prefab.Clear))]
+internal static class PrefabRegistryClearPatch {
+	[HarmonyPostfix]
+	private static void Postfix() =>
+		SignagePlugin.Lifecycle.RunClearPrefabs(ex => SignagePlugin.Log?.LogError($"Error during Prefab.Clear: {ex}"));
 }

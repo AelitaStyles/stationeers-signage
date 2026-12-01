@@ -107,6 +107,19 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_instance.ReleaseModalInput();
 	}
 
+	/// <summary>
+	/// Closes the modal, releases cached thumbnails, and destroys the persistent UI instance on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		Close(force: true);
+		if (_instance != null) {
+			PicturePickerUI inst = _instance;
+			_instance = null;
+			if (inst._modalRoot != null) Destroy(inst._modalRoot);
+			Destroy(inst.gameObject);
+		}
+	}
+
 	private static void OpenTarget(IPicturePickerTarget target) {
 		EnsureInstance();
 		_instance._target = target;

@@ -26,6 +26,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 
 	private static SignPickerUI _instance;
 	private static List<(string label, Sprite icon)> _cachedArrowOptions;
+	private static Texture2D _blankArrowTexture;
 
 	private SignController _target;
 	private bool _editingBack;
@@ -90,6 +91,32 @@ public sealed class SignPickerUI : ModalWindowBase {
 		_instance.ReleaseModalInput();
 	}
 
+	/// <summary>
+	/// Closes the modal, destroys cached arrow dropdown sprites, and destroys the persistent UI instance on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		Close();
+		if (_cachedArrowOptions != null) {
+			HashSet<Sprite> destroyed = new();
+			foreach (var (_, sprite) in _cachedArrowOptions) {
+				if (sprite != null && destroyed.Add(sprite)) {
+					Destroy(sprite);
+				}
+			}
+			_cachedArrowOptions = null;
+		}
+		if (_blankArrowTexture != null) {
+			Destroy(_blankArrowTexture);
+			_blankArrowTexture = null;
+		}
+		if (_instance != null) {
+			SignPickerUI inst = _instance;
+			_instance = null;
+			if (inst._modalRoot != null) Destroy(inst._modalRoot);
+			Destroy(inst.gameObject);
+		}
+	}
+
 	private static void EnsureInstance() {
 		if (_instance != null) return;
 		GameObject go = new GameObject("Signage_SignPickerUI");
@@ -101,10 +128,10 @@ public sealed class SignPickerUI : ModalWindowBase {
 	private static List<(string label, Sprite icon)> GetArrowDropdownOptions() {
 		if (_cachedArrowOptions != null) return _cachedArrowOptions;
 
-		Texture2D blankTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-		blankTex.SetPixel(0, 0, Color.clear);
-		blankTex.Apply(false, true);
-		Sprite blankSprite = Sprite.Create(blankTex, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
+		_blankArrowTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+		_blankArrowTexture.SetPixel(0, 0, Color.clear);
+		_blankArrowTexture.Apply(false, true);
+		Sprite blankSprite = Sprite.Create(_blankArrowTexture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
 
 		_cachedArrowOptions = new List<(string, Sprite)>(ArrowLabels.Length);
 		for (int i = 0; i < ArrowLabels.Length; i++) {
@@ -309,7 +336,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	}
 
 	private void ApplyAndClose() {
-		if (_target != null) {
+		if (_target != null && _target.OwnerStructure != null && !_target.OwnerStructure.BeingDestroyed) {
 			_target.ApplyConfig(_draftFront, _draftBack, broadcast: true);
 		}
 		Close();

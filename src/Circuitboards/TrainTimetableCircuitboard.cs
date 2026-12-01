@@ -20,6 +20,9 @@ namespace Signage.Circuitboards;
 /// amber LED "Next Trains" timetable for one or more watched station platforms.
 /// </summary>
 public sealed class TrainTimetableCircuitboard : CircuitboardBase {
+	/// <summary>
+	/// Configuration for a single Mon-O-Rail station stop monitored by the timetable board.
+	/// </summary>
 	public sealed class WatchedStop {
 		public long ReferenceId;
 		public bool Watched;
@@ -629,7 +632,7 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 			foreach (string tok in parts[2].Split(';')) {
 				string[] f = tok.Split(':');
 				if (f.Length < 5 || !long.TryParse(f[0], out long sid)) continue;
-				int.TryParse(f[2], out int col);
+				if (!int.TryParse(f[2], out int col) || !TransitPalette.IsValid(col)) col = TransitPalette.DefaultIndex;
 				Stops.Add(new WatchedStop {
 					ReferenceId = sid,
 					Watched = f[1] == "1",

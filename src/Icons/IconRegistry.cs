@@ -258,6 +258,26 @@ public static class IconRegistry {
 	}
 
 	/// <summary>
+	/// Destroys all lazily decoded icon, thumbnail, and arrow textures on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		foreach (Texture2D tex in IconTextures.Values) {
+			if (tex != null) UnityEngine.Object.Destroy(tex);
+		}
+		IconTextures.Clear();
+
+		foreach (Texture2D tex in PickerThumbnails.Values) {
+			if (tex != null) UnityEngine.Object.Destroy(tex);
+		}
+		PickerThumbnails.Clear();
+
+		foreach (Texture2D tex in ArrowTextures.Values) {
+			if (tex != null) UnityEngine.Object.Destroy(tex);
+		}
+		ArrowTextures.Clear();
+	}
+
+	/// <summary>
 	/// Lazily decodes and caches the full-resolution readable icon texture for sign compositing.
 	/// </summary>
 	public static Texture2D GetIconTexture(SignIconId id) {

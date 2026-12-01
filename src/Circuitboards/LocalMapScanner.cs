@@ -8,6 +8,7 @@ using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Structures;
+using Signage.Signs;
 using UnityEngine;
 
 namespace Signage.Circuitboards;
@@ -26,6 +27,9 @@ public sealed class LocalMapSnapshot {
 	/// </summary>
 	public readonly HashSet<(int X, int Z, int Dir)> Doors = new();
 
+	/// <summary>
+	/// Scanned room region with its display name, visibility, palette shade, and occupied grid cells.
+	/// </summary>
 	public sealed class RoomEntry {
 		public long RoomId;
 		public string Name = string.Empty;
@@ -81,6 +85,7 @@ public sealed class LocalMapSnapshot {
 			int.TryParse(origin[1], out snap.ConsoleCellZ);
 		}
 
+		int totalCells = 0;
 		for (int i = 1; i < sections.Length; i++) {
 			if (string.IsNullOrEmpty(sections[i])) continue;
 			if (sections[i].StartsWith("D:", StringComparison.Ordinal)) {
@@ -99,10 +104,13 @@ public sealed class LocalMapSnapshot {
 				continue;
 			}
 
+			if (snap.Rooms.Count >= LocalMapScanner.MaxRooms) continue;
 			string[] parts = sections[i].Split(':');
 			if (parts.Length < 5) continue;
 			if (!long.TryParse(parts[0], out long roomId)) continue;
-			if (!int.TryParse(parts[2], out int colorIndex)) colorIndex = -1;
+			if (!int.TryParse(parts[2], out int colorIndex) || (colorIndex >= 0 && !TransitPalette.IsValid(colorIndex))) {
+				colorIndex = -1;
+			}
 
 			RoomEntry entry = new() {
 				RoomId = roomId,
@@ -114,10 +122,12 @@ public sealed class LocalMapSnapshot {
 			if (!string.IsNullOrEmpty(parts[4])) {
 				string[] cellTokens = parts[4].Split(',');
 				foreach (string tok in cellTokens) {
+					if (totalCells >= LocalMapScanner.MaxTotalCells) break;
 					int slash = tok.IndexOf('/');
 					if (slash <= 0) continue;
 					if (int.TryParse(tok.Substring(0, slash), out int cx) && int.TryParse(tok.Substring(slash + 1), out int cz)) {
 						entry.Cells.Add((cx, cz));
+						totalCells++;
 					}
 				}
 			}
@@ -136,8 +146,8 @@ public sealed class LocalMapSnapshot {
 /// </summary>
 public static class LocalMapScanner {
 	private const int MaxRadiusCells = 64; // 128 m radius
-	private const int MaxRooms = 64;
-	private const int MaxTotalCells = 1200;
+	internal const int MaxRooms = 64;
+	internal const int MaxTotalCells = 1200;
 	private const int BigGridStep = 20; // Grid3 stores decimetres; 1 BigGrid = 2.0 m = 20 units
 	private const int HalfBigGrid = 10;
 
@@ -364,5 +374,5 @@ public static class LocalMapScanner {
 	}
 
 	private static bool IsDoorStructure(Structure structure) =>
-		structure != null && (structure.IsDoor || structure is Door);
+		structure != null && !structure.BeingDestroyed && (structure.IsDoor || structure is Door);
 }

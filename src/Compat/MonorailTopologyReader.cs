@@ -21,6 +21,9 @@ public static class MonorailTopologyReader {
 	/// <summary>Mon-O-Rail's custom LogicType ID for TrainDock track-following ETA in seconds.</summary>
 	private const LogicType TrainEtaLogicType = (LogicType)224;
 
+	/// <summary>
+	/// Snapshot of a single Mon-O-Rail station stop along a route.
+	/// </summary>
 	public sealed class StationStopInfo {
 		public long ReferenceId;
 		public string Name = string.Empty;
@@ -31,6 +34,9 @@ public static class MonorailTopologyReader {
 		public object JunctionObject;
 	}
 
+	/// <summary>
+	/// Live inbound train arrival estimate for a specific Mon-O-Rail station stop.
+	/// </summary>
 	public sealed class InboundArrivalInfo {
 		public long StationReferenceId;
 		public long TrainId;
@@ -39,6 +45,9 @@ public static class MonorailTopologyReader {
 		public bool IsBoarding;
 	}
 
+	/// <summary>
+	/// Snapshot of a configured Mon-O-Rail route and its ordered station stops.
+	/// </summary>
 	public sealed class RouteInfo {
 		public long RouteId;
 		public bool Looping;
@@ -46,6 +55,9 @@ public static class MonorailTopologyReader {
 		public readonly List<StationStopInfo> Stops = new();
 	}
 
+	/// <summary>
+	/// Live world position, speed, and destination telemetry for an active Mon-O-Rail train consist.
+	/// </summary>
 	public sealed class LiveTrainInfo {
 		public long TrainId;
 		public string TrainName = string.Empty;
@@ -147,7 +159,7 @@ public static class MonorailTopologyReader {
 						long refId = _rjRefIdField != null ? Convert.ToInt64(_rjRefIdField.GetValue(rj)) : 0L;
 						object juncObj = _rjJunctionField?.GetValue(rj);
 						Thing thing = juncObj as Thing;
-						if (thing == null) continue;
+						if (thing == null || thing.BeingDestroyed) continue;
 
 						string name = !string.IsNullOrWhiteSpace(thing.CustomName)
 							? thing.CustomName
@@ -191,7 +203,7 @@ public static class MonorailTopologyReader {
 				if (_dockListField.GetValue(net) is not IEnumerable docks) continue;
 
 				foreach (object dockObj in docks) {
-					if (dockObj is not Thing dockThing || dockThing == null) continue;
+					if (dockObj is not Thing dockThing || dockThing == null || dockThing.BeingDestroyed) continue;
 					if (!seenTrainIds.Add(dockThing.ReferenceId)) continue;
 
 					object moveNet = _dockMovementNetProp?.GetValue(dockObj) ?? net;

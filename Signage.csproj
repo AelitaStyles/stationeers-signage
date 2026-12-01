@@ -5,14 +5,23 @@
 	<Import Project="Template/FindStationeers.props" />
 	<PropertyGroup>
 		<StationeersUiKitDir Condition="'$(StationeersUiKitDir)' == ''">../stationeers-uikit</StationeersUiKitDir>
+		<StationeersPrefabKitDir Condition="'$(StationeersPrefabKitDir)' == ''">../stationeers-prefabkit</StationeersPrefabKitDir>
+		<StationeersModKitDir Condition="'$(StationeersModKitDir)' == ''">../stationeers-modkit</StationeersModKitDir>
 	</PropertyGroup>
 	<Import Project="$(StationeersUiKitDir)/StationeersUiKit.props" Condition="Exists('$(StationeersUiKitDir)/StationeersUiKit.props')" />
+	<Import Project="$(StationeersPrefabKitDir)/StationeersPrefabKit.props" Condition="Exists('$(StationeersPrefabKitDir)/StationeersPrefabKit.props')" />
+	<Import Project="$(StationeersModKitDir)/StationeersModKit.props" Condition="Exists('$(StationeersModKitDir)/StationeersModKit.props')" />
 	<Target Name="CheckStationeersUiKit" BeforeTargets="BeforeBuild">
 		<Error Condition="!Exists('$(StationeersUiKitDir)/StationeersUiKit.props')" Text="Could not find StationeersUiKit at '$(StationeersUiKitDir)'. Clone stationeers-uikit beside this repo or pass -p:StationeersUiKitDir=/path/to/stationeers-uikit." />
+		<Error Condition="!Exists('$(StationeersPrefabKitDir)/StationeersPrefabKit.props')" Text="Could not find StationeersPrefabKit at '$(StationeersPrefabKitDir)'. Clone stationeers-prefabkit beside this repo or pass -p:StationeersPrefabKitDir=/path/to/stationeers-prefabkit." />
+	</Target>
+	<Target Name="CheckStationeersModKit" BeforeTargets="BeforeBuild">
+		<Error Condition="!Exists('$(StationeersModKitDir)/StationeersModKit.props')" Text="Could not find StationeersModKit at '$(StationeersModKitDir)'. Clone stationeers-modkit beside this repo or pass -p:StationeersModKitDir=/path/to/stationeers-modkit." />
 	</Target>
 	<PropertyGroup>
 		<!-- Krafs.Publicizer and MonoMod.Utils both define IgnoresAccessChecksToAttribute. -->
 		<NoWarn>$(NoWarn);CS0436</NoWarn>
+		<DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
 	</PropertyGroup>
 	<ItemGroup>
 		<Reference Include="LaunchPadBooster">

@@ -16,6 +16,7 @@ using Signage.Networking.Messages;
 using Signage.Paint;
 using Signage.Pictures;
 using Signage.Signs;
+using Stationeers.ModKit.Networking;
 
 namespace Signage.Networking;
 
@@ -32,7 +33,7 @@ public static class SignageNetwork {
 	/// </summary>
 	public static void Register(Mod mod) {
 		mod.Networking.Required = true;
-		mod.Networking.VersionValidator = new MajorMinorVersionValidator();
+		mod.Networking.VersionValidator = new MajorMinorVersionValidator(SignagePlugin.PluginVersion);
 		mod.Networking.JoinPrefixSerializer = new JoinPolicySerializer();
 
 		mod.Networking.RegisterMessage<SignConfigMessage>();
@@ -42,30 +43,6 @@ public static class SignageNetwork {
 
 		mod.Networking.RegisterRPC<PictureBlobUploadRpc>();
 		mod.Networking.RegisterRPC<PictureBlobFetchRpc>();
-	}
-
-	private sealed class MajorMinorVersionValidator : IVersionValidator {
-		public bool ValidateVersion(string remoteVersion) {
-			if (TryParseMajorMinor(SignagePlugin.PluginVersion, out int localMajor, out int localMinor)
-				&& TryParseMajorMinor(remoteVersion, out int remoteMajor, out int remoteMinor)) {
-				return localMajor == remoteMajor && localMinor == remoteMinor;
-			}
-			return string.Equals(SignagePlugin.PluginVersion, remoteVersion, StringComparison.Ordinal);
-		}
-	}
-
-	private static bool TryParseMajorMinor(string versionString, out int major, out int minor) {
-		major = 0;
-		minor = 0;
-		if (string.IsNullOrWhiteSpace(versionString)) return false;
-
-		int cut = versionString.IndexOfAny(new[] { '-', '+' });
-		string core = cut >= 0 ? versionString.Substring(0, cut) : versionString;
-		if (!Version.TryParse(core, out Version parsed)) return false;
-
-		major = parsed.Major;
-		minor = parsed.Minor;
-		return true;
 	}
 
 	private sealed class JoinPolicySerializer : IJoinPrefixSerializer {
@@ -83,6 +60,9 @@ public static class SignageNetwork {
 		}
 	}
 
+	/// <summary>
+	/// Clears server picture policy overrides and per-host upload rate-limit windows on world unload.
+	/// </summary>
 	internal static void ClearSessionState() {
 		SignageConfig.ClearServerPicturePolicy();
 		UploadTimestampsByHost.Clear();
@@ -178,10 +158,10 @@ public static class SignageNetwork {
 	/// Uploads/stores a custom picture blob and applies it to a Picture Frame or Decal once accepted.
 	/// </summary>
 	public static async UniTask<(bool ok, string error)> UploadAndApplyCustomPictureAsync(PictureFrame frame, string sha256Hex, byte[] sanitizedBytes) {
-		if (frame == null) return (false, "Target no longer exists.");
+		if (frame == null || frame.BeingDestroyed) return (false, "Target no longer exists.");
 		var (ok, error) = await StoreAndUploadBlobAsync(sha256Hex, sanitizedBytes);
 		if (!ok) return (false, error);
-		if (frame == null) return (false, "Target no longer exists.");
+		if (frame == null || frame.BeingDestroyed) return (false, "Target no longer exists.");
 		frame.GetComponent<PictureFrameController>()?.SetCustomBlob(sha256Hex, broadcast: true);
 		return (true, null);
 	}
@@ -190,10 +170,10 @@ public static class SignageNetwork {
 	/// Uploads/stores a custom picture blob and applies it to a Picture Sign face once accepted.
 	/// </summary>
 	public static async UniTask<(bool ok, string error)> UploadAndApplyCustomPictureAsync(SignController sign, bool backFace, string sha256Hex, byte[] sanitizedBytes) {
-		if (sign == null) return (false, "Target no longer exists.");
+		if (sign == null || sign.OwnerStructure == null || sign.OwnerStructure.BeingDestroyed) return (false, "Target no longer exists.");
 		var (ok, error) = await StoreAndUploadBlobAsync(sha256Hex, sanitizedBytes);
 		if (!ok) return (false, error);
-		if (sign == null) return (false, "Target no longer exists.");
+		if (sign == null || sign.OwnerStructure == null || sign.OwnerStructure.BeingDestroyed) return (false, "Target no longer exists.");
 		sign.SetPictureFace(backFace, PictureSourceKind.CustomBlob, 0, sha256Hex, broadcast: true);
 		return (true, null);
 	}
@@ -285,10 +265,12 @@ public static class SignageNetwork {
 	}
 }
 
+/// <summary>
+/// Resets all Signage per-session registries, caches, and network overrides on <see cref="WorldManager.ClearWorld"/>.
+/// </summary>
 [HarmonyPatch(typeof(WorldManager), nameof(WorldManager.ClearWorld))]
 internal static class SignageNetworkClearWorldPatch {
 	[HarmonyPostfix]
-	private static void Postfix() {
-		SignageNetwork.ClearSessionState();
-	}
+	private static void Postfix() =>
+		SignagePlugin.Lifecycle.RunClearWorld(ex => SignagePlugin.Log?.LogError($"Error during ClearWorld: {ex}"));
 }

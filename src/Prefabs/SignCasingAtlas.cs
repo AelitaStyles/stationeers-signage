@@ -38,6 +38,30 @@ public static class SignCasingAtlas {
 		}
 	}
 
+	/// <summary>
+	/// Destroys cached casing materials, recoloured textures, and LED emission mask on <see cref="Prefab.Clear"/>.
+	/// </summary>
+	internal static void Reset() {
+		Texture baseTex = _baseCasingMaterial != null ? _baseCasingMaterial.mainTexture : null;
+		foreach (Material mat in CachedMaterials.Values) {
+			if (mat == null) continue;
+			if (mat.mainTexture != null && mat.mainTexture != baseTex) {
+				Object.Destroy(mat.mainTexture);
+			}
+			Object.Destroy(mat);
+		}
+		CachedMaterials.Clear();
+
+		if (_ledEmissionMask != null) {
+			Object.Destroy(_ledEmissionMask);
+			_ledEmissionMask = null;
+		}
+		_baseCasingMaterial = null;
+		_baseAtlasPixels = null;
+		_baseAtlasWidth = 0;
+		_baseAtlasHeight = 0;
+	}
+
 	internal static bool IsCasingAtlasMaterial(Material mat) {
 		if (mat == null) return false;
 		if (mat.mainTexture != null) {

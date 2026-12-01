@@ -20,6 +20,11 @@ public static class SignModelLoader {
 	private static readonly ConcurrentDictionary<(Mesh Mesh, int Submesh), float> SubmeshAspectCache = new();
 
 	/// <summary>
+	/// Clears cached submesh aspect ratios on <see cref="Assets.Scripts.Objects.Prefab.Clear"/>.
+	/// </summary>
+	internal static void Reset() => SubmeshAspectCache.Clear();
+
+	/// <summary>
 	/// Measures the physical UV aspect ratio (|dP/du| / |dP/dv|) of a readable label submesh,
 	/// returning <paramref name="defaultAspect"/> if the mesh is unreadable or degenerate.
 	/// </summary>

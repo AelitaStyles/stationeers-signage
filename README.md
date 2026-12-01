@@ -37,7 +37,7 @@ Requires [stationeers-uikit](https://github.com/AelitaStyles/stationeers-uikit) 
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). AI tools are used for C# coding assistance only; design, review, and in-game testing are human-led. No AI-generated art, models, or audio.
 
 ## Credits & Icon Licences
 

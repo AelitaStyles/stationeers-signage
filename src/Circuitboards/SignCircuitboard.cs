@@ -29,10 +29,10 @@ public sealed class SignCircuitboard : CircuitboardBase {
 	public int FgColorIndex = 6; // ColorType.White
 	public bool HazardStripes;
 
-	// Live IC10 overrides (-1 / 0 = use configured value)
-	private int _logicModeOverride = -1;
-	private int _logicIconOverride;
-	private int _logicColorOverride = -1;
+	// Live IC10 overrides (-1 / 0 = use configured value; volatile for background-thread IC10 reads/writes)
+	private volatile int _logicModeOverride = -1;
+	private volatile int _logicIconOverride;
+	private volatile int _logicColorOverride = -1;
 	private volatile bool _visualDirty;
 	private volatile bool _broadcastDirty;
 
@@ -91,6 +91,22 @@ public sealed class SignCircuitboard : CircuitboardBase {
 				return TransitPalette.GetColor(_logicColorOverride);
 			}
 			return TransitPalette.GetColor(FgColorIndex);
+		}
+	}
+
+	/// <summary>
+	/// Destroys cached static GPU textures and sprites on plugin teardown.
+	/// </summary>
+	internal static void ClearStaticResources() {
+		if (_hazardStripeTexture != null) {
+			Destroy(_hazardStripeTexture);
+			_hazardStripeTexture = null;
+		}
+		if (_innerCardSprite != null) {
+			Texture2D tex = _innerCardSprite.texture;
+			Destroy(_innerCardSprite);
+			if (tex != null) Destroy(tex);
+			_innerCardSprite = null;
 		}
 	}
 

@@ -22,6 +22,9 @@ namespace Signage.Circuitboards;
 /// line colours, and destination-filtered live moving train dots.
 /// </summary>
 public sealed class TransitMapCircuitboard : CircuitboardBase {
+	/// <summary>
+	/// Display configuration for a single Mon-O-Rail route line on the transit map.
+	/// </summary>
 	public sealed class LineConfig {
 		public long RouteId;
 		public bool Enabled = true;
@@ -29,6 +32,9 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		public int ColorIndex = TransitPalette.DefaultIndex;
 	}
 
+	/// <summary>
+	/// Display and multi-platform merge configuration for a single Mon-O-Rail station stop.
+	/// </summary>
 	public sealed class StationConfig {
 		public long ReferenceId;
 		public bool Enabled = true;
@@ -288,7 +294,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	private void RefreshTopologyAndRedraw() {
 		_cachedRoutes = MonorailTopologyReader.ReadRoutes();
 
-		int nextColor = 0;
+		int nextColor = Lines.Count;
 		foreach (var route in _cachedRoutes) {
 			if (!Lines.Any(l => l.RouteId == route.RouteId)) {
 				Lines.Add(new LineConfig {
@@ -777,7 +783,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 			foreach (string tok in parts[2].Split(';')) {
 				string[] f = tok.Split(':');
 				if (f.Length < 4 || !long.TryParse(f[0], out long rid)) continue;
-				int.TryParse(f[2], out int col);
+				if (!int.TryParse(f[2], out int col) || !TransitPalette.IsValid(col)) col = TransitPalette.DefaultIndex;
 				Lines.Add(new LineConfig {
 					RouteId = rid,
 					Enabled = f[1] == "1",

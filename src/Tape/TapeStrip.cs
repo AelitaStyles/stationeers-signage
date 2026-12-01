@@ -45,8 +45,24 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 	private static readonly Dictionary<(TapeStyle style, int colorIdx, int secondaryIdx, PhosphorColorId p1, PhosphorColorId p2, int variant), (Texture2D albedo, Texture2D emissionMask)> PatternCache = new();
 	private static readonly Dictionary<(TapeStyle style, int colorIdx, int secondaryIdx, PhosphorColorId p1, PhosphorColorId p2, int variant), Material> SharedMaterialCache = new();
 
-	bool IPhosphorSurface.IsSurfaceAlive => this != null && _owner != null && !_owner.IsCursor && IsPhotoluminescent;
+	bool IPhosphorSurface.IsSurfaceAlive => this != null && _owner != null && !_owner.BeingDestroyed && !_owner.IsCursor && IsPhotoluminescent;
 	Vector3 IPhosphorSurface.WorldPosition => transform.position;
+
+	/// <summary>
+	/// Destroys cached shared tape materials and pattern textures on <see cref="Prefab.Clear"/> or plugin teardown.
+	/// </summary>
+	internal static void ResetStaticCaches() {
+		foreach (Material mat in SharedMaterialCache.Values) {
+			if (mat != null) Destroy(mat);
+		}
+		SharedMaterialCache.Clear();
+
+		foreach (var (albedo, emissionMask) in PatternCache.Values) {
+			if (albedo != null) Destroy(albedo);
+			if (emissionMask != null) Destroy(emissionMask);
+		}
+		PatternCache.Clear();
+	}
 
 	private void Awake() {
 		_owner = GetComponent<Thing>();
@@ -81,7 +97,7 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 		if (_cursorMaterial == null || _owner == null || !_owner.IsCursor) {
 			return;
 		}
-		// Keep the cursor ghost translucent even if Stationeers overwrites color alpha with 1.0
+		// Keep the cursor ghost translucent even if Stationeers overwrites colour alpha with 1.0
 		Color c = _cursorMaterial.color;
 		if (c.a > 0.42f) {
 			c.a = 0.40f;

@@ -35,12 +35,26 @@ public static class ModularConsoleCompat {
 	private static readonly List<SignController> ActiveModularLabels = new();
 	private static readonly Dictionary<long, SignSaveData> LoadedSidecarById = new();
 
+	/// <summary>
+	/// Clears tracked Modular Console labels and cached sidecar entries on world unload.
+	/// </summary>
+	internal static void ClearSessionState() {
+		ActiveModularLabels.Clear();
+		LoadedSidecarById.Clear();
+	}
+
+	/// <summary>
+	/// Root XML container for persisted Modular Console label sign configurations.
+	/// </summary>
 	[XmlRoot("SignageModularLabels")]
 	public sealed class ModularLabelSidecar {
 		[XmlElement("Label")]
 		public List<ModularLabelEntry> Entries = new();
 	}
 
+	/// <summary>
+	/// Single Modular Console label entry keyed by structure <c>ReferenceId</c>.
+	/// </summary>
 	public sealed class ModularLabelEntry {
 		[XmlAttribute]
 		public long ReferenceId;
@@ -125,7 +139,7 @@ public static class ModularConsoleCompat {
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.LoadWorld)), prefix: nameof(LoadSidecarPrefix));
 
 			_installed = true;
-			SignagePlugin.Log?.LogInfo("Modular Consoles Reloaded detected — enabled enhanced label plate support.");
+			SignagePlugin.Log?.LogInfo("Modular Consoles Reloaded detected: enabled label plate support.");
 		} catch (Exception ex) {
 			SignagePlugin.Log?.LogWarning($"Failed to patch modularconsolemod.StructureConsoleLabel: {ex}");
 		}
@@ -222,7 +236,7 @@ public static class ModularConsoleCompat {
 			ModularLabelSidecar sidecar = new();
 			for (int i = ActiveModularLabels.Count - 1; i >= 0; i--) {
 				SignController sc = ActiveModularLabels[i];
-				if (sc == null || sc.OwnerStructure == null || sc.OwnerStructure.IsCursor) {
+				if (sc == null || sc.OwnerStructure == null || sc.OwnerStructure.BeingDestroyed || sc.OwnerStructure.IsCursor) {
 					ActiveModularLabels.RemoveAt(i);
 					continue;
 				}

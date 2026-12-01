@@ -84,6 +84,35 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		}
 	}
 
+	/// <summary>
+	/// Clears tracked frames, signs, pending decode queues, and cached VRAM textures on world unload.
+	/// </summary>
+	internal static void ClearSessionState() {
+		ActiveFrames.Clear();
+		ActivePictureSigns.Clear();
+		ReadyToDecode.Clear();
+		InFlightReads.Clear();
+		NearbyHashes.Clear();
+		PictureCache.ClearSessionState();
+		if (_instance != null) {
+			_instance._nextScanTime = 0f;
+			_instance._decodeCooldownFrames = 0;
+		}
+	}
+
+	/// <summary>
+	/// Clears session state, releases cached textures, and destroys the persistent runner GameObject on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		ClearSessionState();
+		PictureCache.Shutdown();
+		if (_instance != null) {
+			PictureStreamManager runner = _instance;
+			_instance = null;
+			Destroy(runner.gameObject);
+		}
+	}
+
 	private static void EnsureInstance() {
 		if (_instance != null) return;
 		GameObject go = new GameObject("Signage_PictureStreamManager");

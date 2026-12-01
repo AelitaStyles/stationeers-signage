@@ -29,7 +29,7 @@ public static class BuiltinPictureRegistry {
 	/// Captures vanilla PictureFrame image bytes from StreamingAssets and discovers optional mod ads.
 	/// </summary>
 	public static void Initialize(IEnumerable<PictureFrame> allPictureFrames) {
-		DecodedTextureCache.Clear();
+		ClearDecodedTextures();
 		EnsureVanillaPicturesLoaded();
 		EnsureModPicturesDiscovered();
 		RebuildCombinedList();
@@ -39,6 +39,18 @@ public static class BuiltinPictureRegistry {
 				AppendModPicturesToFrame(pf);
 			}
 		}
+	}
+
+	/// <summary>
+	/// Destroys all decoded builtin picture textures and clears the cache on prefab reset or teardown.
+	/// </summary>
+	internal static void ClearDecodedTextures() {
+		foreach (Texture2D tex in DecodedTextureCache.Values) {
+			if (tex != null) {
+				Object.Destroy(tex);
+			}
+		}
+		DecodedTextureCache.Clear();
 	}
 
 	/// <summary>

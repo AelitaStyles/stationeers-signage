@@ -54,11 +54,13 @@ internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 		_controller.SourceKind == PictureSourceKind.Builtin ? _frame.CurrentPictureIndex : -1;
 
 	public void ApplyBuiltinPicture(int index, float decalScale) {
+		if (_frame == null || _frame.BeingDestroyed || _controller == null) return;
 		if (_controller.IsDecal) _controller.DecalScale = decalScale;
 		_controller.SetBuiltinPicture(index, broadcast: true);
 	}
 
 	public async UniTask<(bool ok, string error)> ApplyCustomPictureAsync(string sha256Hex, byte[] sanitizedBytes, float decalScale) {
+		if (_frame == null || _frame.BeingDestroyed || _controller == null) return (false, "Target no longer exists.");
 		float previousScale = _controller.DecalScale;
 		if (_controller.IsDecal) _controller.DecalScale = decalScale;
 		var result = await SignageNetwork.UploadAndApplyCustomPictureAsync(_frame, sha256Hex, sanitizedBytes);
@@ -69,7 +71,7 @@ internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 	}
 
 	public void ApplyDecalScaleOnly(float decalScale) {
-		if (_controller.IsDecal) {
+		if (_frame != null && !_frame.BeingDestroyed && _controller != null && _controller.IsDecal) {
 			_controller.SetDecalScale(decalScale, broadcast: true);
 		}
 	}
@@ -100,8 +102,10 @@ internal sealed class PictureSignPickerTarget : IPicturePickerTarget {
 		return face.Source == PictureSourceKind.Builtin ? face.BuiltinIndex : -1;
 	}
 
-	public void ApplyBuiltinPicture(int index, float decalScale) =>
+	public void ApplyBuiltinPicture(int index, float decalScale) {
+		if (_sign == null || _sign.OwnerStructure == null || _sign.OwnerStructure.BeingDestroyed) return;
 		_sign.SetPictureFace(EditingBackFace, PictureSourceKind.Builtin, index, string.Empty, broadcast: true);
+	}
 
 	public UniTask<(bool ok, string error)> ApplyCustomPictureAsync(string sha256Hex, byte[] sanitizedBytes, float decalScale) =>
 		SignageNetwork.UploadAndApplyCustomPictureAsync(_sign, EditingBackFace, sha256Hex, sanitizedBytes);

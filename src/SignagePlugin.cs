@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Globalization;
 using Assets.Scripts.Objects;
 using BepInEx;
 using BepInEx.Logging;
@@ -12,10 +13,15 @@ using Signage.Compat;
 using Signage.Config;
 using Signage.Icons;
 using Signage.Networking;
+using Signage.Paint;
+using Signage.Patches;
 using Signage.Pictures;
 using Signage.Prefabs;
 using Signage.Signs;
 using Signage.Tape;
+using Signage.UI;
+using Stationeers.ModKit;
+using Stationeers.UiKit;
 using StationeersMods.Interface;
 
 namespace Signage;
@@ -30,14 +36,19 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 	public const string PluginName = ThisAssembly.ModInfo.AssemblyName;
 	public const string PluginVersion = ThisAssembly.ModInfo.Version;
 	public const string PluginVersionGit = ThisAssembly.ModInfo.VersionGit;
-	public static readonly string PluginBuildTime = DateTime.Parse(ThisAssembly.ModInfo.BuiltTime).ToLocalTime().ToString("o");
+	public static readonly string PluginBuildTime =
+		ThingLifetime.ParseBuildTime(ThisAssembly.ModInfo.BuiltTime)
+			.ToLocalTime()
+			.ToString("o", CultureInfo.InvariantCulture);
 
 	internal static ManualLogSource Log { get; private set; }
 	internal static Mod BoosterMod { get; private set; }
 	internal static Harmony HarmonyInstance { get; private set; }
+	internal static ModLifecycle Lifecycle { get; } = new();
 
 	private void Awake() {
 		Log = Logger;
+		RegisterLifecycleCallbacks();
 
 		try {
 			Log.LogInfo(
@@ -70,7 +81,42 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 	private void OnDestroy() {
 		Log.LogInfo($"OnDestroy (Version: {PluginVersionGit})");
 		typeof(Prefab).GetEvent("OnPrefabsLoaded")?.RemoveEventHandler(null, (Action)PrefabRegistry.RegisterAllPrefabs);
+		Lifecycle.RunShutdown(ex => Log?.LogError($"Error during OnDestroy: {ex}"));
+		Lifecycle.Clear();
 		HarmonyInstance?.UnpatchSelf();
 		HarmonyInstance = null;
+	}
+
+	private static void RegisterLifecycleCallbacks() {
+		Lifecycle.Clear();
+
+		Lifecycle.OnClearWorld(() => SignPickerUI.Close());
+		Lifecycle.OnClearWorld(() => PicturePickerUI.Close(force: true));
+		Lifecycle.OnClearWorld(SignageNetwork.ClearSessionState);
+		Lifecycle.OnClearWorld(PhosphorSimulationManager.ClearSessionState);
+		Lifecycle.OnClearWorld(PictureStreamManager.ClearSessionState);
+		Lifecycle.OnClearWorld(CircuitboardBase.ClearSessionState);
+		Lifecycle.OnClearWorld(SignController.ClearSessionState);
+		Lifecycle.OnClearWorld(ModularConsoleCompat.ClearSessionState);
+		Lifecycle.OnClearWorld(PlacementPatches.ClearSessionState);
+
+		Lifecycle.OnClearPrefabs(PrefabRegistry.Reset);
+
+		// ModLifecycle.RunShutdown executes in reverse registration order.
+		Lifecycle.OnShutdown(TextPromptModal.Shutdown);
+		Lifecycle.OnShutdown(ConfirmModal.Shutdown);
+		Lifecycle.OnShutdown(ModularConsoleCompat.ClearSessionState);
+		Lifecycle.OnShutdown(SignController.ClearSessionState);
+		Lifecycle.OnShutdown(CircuitboardBase.ClearSessionState);
+		Lifecycle.OnShutdown(PictureStreamManager.Shutdown);
+		Lifecycle.OnShutdown(PhosphorSimulationManager.Shutdown);
+		Lifecycle.OnShutdown(SignageNetwork.ClearSessionState);
+		Lifecycle.OnShutdown(SignCircuitboard.ClearStaticResources);
+		Lifecycle.OnShutdown(SignTextRenderer.Shutdown);
+		Lifecycle.OnShutdown(IconRegistry.Shutdown);
+		Lifecycle.OnShutdown(SignageAssetBundle.Shutdown);
+		Lifecycle.OnShutdown(PrefabRegistry.Reset);
+		Lifecycle.OnShutdown(PicturePickerUI.Shutdown);
+		Lifecycle.OnShutdown(SignPickerUI.Shutdown);
 	}
 }

@@ -257,6 +257,31 @@ public static class PictureCache {
 	public static void ClearRequestInFlight(string sha256Hex) => PendingRequests.Remove(sha256Hex);
 
 	/// <summary>
+	/// Destroys all decoded custom artwork textures in VRAM and clears pending network requests on world unload.
+	/// </summary>
+	internal static void ClearSessionState() {
+		foreach (CachedTextureEntry entry in LoadedTextures.Values) {
+			if (entry?.Texture != null) {
+				UnityEngine.Object.Destroy(entry.Texture);
+			}
+		}
+		LoadedTextures.Clear();
+		PendingRequests.Clear();
+	}
+
+	/// <summary>
+	/// Releases all cached VRAM textures and the shared placeholder texture on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		ClearSessionState();
+		if (_placeholderTexture != null) {
+			UnityEngine.Object.Destroy(_placeholderTexture);
+			_placeholderTexture = null;
+		}
+		OnBlobAvailable = null;
+	}
+
+	/// <summary>
 	/// Downloads an image from an HTTP/HTTPS URL on the client, validates &amp; sanitises it,
 	/// and returns the resulting safe bytes + SHA-256 hash ready for local caching &amp; server upload.
 	/// </summary>

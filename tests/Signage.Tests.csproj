@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<IsPackable>false</IsPackable>
+		<LangVersion>latest</LangVersion>
+		<Nullable>disable</Nullable>
+		<GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
+		<PackageReference Include="xunit" Version="2.9.3" />
+		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Compile Include="../src/Circuitboards/PayloadEncoding.cs" Link="Production/Circuitboards/PayloadEncoding.cs" />
+		<Compile Include="../src/Signs/SignTypes.cs" Link="Production/Signs/SignTypes.cs" />
+		<Compile Include="../src/Signs/SignSaveData.cs" Link="Production/Signs/SignSaveData.cs" />
+		<Compile Include="../src/Signs/SignSerialization.cs" Link="Production/Signs/SignSerialization.cs" />
+		<Compile Include="../src/Signs/SignLayoutCalculator.cs" Link="Production/Signs/SignLayoutCalculator.cs" />
+		<Compile Include="../src/Pictures/SignagePictureSaveData.cs" Link="Production/Pictures/SignagePictureSaveData.cs" />
+		<Compile Include="../src/Pictures/PictureSanitizer.cs" Link="Production/Pictures/PictureSanitizer.cs" />
+		<Compile Include="../src/Paint/PhosphorPaint.cs" Link="Production/Paint/PhosphorPaint.cs" />
+		<Compile Include="../src/Paint/PhosphorPhysics.cs" Link="Production/Paint/PhosphorPhysics.cs" />
+	</ItemGroup>
+</Project>

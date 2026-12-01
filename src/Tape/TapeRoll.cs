@@ -30,6 +30,19 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 	internal const float RollThumbRollDeg = -22f;
 	private static readonly Dictionary<(TapeStyle style, int c1, int c2, PhosphorColorId p1, PhosphorColorId p2), Sprite> RollThumbnailCache = new();
 
+	/// <summary>
+	/// Destroys cached dynamically rendered tape roll thumbnail sprites and textures on <see cref="Prefab.Clear"/> or teardown.
+	/// </summary>
+	internal static void ResetThumbnailCache() {
+		foreach (Sprite sprite in RollThumbnailCache.Values) {
+			if (sprite == null) continue;
+			Texture2D tex = sprite.texture;
+			Destroy(sprite);
+			if (tex != null) Destroy(tex);
+		}
+		RollThumbnailCache.Clear();
+	}
+
 	private void Awake() {
 		_owner = GetComponent<Thing>();
 		TextureUtility.EnsureRendererPropertyDictionaries(_owner);

@@ -20,6 +20,11 @@ namespace Signage.Circuitboards;
 public abstract class CircuitboardBase : MonoBehaviour {
 	private static readonly ConcurrentDictionary<Motherboard, CircuitboardBase> BoardsByMotherboard = new();
 
+	/// <summary>
+	/// Clears the motherboard lookup table on world unload.
+	/// </summary>
+	internal static void ClearSessionState() => BoardsByMotherboard.Clear();
+
 	public Circuitboard Board { get; private set; }
 	public Assets.Scripts.Objects.Electrical.Console HostConsole => Board?.ParentComputer as Assets.Scripts.Objects.Electrical.Console;
 
@@ -127,6 +132,9 @@ public abstract class CircuitboardBase : MonoBehaviour {
 	}
 
 	protected virtual void OnDestroy() {
+		if (MainScaler != null) {
+			MainScaler.OnViewportResized -= OnViewportSizeChanged;
+		}
 		if (Board != null) {
 			BoardsByMotherboard.TryRemove(Board, out _);
 		}

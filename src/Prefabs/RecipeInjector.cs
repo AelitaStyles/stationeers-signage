@@ -6,6 +6,7 @@ using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Util;
 using Reagents;
 using Signage.Paint;
+using Stationeers.PrefabKit;
 
 namespace Signage.Prefabs;
 
@@ -102,16 +103,6 @@ public static class RecipeInjector {
 		}
 	}
 
-	private static void EnsureRecipe(DynamicThingRecipeComparable target, string prefabName, MachineTier tier, Recipe recipe) {
-		DynamicThing prefab = Prefab.Find<DynamicThing>(prefabName);
-		if (prefab == null || target.AllRecipes.ContainsKey(prefab)) {
-			return;
-		}
-
-		target.AddRecipe(new WorldManager.RecipeData {
-			PrefabName = prefabName,
-			RecipeTier = tier,
-			Recipe = recipe
-		}, null);
-	}
+	private static void EnsureRecipe(DynamicThingRecipeComparable target, string prefabName, MachineTier tier, Recipe recipe) =>
+		PrefabRecipeHelper.InjectRecipe(target, prefabName, recipe, tier);
 }

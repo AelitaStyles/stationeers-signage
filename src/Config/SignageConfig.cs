@@ -45,12 +45,18 @@ public static class SignageConfig {
 
 	private static bool IsRemoteClient => NetworkManager.IsClient && !NetworkManager.IsServer;
 
+	/// <summary>
+	/// Applies server-replicated custom picture upload limits received in the multiplayer join prefix.
+	/// </summary>
 	internal static void ApplyServerPicturePolicy(bool allowCustomUploads, int maxUploadBytes, int maxTextureDimension) {
 		_serverAllowCustomUploads = allowCustomUploads;
 		_serverMaxUploadBytes = Mathf.Clamp(maxUploadBytes, MinUploadBytes, PictureSanitizer.MaxProtocolUploadBytes);
 		_serverMaxTextureDimension = Mathf.Clamp(maxTextureDimension, MinTextureDimension, PictureSanitizer.MaxProtocolTextureDimension);
 	}
 
+	/// <summary>
+	/// Clears server-replicated custom picture policy overrides on world unload.
+	/// </summary>
 	internal static void ClearServerPicturePolicy() {
 		_serverAllowCustomUploads = null;
 		_serverMaxUploadBytes = null;

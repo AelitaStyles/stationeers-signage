@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using Signage.Signs;
-using Signage.Utilities;
 using Stationeers.UiKit;
 using UnityEngine;
 

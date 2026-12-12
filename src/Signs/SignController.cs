@@ -136,26 +136,42 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		}
 	}
 
+	/// <summary>
+	/// Width-to-height ratio of the label face the canvas will be mapped onto (UV-space aspect, so that
+	/// the texture is not stretched). Modular plates use measured values; other strips read their mesh.
+	/// </summary>
+	private float ResolveStripAspect() {
+		bool isModular = IsModularLabel;
+		if (isModular && ModularConsoleCompat.TryGetLabelAspect(OwnerStructure, out float modAspect)) {
+			return modAspect;
+		}
+		return SignModelLoader.MeasureSubmeshUvAspect(
+			FrontFaceRenderer,
+			FrontMaterialIndex,
+			isModular ? 0.8f : 1.5f,
+			isModular ? 8f : 5f,
+			DefaultStripLabelAspect
+		);
+	}
+
+	private bool IsSquarishModularPlate => IsModularLabel && ResolveStripAspect() <= 1.25f;
+
 	private (int Width, int Height) GetCanvasSize() {
 		if (!IsStripLabel && !IsModularLabel) {
 			return (IsWide ? 1024 : 512, 512);
 		}
 		bool isModular = IsModularLabel;
-		float aspect = isModular && ModularConsoleCompat.TryGetLabelAspect(OwnerStructure, out float modAspect)
-			? modAspect
-			: SignModelLoader.MeasureSubmeshUvAspect(
-				FrontFaceRenderer,
-				FrontMaterialIndex,
-				isModular ? 0.8f : 1.5f,
-				isModular ? 6.5f : 5f,
-				DefaultStripLabelAspect
-			);
+		float aspect = ResolveStripAspect();
 		if (isModular && aspect <= 1.25f) {
-			return (512, 512);
+			int squareH = Mathf.Clamp(Mathf.RoundToInt(512f / aspect / 4f) * 4, 384, 704);
+			return (512, squareH);
 		}
 		int minH = isModular ? 160 : 256;
+		// Clamp the height for legibility and memory, then derive the width from it so the canvas keeps the
+		// face's true aspect ratio (a fixed width would stretch the content whenever the height clamps).
 		int height = Mathf.Clamp(Mathf.RoundToInt(1024f / aspect / 4f) * 4, minH, 512);
-		return (1024, height);
+		int width = Mathf.Clamp(Mathf.RoundToInt(height * aspect / 4f) * 4, 512, 2048);
+		return (width, height);
 	}
 
 	/// <summary>
@@ -183,7 +199,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 				PictureStreamManager.RegisterSign(this);
 			} else {
 				(int w, int h) = GetCanvasSize();
-				if (ModularConsoleCompat.IsModularLabel(owner) && w == h) {
+				if (IsSquarishModularPlate) {
 					LayoutMode = SignLayoutMode.Icon1x1;
 				}
 

@@ -6,7 +6,7 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>1.1.2</Version>
+	<Version>1.1.3</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
@@ -48,6 +48,13 @@
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 1.1.3:[/h3]
+		[list]
+		[*]Fixed Modular Consoles label plates losing their text, icons, and styling after restarting the game (blank plates or "Label Plate 1"); label data is now saved inside the world save, and existing sidecar files are migrated automatically on the next save
+		[*]Fixed stretched text and icons on Modular Consoles label plates, especially the 1x3, 1x4, and 1x5 plates, and slightly on square plates
+		[*]Fixed wide pipe and cable labels stretching when their shape exceeded the canvas limits
+		[*]Fixed Modular Consoles label plates staying blank if Signage could not take them over
+		[/list]
 		[h3]Version 1.1.2:[/h3]
 		[list]
 		[*]Fixed custom picture, tape, and casing VRAM/cache leaks across world reloads

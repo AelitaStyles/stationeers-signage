@@ -7,6 +7,7 @@
 
 ## Optional Mod Compat
 - Zero third-party compile-time refs or BepInDependency; keep all reflection in src/Compat/ via AccessTools.TypeByName.
+- ModularConsoleCompat persists label state inside each label's ThingSaveData.States as a hidden `Signage.Label.v1:<base64 SignSaveData XML>` entry (the game ignores unmatched state names). The old signage_modular_labels.xml sidecar is a legacy fallback: read on load, then deleted after the first save embeds its data (it was never included in the .save zip).
 - ModularConsoleCompat, CableLabelsCompat: use AccessTools.DeclaredMethod for mod-unique methods; guard inherited Thing/Structure/Device hooks with IsModularLabel / IsCableLabel so unrelated Things and MP join streams are untouched.
 
 ## Circuitboards & Thread Safety

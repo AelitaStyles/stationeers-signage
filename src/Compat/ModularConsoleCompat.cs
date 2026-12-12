@@ -21,7 +21,8 @@ namespace Signage.Compat;
 /// <summary>
 /// Zero-dependency soft-compatibility bridge for Modular Consoles Reloaded (ModularConsoleReloaded.dll).
 /// Enhances StructureConsoleLabel plates with Signage's icon/arrow/text/hazard/phosphor pipeline while
-/// persisting state in a per-save XML sidecar so Modular Consoles' ConsoleLogicSaveData.Board is untouched.
+/// persisting state inside each label's own save record (an unused InteractableState entry, which the game
+/// and Modular Consoles ignore) so it travels in world.xml. Legacy per-save sidecar files are still read.
 /// </summary>
 public static class ModularConsoleCompat {
 	private const string SidecarFileName = "signage_modular_labels.xml";
@@ -32,15 +33,21 @@ public static class ModularConsoleCompat {
 	private static FieldInfo _materialLabelIndexField;
 	private static FieldInfo _textTextureField;
 
-	private static readonly List<SignController> ActiveModularLabels = new();
+	private const string EmbeddedStatePrefix = "Signage.Label.v1:";
+	private static XmlSerializer _embeddedSerializer;
+	private static string _pendingSidecarPath;
+	private static MethodInfo _updateLabelTextMethod;
+
+	/// <summary>True while a Modular label's Awake runs; its initial text render is suppressed (main thread only).</summary>
+	private static bool _inLabelAwake;
 	private static readonly Dictionary<long, SignSaveData> LoadedSidecarById = new();
 
 	/// <summary>
 	/// Clears tracked Modular Console labels and cached sidecar entries on world unload.
 	/// </summary>
 	internal static void ClearSessionState() {
-		ActiveModularLabels.Clear();
 		LoadedSidecarById.Clear();
+		_pendingSidecarPath = null;
 	}
 
 	/// <summary>
@@ -84,6 +91,38 @@ public static class ModularConsoleCompat {
 	}
 
 	/// <summary>
+	/// UV-space aspect ratios (|dP/du| / |dP/dv|) of each stock plate's label submesh, measured offline from
+	/// modularconsolesreloaded.assets. The runtime meshes are not CPU-readable, and the whole-mesh bounding box
+	/// misjudges the face (up to ~38% on 1xN plates), which stretched text and icons.
+	/// </summary>
+	private static readonly Dictionary<string, float> MeasuredFaceAspects = new(StringComparer.Ordinal) {
+		["LabelPlate"] = 0.853f,
+		["LabelPlate2"] = 2.323f,
+		["LabelPlate3"] = 3.967f,
+		["LabelPlate4"] = 5.61f,
+		["LabelPlate5"] = 7.254f,
+		["LabelPlate2x2"] = 0.899f,
+		["LabelPlate3x2"] = 1.486f,
+		["LabelPlate4x2"] = 2.077f,
+		["LabelPlate6x2"] = 2.668f,
+		["LabelPlate8x2"] = 3.259f,
+		["LabelPlate12x2"] = 4.442f,
+		["LabelPlate3x3"] = 0.905f,
+		["LabelPlate4x4"] = 0.91f,
+		["LabelPlate5x5"] = 0.913f,
+		["LabelPlate6x6"] = 0.914f
+	};
+
+	/// <summary>Strips Blender-style numeric suffixes (e.g. "LabelPlate4x2.001") and instance markers from a mesh name.</summary>
+	private static string NormaliseMeshName(string name) {
+		if (string.IsNullOrEmpty(name)) return string.Empty;
+		int dot = name.IndexOf('.');
+		if (dot >= 0) name = name.Substring(0, dot);
+		int space = name.IndexOf(' ');
+		return space >= 0 ? name.Substring(0, space) : name;
+	}
+
+	/// <summary>
 	/// Measures the physical width-to-height aspect ratio of a Modular Console label plate from its
 	/// mesh bounds (CPU-readable even on GPU-only AssetBundle meshes).
 	/// </summary>
@@ -96,6 +135,10 @@ public static class ModularConsoleCompat {
 		Mesh mesh = mf != null ? mf.sharedMesh : null;
 		if (mesh == null) {
 			return false;
+		}
+		if (MeasuredFaceAspects.TryGetValue(NormaliseMeshName(mesh.name), out float measured)) {
+			aspect = measured;
+			return true;
 		}
 		Vector3 s = mesh.bounds.size;
 		// Sort the 3 local-space extents descending: largest two are the plate's width and height, smallest is thickness.
@@ -125,17 +168,19 @@ public static class ModularConsoleCompat {
 		_meshRendererField = AccessTools.Field(targetType, "MeshRenderer");
 		_materialLabelIndexField = AccessTools.Field(targetType, "materialLabelIndex");
 		_textTextureField = AccessTools.Field(targetType, "_textTexture");
+		_updateLabelTextMethod = AccessTools.DeclaredMethod(targetType, "UpdateLabelText");
 
 		try {
 			Type holder = typeof(ModularConsoleCompat);
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "Awake"), postfix: nameof(ModularLabelAwakePostfix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "Awake"), prefix: nameof(ModularLabelAwakePrefix), postfix: nameof(ModularLabelAwakePostfix));
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.DeclaredMethod(targetType, "UpdateLabelText"), prefix: nameof(ModularLabelUpdateTextPrefix));
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(ModularLabelOnRenamedPrefix));
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(ModularLabelDeserializeSavePostfix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "SerializeSave", Type.EmptyTypes), postfix: nameof(ModularLabelSerializeSavePostfix));
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "SerializeOnJoin", new[] { typeof(RocketBinaryWriter) }), postfix: nameof(ModularLabelSerializeOnJoinPostfix));
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "DeserializeOnJoin", new[] { typeof(RocketBinaryReader) }), postfix: nameof(ModularLabelDeserializeOnJoinPostfix));
 
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.GetWorldData)), postfix: nameof(SaveSidecarPostfix));
+			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.GetWorldData)), postfix: nameof(DeleteMigratedSidecarPostfix));
 			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.LoadWorld)), prefix: nameof(LoadSidecarPrefix));
 
 			_installed = true;
@@ -145,27 +190,85 @@ public static class ModularConsoleCompat {
 		}
 	}
 
+	private static void ModularLabelAwakePrefix() => _inLabelAwake = true;
+
 	private static void ModularLabelAwakePostfix(Thing __instance) {
+		_inLabelAwake = false;
 		if (!IsModularLabel(__instance) || __instance is not Structure structure) return;
 		SignController controller = SignPatches.AttachStripLabel(structure, _textTextureField);
-		if (controller != null && !structure.IsCursor && !ActiveModularLabels.Contains(controller)) {
-			ActiveModularLabels.Add(controller);
+		if (controller == null && !structure.IsCursor) {
+			// Signage could not take over this plate; let Modular Consoles draw its name after all.
+			_updateLabelTextMethod?.Invoke(structure, null);
 		}
 	}
 
-	private static bool ModularLabelUpdateTextPrefix() => false;
+	/// <summary>
+	/// Suppresses Modular Consoles' own text rendering only when Signage owns the plate, so a label whose
+	/// controller failed to attach still shows its name instead of going blank.
+	/// </summary>
+	private static bool ModularLabelUpdateTextPrefix(Thing __instance) =>
+		!_inLabelAwake && (!IsModularLabel(__instance) || __instance.GetComponent<SignController>() == null);
 
 	private static bool ModularLabelOnRenamedPrefix(Thing __instance) {
 		if (!IsModularLabel(__instance) || __instance is not Structure structure) return true;
 		return SignPatches.HandleOnRenamed(structure);
 	}
 
-	private static void ModularLabelDeserializeSavePostfix(Thing __instance) {
+	private static XmlSerializer EmbeddedSerializer => _embeddedSerializer ??= new XmlSerializer(typeof(SignSaveData));
+
+	/// <summary>
+	/// Appends Signage's label state to the label's own save record as a hidden InteractableState entry.
+	/// </summary>
+	private static void ModularLabelSerializeSavePostfix(Thing __instance, ref ThingSaveData __result) {
+		if (!IsModularLabel(__instance) || __result == null || __instance.IsCursor) return;
+		SignController controller = __instance.GetComponent<SignController>();
+		if (controller == null) return;
+
+		try {
+			SignSaveData data = new();
+			SignSerialization.WriteToSaveData(controller, data);
+			using MemoryStream ms = new();
+			EmbeddedSerializer.Serialize(ms, data);
+			__result.States ??= new List<InteractableState>();
+			__result.States.RemoveAll(s => s?.StateName != null && s.StateName.StartsWith(EmbeddedStatePrefix, StringComparison.Ordinal));
+			__result.States.Add(new InteractableState {
+				StateName = EmbeddedStatePrefix + Convert.ToBase64String(ms.ToArray()),
+				State = 0
+			});
+		} catch (Exception ex) {
+			SignagePlugin.Log?.LogWarning($"Failed to embed Modular label state: {ex.Message}");
+		}
+	}
+
+	private static bool TryReadEmbedded(ThingSaveData baseData, out SignSaveData data) {
+		data = null;
+		if (baseData?.States == null) return false;
+		foreach (InteractableState state in baseData.States) {
+			string name = state?.StateName;
+			if (name == null || !name.StartsWith(EmbeddedStatePrefix, StringComparison.Ordinal)) continue;
+			try {
+				byte[] bytes = Convert.FromBase64String(name.Substring(EmbeddedStatePrefix.Length));
+				using MemoryStream ms = new(bytes);
+				data = EmbeddedSerializer.Deserialize(ms) as SignSaveData;
+				return data != null;
+			} catch (Exception ex) {
+				SignagePlugin.Log?.LogWarning($"Failed to read embedded Modular label state: {ex.Message}");
+				return false;
+			}
+		}
+		return false;
+	}
+
+	private static void ModularLabelDeserializeSavePostfix(Thing __instance, ThingSaveData __0) {
 		if (!IsModularLabel(__instance) || __instance is not Structure structure) return;
 		SignController controller = structure.GetComponent<SignController>();
 		if (controller == null) return;
 
-		if (LoadedSidecarById.TryGetValue(structure.ReferenceId, out SignSaveData saved) && saved != null) {
+		if (TryReadEmbedded(__0, out SignSaveData embedded)) {
+			SignSerialization.ReadFromSaveData(controller, embedded);
+		} else if (LoadedSidecarById.TryGetValue(structure.ReferenceId, out SignSaveData saved) && saved != null) {
+			// Legacy sidecar entry: consume it. The next world save embeds this state in world.xml.
+			LoadedSidecarById.Remove(structure.ReferenceId);
 			SignSerialization.ReadFromSaveData(controller, saved);
 		} else {
 			controller.FrontFace.Text = structure.CustomName ?? structure.DisplayName ?? string.Empty;
@@ -190,9 +293,6 @@ public static class ModularConsoleCompat {
 		SignController controller = __instance.GetComponent<SignController>();
 		if (controller == null && __instance is Structure structure) {
 			controller = SignPatches.AttachStripLabel(structure, _textTextureField, force: true);
-			if (controller != null && !structure.IsCursor && !ActiveModularLabels.Contains(controller)) {
-				ActiveModularLabels.Add(controller);
-			}
 		}
 		if (controller != null) {
 			SignSerialization.ReadJoinStream(controller, reader);
@@ -209,9 +309,9 @@ public static class ModularConsoleCompat {
 
 	private static void LoadSidecarPrefix() {
 		LoadedSidecarById.Clear();
-		ActiveModularLabels.Clear();
 		string path = GetSidecarPath();
 		if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+		_pendingSidecarPath = path;
 
 		try {
 			XmlSerializer ser = new(typeof(ModularLabelSidecar));
@@ -228,40 +328,20 @@ public static class ModularConsoleCompat {
 		}
 	}
 
-	private static void SaveSidecarPostfix() {
-		string path = GetSidecarPath();
+	/// <summary>
+	/// After the first world save following a sidecar load, every surviving label has been re-serialised with
+	/// embedded state, so the legacy file is deleted.
+	/// </summary>
+	private static void DeleteMigratedSidecarPostfix() {
+		string path = _pendingSidecarPath;
 		if (string.IsNullOrEmpty(path)) return;
-
+		_pendingSidecarPath = null;
 		try {
-			ModularLabelSidecar sidecar = new();
-			for (int i = ActiveModularLabels.Count - 1; i >= 0; i--) {
-				SignController sc = ActiveModularLabels[i];
-				if (sc == null || sc.OwnerStructure == null || sc.OwnerStructure.BeingDestroyed || sc.OwnerStructure.IsCursor) {
-					ActiveModularLabels.RemoveAt(i);
-					continue;
-				}
-				SignSaveData data = new();
-				SignSerialization.WriteToSaveData(sc, data);
-				sidecar.Entries.Add(new ModularLabelEntry {
-					ReferenceId = sc.OwnerStructure.ReferenceId,
-					Data = data
-				});
-			}
-
-			if (sidecar.Entries.Count == 0) {
-				if (File.Exists(path)) File.Delete(path);
-				return;
-			}
-
-			string tmp = path + ".tmp";
-			XmlSerializer ser = new(typeof(ModularLabelSidecar));
-			using (FileStream fs = File.Create(tmp)) {
-				ser.Serialize(fs, sidecar);
-			}
-			if (File.Exists(path)) File.Delete(path);
-			File.Move(tmp, path);
+			if (!File.Exists(path)) return;
+			File.Delete(path);
+			SignagePlugin.Log?.LogInfo($"Migrated {SidecarFileName} into world save data.");
 		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Failed to save {SidecarFileName}: {ex.Message}");
+			SignagePlugin.Log?.LogWarning($"Failed to retire {SidecarFileName}: {ex.Message}");
 		}
 	}
 }

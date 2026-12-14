@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using Assets.Scripts;
 using Signage.Signs;
+using Stationeers.ModKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -53,7 +54,7 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 	}
 
 	protected override void BuildMainScreen(RectTransform viewport) {
-		RectTransform surface = CircuitboardUi.CreateMaskedSurface(
+		RectTransform surface = ScreenLayoutBuilder.CreateMaskedSurface(
 			viewport, LocalMapRenderer.BlueprintBg, "BlueprintSurface", new RectOffset(24, 24, 18, 16), spacing: 8f);
 
 		var (_, hdrLbl) = ScreenBuilder.CreateHeader(surface, MapTitle, muted: false);
@@ -112,7 +113,7 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 
 		// Sub-page for editing a single room (name, visibility, vanilla palette colour)
 		_editRoomPage = ScreenBuilder.CreatePage(viewport, "EditRoomPage");
-		_editRoomHeaderLabel = CircuitboardUi.CreateSubPageHeader(
+		_editRoomHeaderLabel = ScreenLayoutBuilder.CreateSubPageHeader(
 			_editRoomPage.transform, "EDIT ROOM", () => ShowConfigPage(editRoom: false), "EditHeader", ellipsis: true);
 
 		var (editNameBtn, _) = ScreenInputBuilder.CreatePrompt(
@@ -239,7 +240,7 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 			Color chipColor = room.ColorIndex >= 0
 				? TransitPalette.GetColor(room.ColorIndex)
 				: LocalMapRenderer.ResolveRoomFill(-1, roomIdx);
-			CircuitboardUi.CreateColoredToggleRow(
+			ScreenLayoutBuilder.CreateColoredToggleRow(
 				_roomListContent,
 				$"Room_{room.RoomId}",
 				isOn: !room.Hidden,

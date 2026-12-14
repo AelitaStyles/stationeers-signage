@@ -60,7 +60,7 @@ internal sealed class PictureUrlPreviewController {
 	}
 
 	/// <summary>
-	/// Returns true when sanitized image bytes are already downloaded and ready for <paramref name="url"/>.
+	/// Returns true when sanitised image bytes are already downloaded and ready for <paramref name="url"/>.
 	/// </summary>
 	public bool HasReadyPreviewFor(string url) =>
 		string.Equals((url ?? string.Empty).Trim(), PreviewedUrl, StringComparison.Ordinal)

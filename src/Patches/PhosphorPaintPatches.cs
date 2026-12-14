@@ -9,6 +9,7 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Pipes;
 using HarmonyLib;
+using Signage.Compat;
 using Signage.Networking;
 using Signage.Paint;
 using Signage.Signs;
@@ -24,7 +25,17 @@ namespace Signage.Patches;
 /// </summary>
 [HarmonyPatch]
 public static class PhosphorPaintPatches {
+	internal const string PhosphorUnsupportedMessage = "Only works on signs, labels, and tape.";
+
+	/// <summary>Returns whether <paramref name="thing"/> can accept phosphor spray paint.</summary>
+	internal static bool SupportsPhosphorTarget(Thing thing) {
+		if (thing == null) return false;
+		ResolvePaintTarget(thing, out _, out _, out bool supportsPhosphor, out _);
+		return supportsPhosphor;
+	}
+
 	[HarmonyPrefix]
+	[HarmonyBefore(SprayerMkIICompat.SprayerMkIIGuid)]
 	[HarmonyPatch(typeof(Thing), nameof(Thing.AttackWith))]
 	private static bool ThingAttackWithPaintPrefix(
 		Thing __instance,
@@ -38,7 +49,7 @@ public static class PhosphorPaintPatches {
 		if (attack.SourceItem is not ISprayer sprayer) {
 			return true;
 		}
-		if (!TryResolveSprayCans(attack.SourceItem, out SprayCan primaryCan, out SprayCan secondaryCan)) {
+		if (!SprayerMkIICompat.TryGetSprayCans(attack.SourceItem, out SprayCan primaryCan, out SprayCan secondaryCan)) {
 			return true;
 		}
 
@@ -53,7 +64,7 @@ public static class PhosphorPaintPatches {
 				Duration = sprayer.TimeToUse(),
 				ActionMessage = ActionStrings.Paint
 			};
-			__result = blocked.Fail("Only works on signs, labels, and tape.");
+			__result = blocked.Fail(PhosphorUnsupportedMessage);
 			__state = true;
 			return false;
 		}
@@ -125,11 +136,12 @@ public static class PhosphorPaintPatches {
 		}
 
 		if (doAction && GameManager.RunSimulation) {
+			SprayGun gun = attack.SourceItem as SprayGun;
 			if (!primaryMatches) {
 				sprayer.OnUseItem(sprayer.GetUseAmount(), __instance);
 			}
 			if (supportsSecondary && !secondaryMatches && secondaryCan != null && !secondaryCan.IsEmpty) {
-				secondaryCan.OnUseItem(secondaryCan.UseAmount, __instance);
+				SprayerMkIICompat.TryConsumeSprayCan(gun, secondaryCan, __instance);
 			} else if (primaryMatches) {
 				sprayer.OnUseItem(sprayer.GetUseAmount(), __instance);
 			}
@@ -163,13 +175,16 @@ public static class PhosphorPaintPatches {
 
 #pragma warning disable Harmony003
 		if (attack.SourceItem is SprayGun gun) {
-			SprayCan primary = gun.SprayCan;
-			SprayCan secondary = FindSecondarySprayCan(gun);
+			SprayerMkIICompat.TryGetSprayCans(gun, out SprayCan primary, out SprayCan secondary);
 			if (primary?.GetComponent<PhosphorSprayCan>() != null || secondary?.GetComponent<PhosphorSprayCan>() != null) {
 				return; // Handled in Prefix
 			}
 
 			int newSecondary = supportsSecondary ? GetCanSwatchIndex(secondary) : -1;
+			int currentSecondary = sign != null ? sign.SecondaryColorIndex : tape.SecondaryColorIndex;
+			if (supportsSecondary && secondary != null && !secondary.IsEmpty && newSecondary >= 0 && newSecondary != currentSecondary) {
+				SprayerMkIICompat.TryConsumeSprayCan(gun, secondary, __instance);
+			}
 			ApplyPaintChannels(__instance, sign, tape, newSecondary, PhosphorColorId.None, PhosphorColorId.None);
 		} else if (attack.SourceItem is SprayCan can) {
 			if (can.GetComponent<PhosphorSprayCan>() != null) {
@@ -191,21 +206,6 @@ public static class PhosphorPaintPatches {
 		tape = sign == null ? thing.GetComponent<ITapeColorChannels>() : null;
 		supportsPhosphor = (sign != null && !sign.IsBacklit && !sign.IsPictureSign) || tape != null;
 		supportsSecondary = (sign != null && !sign.IsPictureSign) || (tape != null && tape.SupportsSecondary);
-	}
-
-	private static bool TryResolveSprayCans(DynamicThing sourceItem, out SprayCan primaryCan, out SprayCan secondaryCan) {
-		primaryCan = null;
-		secondaryCan = null;
-		if (sourceItem is SprayGun gun) {
-			primaryCan = gun.SprayCan;
-			secondaryCan = FindSecondarySprayCan(gun);
-			return true;
-		}
-		if (sourceItem is SprayCan directCan) {
-			primaryCan = directCan;
-			return true;
-		}
-		return false;
 	}
 
 	private static int GetCanSwatchIndex(SprayCan can) {
@@ -246,16 +246,5 @@ public static class PhosphorPaintPatches {
 				SignageNetwork.SendTapeColor(owner, secIdx, primaryPhosphor, p2);
 			}
 		}
-	}
-
-	private static SprayCan FindSecondarySprayCan(SprayGun gun) {
-		if (gun?.Slots == null) return null;
-		SprayCan primary = gun.SprayCan;
-		foreach (Slot slot in gun.Slots) {
-			if (slot?.Get() is SprayCan can && can != primary) {
-				return can;
-			}
-		}
-		return null;
 	}
 }

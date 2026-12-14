@@ -28,3 +28,18 @@ Thumbs.db
 # Derived 3D art assets & Unity AssetBundles (based on vanilla meshes)
 Assets/signage.assets
 Assets/Source/
+
+# Dumped reference assets
+Assets/Raw/
+
+# Python bytecode
+__pycache__/
+*.pyc
+Assets/Build/
+
+# Unity metadata
+*.meta
+
+# Blender backups
+*.blend1
+*.blend2

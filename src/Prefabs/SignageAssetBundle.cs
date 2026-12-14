@@ -16,30 +16,19 @@ internal static class SignageAssetBundle {
 	private const string BundleFileName = "signage.assets";
 	private const string EmbeddedBundleResource = "Signage.Assets." + BundleFileName;
 
-	private static AssetBundle _cachedBundle;
+	private static readonly EmbeddedBundleHandle Handle = new(
+		Assembly.GetExecutingAssembly(),
+		BundleFileName,
+		EmbeddedBundleResource
+	);
 
 	/// <summary>
 	/// Returns the loaded Signage AssetBundle, loading from the embedded assembly resource once.
 	/// </summary>
-	public static AssetBundle Load() {
-		if (_cachedBundle != null) return _cachedBundle;
-		_cachedBundle = EmbeddedBundleLoader.LoadEmbedded(Assembly.GetExecutingAssembly(), BundleFileName, EmbeddedBundleResource);
-		return _cachedBundle;
-	}
+	public static AssetBundle Load() => Handle.Load();
 
 	/// <summary>
 	/// Unloads the cached AssetBundle on plugin teardown.
 	/// </summary>
-	internal static void Shutdown() {
-		if (_cachedBundle != null) {
-			_cachedBundle.Unload(false);
-			_cachedBundle = null;
-		}
-	}
-
-	/// <summary>
-	/// Finds the first matching GameObject asset in the bundle by direct name or filename match.
-	/// </summary>
-	public static GameObject FindAssetByNames(AssetBundle bundle, params string[] candidates) =>
-		EmbeddedBundleLoader.FindAssetByNames(bundle, candidates);
+	internal static void Shutdown() => Handle.Unload(unloadAllLoadedObjects: false);
 }

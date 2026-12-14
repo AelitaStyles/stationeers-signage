@@ -35,12 +35,12 @@ public enum TapeStyle {
 /// <summary>
 /// Builds thin double-sided 3D ribbon meshes for SmallGrid (0.5 m) tape pieces.
 /// U coordinates scale by length / TapeWidth so 45-degree hazard stripes and chevrons
-/// tile seamlessly across adjacent pieces.
+/// tile cleanly across adjacent pieces.
 /// </summary>
 public static class TapeMeshBuilder {
 	public const float CellSize = 0.50f;
 	public const float HalfCell = CellSize * 0.5f;
-	// 0.0625 m divides 0.50 m into exactly 8 pattern repeats for seamless tiling across grid edges
+	// 0.0625 m divides 0.50 m into exactly 8 pattern repeats for continuous tiling across grid edges
 	public const float TapeWidth = 0.0625f;
 	public const float HalfWidth = TapeWidth * 0.5f;
 	public const float TapeThickness = 0.002f;

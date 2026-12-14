@@ -26,16 +26,17 @@ public static class TapeRollModelLoader {
 		if (tapeKit == null) return false;
 
 		AssetBundle bundle = SignageAssetBundle.Load();
-		GameObject prefabAsset = SignageAssetBundle.FindAssetByNames(bundle, "TapeRoll", "ItemTapeRoll", "DuctTapeRoll", "Tape");
+		GameObject prefabAsset = EmbeddedBundleLoader.FindAssetByNames(bundle, "TapeRoll", "ItemTapeRoll", "DuctTapeRoll", "Tape");
 		if (prefabAsset == null) return false;
 
-		PrefabUtility.StripMeshComponents(tapeKit.gameObject);
+		PrefabRegistryHelper.StripMeshComponents(tapeKit.gameObject);
 
 		GameObject modelRoot = Object.Instantiate(prefabAsset, tapeKit.transform, false);
 		modelRoot.name = SignageAssetBundle.BundleRootName;
-		PrefabUtility.SetLayerRecursively(modelRoot, tapeKit.gameObject.layer);
+		PrefabRegistryHelper.SetLayerRecursively(modelRoot, tapeKit.gameObject.layer);
 
 		Shader playerStandard = Shader.Find("Standard");
+		Texture2D cardboardTex = EmbeddedBundleLoader.FindAssetByNames<Texture2D>(bundle, "Cardboard");
 		bool isPatterned = rollStyle != TapeStyle.Solid;
 		(Texture2D patternTex, _) = isPatterned
 			? TapeStrip.GetOrCreatePatternTextures(rollStyle, -1, null, -1, null, PhosphorColorId.None, PhosphorColorId.None)
@@ -58,7 +59,12 @@ public static class TapeRollModelLoader {
 					ClassifySlot(m.name, mr.gameObject.name, out bool isCore, out bool isSurface);
 					if (isCore) {
 						if (coreSlot < 0) coreSlot = i;
-						if (m.mainTexture == null) m.color = new Color(0.56f, 0.43f, 0.29f, 1f);
+						if (m.mainTexture == null && cardboardTex != null) {
+							m.mainTexture = cardboardTex;
+							m.color = Color.white;
+						} else if (m.mainTexture == null) {
+							m.color = new Color(0.56f, 0.43f, 0.29f, 1f);
+						}
 						if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
 						if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
 						TextureUtility.ClearEmission(m);
@@ -90,8 +96,8 @@ public static class TapeRollModelLoader {
 
 		PrefabMaterialHelper.RebindBundleShaders(modelRoot, playerStandard);
 
-		PrefabUtility.FitBoundsToModel(tapeKit, modelRoot);
-		PrefabUtility.RebuildThingRenderers(tapeKit, allRenderers);
+		PrefabRegistryHelper.FitBoundsToModel(tapeKit, modelRoot);
+		PrefabRegistryHelper.RebuildThingRenderers(tapeKit, allRenderers);
 		return true;
 	}
 

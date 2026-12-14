@@ -3,6 +3,7 @@
 
 using Assets.Scripts.Objects;
 using Stationeers.PrefabKit;
+using Stationeers.UiKit;
 using UnityEngine;
 
 namespace Signage.Utilities;
@@ -12,15 +13,20 @@ namespace Signage.Utilities;
 /// <see cref="Stationeers.PrefabKit"/> plus Signage-specific flag UV rotation.
 /// </summary>
 public static class TextureUtility {
+	/// <summary>Shader property ID for Standard <c>_EmissionColor</c>.</summary>
 	public static readonly int EmissionColorId = PrefabTextureHelper.EmissionColorId;
+	/// <summary>Shader property ID for Standard <c>_EmissionMap</c>.</summary>
 	public static readonly int EmissionMapId = PrefabTextureHelper.EmissionMapId;
 
+	/// <inheritdoc cref="PrefabTextureHelper.CopyToReadable(Texture)"/>
 	public static Texture2D CopyToReadable(Texture source) =>
 		PrefabTextureHelper.CopyToReadable(source);
 
+	/// <inheritdoc cref="PrefabTextureHelper.ResizeIfLarger(Texture2D, int, bool, bool)"/>
 	public static Texture2D ResizeIfLarger(Texture2D source, int maxDimension, bool destroySource = false, bool mipChain = false) =>
 		PrefabTextureHelper.ResizeIfLarger(source, maxDimension, destroySource, mipChain);
 
+	/// <inheritdoc cref="PrefabTextureHelper.BlitToReadable(Texture, int, int, bool, bool, RenderTextureReadWrite)"/>
 	public static Texture2D BlitToReadable(
 		Texture source,
 		int width,
@@ -30,21 +36,27 @@ public static class TextureUtility {
 		RenderTextureReadWrite readWrite = RenderTextureReadWrite.sRGB
 	) => PrefabTextureHelper.BlitToReadable(source, width, height, mipChain, makeNoLongerReadable, readWrite);
 
+	/// <inheritdoc cref="PrefabTextureHelper.ApplyCoverTiling(Material, Texture, float)"/>
 	public static void ApplyCoverTiling(Material material, Texture texture, float targetAspect) =>
 		PrefabTextureHelper.ApplyCoverTiling(material, texture, targetAspect);
 
+	/// <inheritdoc cref="PrefabTextureHelper.GetLuminance(Color)"/>
 	public static float GetLuminance(Color color) =>
 		PrefabTextureHelper.GetLuminance(color);
 
+	/// <inheritdoc cref="PrefabTextureHelper.GetCustomColorIndex(Thing)"/>
 	public static int GetCustomColorIndex(Thing thing) =>
 		PrefabTextureHelper.GetCustomColorIndex(thing);
 
+	/// <inheritdoc cref="PrefabTextureHelper.SetEmission(Material, Color, Texture, bool)"/>
 	public static void SetEmission(Material material, Color color, Texture emissionMap = null, bool emissiveIsBlack = true) =>
 		PrefabTextureHelper.SetEmission(material, color, emissionMap, emissiveIsBlack);
 
+	/// <inheritdoc cref="PrefabTextureHelper.ClearEmission(Material)"/>
 	public static void ClearEmission(Material material) =>
 		PrefabTextureHelper.ClearEmission(material);
 
+	/// <inheritdoc cref="PrefabRegistryHelper.EnsureRendererPropertyDictionaries(Thing)"/>
 	public static void EnsureRendererPropertyDictionaries(Thing thing) =>
 		PrefabRegistryHelper.EnsureRendererPropertyDictionaries(thing);
 

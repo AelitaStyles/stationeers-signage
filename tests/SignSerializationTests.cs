@@ -20,7 +20,7 @@ public sealed class SignSerializationTests {
 			OwnerStructure = { ReferenceId = 424242L },
 			FrontFace = new SignFaceState {
 				Enabled = true,
-				Icon = SignIconId.Circle,
+				IconKey = IconRegistry.CircleKey,
 				Arrow = ArrowDirection.UpRight,
 				Text = "HYDRO-01",
 				BadgeColorIndex = 4,
@@ -29,7 +29,7 @@ public sealed class SignSerializationTests {
 			},
 			BackFace = new SignFaceState {
 				Enabled = false,
-				Icon = SignIconId.Airlock,
+				IconKey = IconRegistry.ToKey(SignIconId.Airlock),
 				Arrow = ArrowDirection.DownLeft,
 				Text = "AIRLOCK B",
 				BadgeColorIndex = 2,
@@ -98,6 +98,31 @@ public sealed class SignSerializationTests {
 	}
 
 	[Fact]
+	public void ReadFromSaveData_V1Save_MigratesLegacyIconIdsAndPreservesCustomKeys() {
+		SignSaveData legacy = new() {
+			BadgePaletteVersion = 1,
+			FrontIconId = (int)SignIconId.Airlock,
+			BackIconKey = "mymod:reactor",
+			FrontPictureSource = (int)PictureSourceKind.ModArtwork,
+			FrontPictureHash = "mymod:poster"
+		};
+		SignController sign = new() { MountMode = SignMountMode.Flag, LayoutMode = SignLayoutMode.Picture2x1 };
+
+		SignSerialization.ReadFromSaveData(sign, legacy);
+
+		Assert.Equal("signage:Airlock", sign.FrontFace.IconKey);
+		Assert.Equal("mymod:reactor", sign.BackFace.IconKey);
+		Assert.Equal(PictureSourceKind.ModArtwork, sign.FrontPicture.Source);
+		Assert.Equal("mymod:poster", sign.FrontPicture.ImageHash);
+
+		SignSaveData rewritten = new();
+		SignSerialization.WriteToSaveData(sign, rewritten);
+		Assert.Equal(0, rewritten.FrontIconId);
+		Assert.Equal("signage:Airlock", rewritten.FrontIconKey);
+		Assert.Equal("mymod:reactor", rewritten.BackIconKey);
+	}
+
+	[Fact]
 	public void ReadFromSaveData_V100Save_MigratesLegacyBadgeColours() {
 		SignSaveData legacy = new() {
 			BadgePaletteVersion = 0,
@@ -155,13 +180,13 @@ public sealed class SignSerializationTests {
 		SignSerialization.ReadFromSaveData(flatSign, malformed);
 
 		Assert.True(flatSign.FrontFace.Enabled); // Non-flag signs force front enabled
-		Assert.Equal(SignIconId.None, flatSign.FrontFace.Icon);
+		Assert.Equal(string.Empty, flatSign.FrontFace.IconKey);
 		Assert.Equal(ArrowDirection.None, flatSign.FrontFace.Arrow);
 		Assert.Equal(128, flatSign.FrontFace.Text.Length);
 		Assert.Equal(64, flatSign.FrontFace.BadgeCode.Length);
 		Assert.Equal(SignBorderStyle.None, flatSign.FrontFace.BorderStyle);
 
-		Assert.Equal(SignIconId.None, flatSign.BackFace.Icon);
+		Assert.Equal(string.Empty, flatSign.BackFace.IconKey);
 		Assert.Equal(ArrowDirection.None, flatSign.BackFace.Arrow);
 		Assert.Equal(string.Empty, flatSign.BackFace.Text);
 		Assert.Equal(string.Empty, flatSign.BackFace.BadgeCode);

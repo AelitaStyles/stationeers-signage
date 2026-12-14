@@ -143,7 +143,7 @@ public static class SignLayoutCalculator {
 		int barPadY = Mathf.RoundToInt(barH * 0.20f);
 		bool hasLineLabel = !string.IsNullOrWhiteSpace(lineLabel);
 
-		if (face.Icon == SignIconId.Circle) {
+		if (face.IsCircleIcon) {
 			int circleDiam = Mathf.RoundToInt(barH * 0.76f);
 			int circleX = hasLineLabel ? padX : (width - circleDiam) / 2;
 			int circleY = (barH - circleDiam) / 2;
@@ -186,7 +186,7 @@ public static class SignLayoutCalculator {
 	}
 
 	private static void Compute1x1(int width, int height, SignFaceState face, ref SignFaceLayout layout) {
-		bool hasHero = face.HasLineBadge || face.Icon != SignIconId.None;
+		bool hasHero = face.HasLineBadge || face.HasIcon;
 		int pad = Mathf.RoundToInt(Mathf.Min(width, height) * IconPaddingFraction);
 		int box = Mathf.Min(width, height) - pad * 2;
 
@@ -209,7 +209,7 @@ public static class SignLayoutCalculator {
 	}
 
 	private static void ComputeWide(int width, int height, bool isStrip, SignFaceState face, ref SignFaceLayout layout) {
-		bool hasHero = face.HasLineBadge || face.Icon != SignIconId.None;
+		bool hasHero = face.HasLineBadge || face.HasIcon;
 		bool hasText = !string.IsNullOrWhiteSpace(face.Text);
 		bool hasArrow = face.Arrow != ArrowDirection.None;
 		bool arrowOnLeft = face.Arrow is ArrowDirection.Left or ArrowDirection.UpLeft or ArrowDirection.DownLeft;

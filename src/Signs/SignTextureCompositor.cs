@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using System;
 using Signage.Icons;
 using Signage.Paint;
 using Signage.Utilities;
+using Stationeers.UiKit;
 using UnityEngine;
 
 namespace Signage.Signs;
@@ -51,8 +53,8 @@ public static class SignTextureCompositor {
 		int height = target.height;
 		Color fg = GetForegroundColor(backgroundColor, overrideForeground);
 
-		Texture2D icon = layout.HasHero && !face.HasLineBadge && face.Icon != SignIconId.None
-			? IconRegistry.GetIconTexture(face.Icon)
+		Texture2D icon = layout.HasHero && !face.HasLineBadge && face.HasIcon
+			? IconRegistry.GetIconTexture(face.IconKey)
 			: null;
 		Texture2D arrow = layout.HasArrow && face.Arrow != ArrowDirection.None
 			? IconRegistry.GetArrowTexture(face.Arrow)
@@ -255,7 +257,7 @@ public static class SignTextureCompositor {
 
 		if (icon != null) {
 			// Mirror ISO E001 (Emergency Exit) to E002 when paired with a right-pointing arrow
-			bool flipX = face.Icon == SignIconId.IsoE001
+			bool flipX = string.Equals(face.IconKey, IconRegistry.IsoE001Key, StringComparison.Ordinal)
 				&& face.Arrow is ArrowDirection.Right or ArrowDirection.UpRight or ArrowDirection.DownRight;
 			BlitTinted(pixels, width, height, icon, hr.x, hr.y, hr.width, hr.height, fg, flipX);
 		}

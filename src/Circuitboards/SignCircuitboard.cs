@@ -7,6 +7,7 @@ using Assets.Scripts;
 using Assets.Scripts.Objects.Motherboards;
 using Signage.Icons;
 using Signage.Signs;
+using Stationeers.ModKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -18,13 +19,15 @@ namespace Signage.Circuitboards;
 /// Console circuitboard that displays a configurable icon and text message with pulsing normal mode,
 /// in-console colour/icon/text settings, and direct IC10 logic control (Mode, Setting, Color).
 /// </summary>
-public sealed class SignCircuitboard : CircuitboardBase {
-	private static readonly string[] ModeLabels = { "Normal (Pulse)", "Icon Only", "Text Only" };
+public sealed partial class SignCircuitboard : CircuitboardBase {
+	private static readonly string[] ModeLabels = { "Pulse", "Icon", "Text", "Banner", "Navigation" };
+	private static readonly string[] ArrowLabels = { "None", "Left", "Right", "Up", "Down", "Up-Left", "Up-Right", "Down-Left", "Down-Right" };
 	private static Texture2D _hazardStripeTexture;
 
-	public SignIconId ConfiguredIcon = SignIconId.IsoW001;
+	public string ConfiguredIconKey = IconRegistry.IsoW001Key;
 	public string ConfiguredText = "CAUTION";
-	public int ConfiguredMode;   // 0 = Normal, 1 = Icon Only, 2 = Text Only
+	public int ConfiguredMode;   // 0 = Pulse, 1 = Icon, 2 = Text, 3 = Banner, 4 = Navigation
+	public ArrowDirection ConfiguredArrow = ArrowDirection.Right;
 	public int BgColorIndex = 7; // ColorType.Black
 	public int FgColorIndex = 6; // ColorType.White
 	public bool HazardStripes;
@@ -41,9 +44,15 @@ public sealed class SignCircuitboard : CircuitboardBase {
 	private UnityEngine.UI.Mask _stageMask;
 	private RawImage _hazardBorder;
 	private Image _hazardInnerCard;
+	private RectTransform _iconSlotRect;
 	private RawImage _iconImage;
 	private RectTransform _iconRect;
+	private RectTransform _arrowSlotRect;
+	private RawImage _arrowImage;
 	private TextMeshProUGUI _messageLabel;
+
+	private Vector2 _hazardUvScale = new(5f, 5f);
+	private ScreenAspectLayout _viewportLayout = ScreenAspectLayout.Square;
 
 	private static Sprite _innerCardSprite;
 
@@ -51,12 +60,14 @@ public sealed class SignCircuitboard : CircuitboardBase {
 	private GameObject _mainConfigPage;
 	private GameObject _settingsConfigPage;
 	private TMP_Dropdown _modeDropdown;
+	private GameObject _arrowHeader;
+	private TMP_Dropdown _arrowDropdown;
 	private Toggle _hazardToggle;
 	private Button _textPromptButton;
 	private List<Image> _bgSwatches;
 	private List<Image> _fgSwatches;
 	private RectTransform _iconListContent;
-	private readonly Dictionary<SignIconId, Button> _iconButtons = new();
+	private readonly Dictionary<string, Button> _iconButtons = new(StringComparer.Ordinal);
 	private int _selectedCategoryIndex;
 
 	// Animation state
@@ -74,12 +85,12 @@ public sealed class SignCircuitboard : CircuitboardBase {
 
 	private int EffectiveMode => _logicModeOverride >= 0 ? _logicModeOverride : ConfiguredMode;
 
-	private SignIconId EffectiveIcon {
+	private string EffectiveIconKey {
 		get {
 			if (_logicIconOverride > 0 && Enum.IsDefined(typeof(SignIconId), _logicIconOverride)) {
-				return (SignIconId)_logicIconOverride;
+				return IconRegistry.ToKey((SignIconId)_logicIconOverride);
 			}
-			return ConfiguredIcon;
+			return ConfiguredIconKey ?? string.Empty;
 		}
 	}
 
@@ -140,12 +151,9 @@ public sealed class SignCircuitboard : CircuitboardBase {
 			offsetMin: new Vector2(HazardBorderThickness, HazardBorderThickness),
 			offsetMax: new Vector2(-HazardBorderThickness, -HazardBorderThickness));
 
-		GameObject iconGo = UiPrimitives.CreateChild(stage, "Icon", typeof(RectTransform), typeof(RawImage));
-		_iconRect = iconGo.GetComponent<RectTransform>();
-		_iconRect.offsetMin = Vector2.zero;
-		_iconRect.offsetMax = Vector2.zero;
-		_iconImage = iconGo.GetComponent<RawImage>();
-		_iconImage.raycastTarget = false;
+		(_iconSlotRect, _iconRect, _iconImage) = UiPrimitives.CreateAspectRawImageSlot(stage, "Icon");
+		(_arrowSlotRect, _, _arrowImage) = UiPrimitives.CreateAspectRawImageSlot(stage, "Arrow");
+		_arrowImage.gameObject.SetActive(false);
 
 		_messageLabel = UiPrimitives.CreateLabel(stage, ConfiguredText, 48f, EffectiveFgColor, FontStyles.Bold);
 		_messageLabel.alignment = TextAlignmentOptions.Center;
@@ -200,10 +208,22 @@ public sealed class SignCircuitboard : CircuitboardBase {
 			int next = Mathf.Clamp(idx, 0, ModeLabels.Length - 1);
 			if (ConfiguredMode == next) return;
 			ConfiguredMode = next;
+			SyncArrowSectionVisibility();
 			ApplyStaticAppearance();
 			BroadcastConfig();
 		}, height: 34f);
 		_modeDropdown.SetValueWithoutNotify(Mathf.Clamp(ConfiguredMode, 0, ModeLabels.Length - 1));
+
+		_arrowHeader = ScreenBuilder.CreateSectionHeader(_settingsConfigPage.transform, "Arrow Direction").gameObject;
+		_arrowDropdown = ScreenInputBuilder.CreateDropdown(_settingsConfigPage.transform, ArrowLabels, idx => {
+			ArrowDirection next = Enum.IsDefined(typeof(ArrowDirection), idx) ? (ArrowDirection)idx : ArrowDirection.None;
+			if (ConfiguredArrow == next) return;
+			ConfiguredArrow = next;
+			ApplyStaticAppearance();
+			BroadcastConfig();
+		}, height: 34f);
+		_arrowDropdown.SetValueWithoutNotify(Mathf.Clamp((int)ConfiguredArrow, 0, ArrowLabels.Length - 1));
+		SyncArrowSectionVisibility();
 
 		Color[] palette = TransitPalette.GetSelectableColors();
 		ScreenBuilder.CreateSectionHeader(_settingsConfigPage.transform, "Background Colour");
@@ -242,15 +262,22 @@ public sealed class SignCircuitboard : CircuitboardBase {
 		}
 	}
 
-	private static readonly string[] IconCategoryLabels = { "All Icons", "Safety & ISO", "Facilities", "Chemicals" };
+	private static readonly string[] IconCategoryLabels = { "All Icons", "Safety & ISO", "Facilities", "Chemicals", "Custom" };
 
-	private static bool MatchesIconCategory(SignIconId id, int categoryIndex) {
-		if (id == SignIconId.None) return false;
+	private static bool MatchesIconCategory(string key, int categoryIndex) {
+		if (string.IsNullOrEmpty(key)) return false;
+		if (!IconRegistry.TryGetBuiltinId(key, out SignIconId id)) {
+			if (key.StartsWith(IconRegistry.BuiltinPrefix, StringComparison.OrdinalIgnoreCase)) {
+				return categoryIndex == 0 || categoryIndex == 2;
+			}
+			return categoryIndex == 0 || categoryIndex == 4;
+		}
 		int v = (int)id;
 		return categoryIndex switch {
 			1 => v >= 100 && v < 300,
 			2 => v < 100 || (v >= 300 && v < 400),
 			3 => v >= 400,
+			4 => false,
 			_ => true
 		};
 	}
@@ -260,31 +287,52 @@ public sealed class SignCircuitboard : CircuitboardBase {
 		UiPrimitives.ClearChildren(_iconListContent);
 		_iconButtons.Clear();
 
-		_iconButtons[SignIconId.None] = ScreenListBuilder.CreateItem(_iconListContent, "(None)", (Texture)null, () => {
-			SelectIcon(SignIconId.None);
-		}, selected: ConfiguredIcon == SignIconId.None, height: 32f);
+		List<string> keys = new() { string.Empty };
+		foreach (string iconKey in IconRegistry.GetAllIconKeys()) {
+			if (MatchesIconCategory(iconKey, _selectedCategoryIndex)) {
+				keys.Add(iconKey);
+			}
+		}
 
-		foreach (SignIconId iconId in IconRegistry.AllIcons) {
-			if (!MatchesIconCategory(iconId, _selectedCategoryIndex)) continue;
-			SignIconId captured = iconId;
+		void AddIconButton(Transform parent, string iconKey) {
+			string captured = iconKey;
+			if (string.IsNullOrEmpty(captured)) {
+				_iconButtons[string.Empty] = ScreenListBuilder.CreateItem(parent, "(None)", (Texture)null, () => {
+					SelectIcon(string.Empty);
+				}, selected: string.IsNullOrEmpty(ConfiguredIconKey), height: 32f);
+				return;
+			}
 			string name = IconRegistry.GetDisplayLabel(captured);
 			Texture2D thumb = IconRegistry.GetPickerThumbnail(captured);
-			_iconButtons[captured] = ScreenListBuilder.CreateItem(_iconListContent, name, thumb, () => {
+			_iconButtons[captured] = ScreenListBuilder.CreateItem(parent, name, thumb, () => {
 				SelectIcon(captured);
-			}, selected: ConfiguredIcon == captured, height: 32f);
+			}, selected: string.Equals(ConfiguredIconKey, captured, StringComparison.Ordinal), height: 32f);
+		}
+
+		if (IsConfigWide) {
+			ScreenListBuilder.PopulateTwoColumn(_iconListContent, keys, AddIconButton, rowHeight: 32f, spacing: 6f, rowPrefix: "IconPair");
+		} else {
+			for (int i = 0; i < keys.Count; i++) {
+				AddIconButton(_iconListContent, keys[i]);
+			}
 		}
 	}
 
-	private void SelectIcon(SignIconId icon) {
-		ConfiguredIcon = icon;
+	protected override void OnConfigViewportSizeChanged(Vector2 virtualSize) {
+		RebuildIconList();
+	}
+
+	private void SelectIcon(string iconKey) {
+		ConfiguredIconKey = iconKey ?? string.Empty;
 		ApplyStaticAppearance();
 		SyncIconSelection();
 		BroadcastConfig();
 	}
 
 	private void SyncIconSelection() {
+		string current = ConfiguredIconKey ?? string.Empty;
 		foreach (var kv in _iconButtons) {
-			ScreenListBuilder.SetItemSelected(kv.Value, kv.Key == ConfiguredIcon);
+			ScreenListBuilder.SetItemSelected(kv.Value, string.Equals(kv.Key, current, StringComparison.Ordinal));
 		}
 	}
 
@@ -294,119 +342,16 @@ public sealed class SignCircuitboard : CircuitboardBase {
 		}
 	}
 
-	private void ApplyStaticAppearance() {
-		if (!ScreensBuilt) return;
-		Color bg = EffectiveBgColor;
-		Color fg = EffectiveFgColor;
-
-		if (_mainBg != null) {
-			_mainBg.color = bg;
-		}
-		if (_stageMask != null) {
-			_stageMask.enabled = HazardStripes;
-		}
-		if (_hazardBorder != null) {
-			_hazardBorder.gameObject.SetActive(HazardStripes);
-			_hazardBorder.color = fg;
-		}
-		if (_hazardInnerCard != null) {
-			_hazardInnerCard.gameObject.SetActive(HazardStripes);
-			_hazardInnerCard.color = bg;
-		}
-		if (_iconRect != null) {
-			float inset = HazardStripes ? 0.19f : 0.15f;
-			_iconRect.anchorMin = new Vector2(inset, inset);
-			_iconRect.anchorMax = new Vector2(1f - inset, 1f - inset);
-		}
-		if (_messageLabel != null) {
-			_messageLabel.text = ConfiguredText ?? string.Empty;
-			_messageLabel.color = fg;
-			float padX = HazardStripes ? 32f : 18f;
-			float padY = HazardStripes ? 30f : 16f;
-			UiPrimitives.StretchFull(_messageLabel.rectTransform, paddingX: padX, paddingY: padY);
-		}
-		if (_iconImage != null) {
-			SignIconId id = EffectiveIcon;
-			Texture2D tex = id != SignIconId.None ? IconRegistry.GetIconTexture(id) : null;
-			_iconImage.texture = tex;
-			_iconImage.color = fg;
-		}
-		_cycleTime = 0f;
-	}
-
-	private void Update() {
-		if (_broadcastDirty) {
-			_broadcastDirty = false;
-			BroadcastConfig();
-		}
-		if (_visualDirty) {
-			_visualDirty = false;
-			ApplyStaticAppearance();
-		}
-
-		if (!IsScreenVisibleToPlayer()) return;
-
-		if (HazardStripes && _hazardBorder != null) {
-			_hazardOffset = (_hazardOffset + Time.deltaTime * HazardScrollSpeed) % 1f;
-			_hazardBorder.uvRect = new Rect(_hazardOffset, 0f, 5f, 5f);
-		}
-
-		int mode = EffectiveMode;
-		bool hasIcon = EffectiveIcon != SignIconId.None && _iconImage != null && _iconImage.texture != null;
-		bool hasText = !string.IsNullOrWhiteSpace(ConfiguredText);
-		Color fg = EffectiveFgColor;
-
-		if (mode == 1 || (mode == 0 && hasIcon && !hasText)) {
-			SetIconVisible(hasIcon, fg, 1f);
-			SetTextVisible(false, fg);
-			return;
-		}
-		if (mode == 2 || (mode == 0 && !hasIcon)) {
-			SetIconVisible(false, fg, 1f);
-			SetTextVisible(hasText, fg);
-			return;
-		}
-
-		// Normal mode (0) with both icon and text: pulse icon 3 times, then show text
-		float totalCycle = IconPhaseDuration + TextPhaseDuration;
-		_cycleTime = (_cycleTime + Time.deltaTime) % totalCycle;
-
-		if (_cycleTime < IconPhaseDuration) {
-			float pulsePhase = (_cycleTime % PulseDuration) / PulseDuration;
-			float wave = 0.5f - 0.5f * Mathf.Cos(pulsePhase * Mathf.PI * 2f);
-			float alpha = Mathf.Lerp(0.35f, 1f, wave);
-			float scale = Mathf.Lerp(0.92f, 1.04f, wave);
-			Color pulsed = fg;
-			pulsed.a = alpha;
-			SetIconVisible(true, pulsed, scale);
-			SetTextVisible(false, fg);
-		} else {
-			SetIconVisible(false, fg, 1f);
-			SetTextVisible(true, fg);
+	private void SyncArrowDropdown() {
+		if (_arrowDropdown != null) {
+			_arrowDropdown.SetValueWithoutNotify(Mathf.Clamp((int)ConfiguredArrow, 0, ArrowLabels.Length - 1));
 		}
 	}
 
-	private void SetIconVisible(bool visible, Color color, float scale) {
-		if (_iconImage == null) return;
-		if (_iconImage.gameObject.activeSelf != visible) {
-			_iconImage.gameObject.SetActive(visible);
-		}
-		if (visible) {
-			_iconImage.color = color;
-			if (_iconRect != null) {
-				_iconRect.localScale = new Vector3(scale, scale, 1f);
-			}
-		}
-	}
-
-	private void SetTextVisible(bool visible, Color color) {
-		if (_messageLabel == null) return;
-		if (_messageLabel.gameObject.activeSelf != visible) {
-			_messageLabel.gameObject.SetActive(visible);
-		}
-		if (visible) {
-			_messageLabel.color = color;
-		}
+	private void SyncArrowSectionVisibility() {
+		bool show = ConfiguredMode == 4;
+		if (_arrowHeader != null) _arrowHeader.SetActive(show);
+		if (_arrowDropdown != null) _arrowDropdown.gameObject.SetActive(show);
 	}
 
 	// --- IC10 direct Console logic ---
@@ -419,19 +364,19 @@ public sealed class SignCircuitboard : CircuitboardBase {
 
 	public override double GetLogicValue(LogicType logicType) => logicType switch {
 		LogicType.Mode => EffectiveMode,
-		LogicType.Setting => (int)EffectiveIcon,
+		LogicType.Setting => IconRegistry.TryGetBuiltinId(EffectiveIconKey, out SignIconId bid) ? (int)bid : 0,
 		LogicType.Color => _logicColorOverride >= 0 ? _logicColorOverride : FgColorIndex,
 		_ => 0.0
 	};
 
 	public override bool SetLogicValue(LogicType logicType, double value) {
 		if (double.IsNaN(value) || double.IsInfinity(value)) return true;
-		int iv = (int)Math.Round(value);
+		int iv = ClampLogicToInt(value);
 		bool changed = false;
 
 		switch (logicType) {
 			case LogicType.Mode:
-				int nextMode = iv < 0 ? -1 : Mathf.Clamp(iv, 0, 2);
+				int nextMode = iv < 0 ? -1 : Mathf.Clamp(iv, 0, ModeLabels.Length - 1);
 				if (_logicModeOverride != nextMode) {
 					_logicModeOverride = nextMode;
 					changed = true;
@@ -464,6 +409,8 @@ public sealed class SignCircuitboard : CircuitboardBase {
 
 	public override void RefreshAfterExternalUpdate() {
 		SyncModeDropdown();
+		SyncArrowDropdown();
+		SyncArrowSectionVisibility();
 		ScreenInputBuilder.SetPromptValue(_textPromptButton, ConfiguredText);
 		ScreenInputBuilder.SetColorSwatchSelected(_bgSwatches, BgColorIndex);
 		ScreenInputBuilder.SetColorSwatchSelected(_fgSwatches, FgColorIndex);
@@ -473,9 +420,9 @@ public sealed class SignCircuitboard : CircuitboardBase {
 	}
 
 	public override string SerializePayload() =>
-		$"SIGN1|{(int)ConfiguredIcon}|{ConfiguredMode}|{BgColorIndex}|{FgColorIndex}|{_logicModeOverride}|{_logicIconOverride}|{_logicColorOverride}|{PayloadEncoding.Encode(ConfiguredText)}|{(HazardStripes ? 1 : 0)}";
+		$"SIGN2|{ConfiguredIconKey ?? string.Empty}|{ConfiguredMode}|{BgColorIndex}|{FgColorIndex}|{_logicModeOverride}|{_logicIconOverride}|{_logicColorOverride}|{PayloadEncoding.Encode(ConfiguredText)}|{(HazardStripes ? 1 : 0)}|{(int)ConfiguredArrow}";
 
-	public override void DeserializeClientPayload(string payload) {
+	public override void DeserializeClientPayload(string payload, long senderHostId = -1) {
 		int savedMode = _logicModeOverride;
 		int savedIcon = _logicIconOverride;
 		int savedColor = _logicColorOverride;
@@ -488,48 +435,26 @@ public sealed class SignCircuitboard : CircuitboardBase {
 	public override void DeserializePayload(string payload) {
 		if (string.IsNullOrEmpty(payload)) return;
 		string[] parts = payload.Split('|');
-		if (parts.Length < 10 || parts[0] != "SIGN1") return;
+		if (parts.Length < 10 || (parts[0] != "SIGN1" && parts[0] != "SIGN2")) return;
 
-		if (int.TryParse(parts[1], out int iconRaw) && Enum.IsDefined(typeof(SignIconId), iconRaw)) {
-			ConfiguredIcon = (SignIconId)iconRaw;
+		if (parts[0] == "SIGN1") {
+			if (int.TryParse(parts[1], out int iconRaw)) {
+				ConfiguredIconKey = IconRegistry.FromLegacyId(iconRaw);
+			}
+		} else {
+			ConfiguredIconKey = IconRegistry.SanitizeKey(parts[1]);
 		}
-		if (int.TryParse(parts[2], out int mode)) ConfiguredMode = Mathf.Clamp(mode, 0, 2);
+		if (int.TryParse(parts[2], out int mode)) ConfiguredMode = Mathf.Clamp(mode, 0, ModeLabels.Length - 1);
 		if (int.TryParse(parts[3], out int bg)) BgColorIndex = Mathf.Clamp(bg, 0, TransitPalette.Count - 1);
 		if (int.TryParse(parts[4], out int fg)) FgColorIndex = Mathf.Clamp(fg, 0, TransitPalette.Count - 1);
-		if (int.TryParse(parts[5], out int lm)) _logicModeOverride = lm < 0 ? -1 : Mathf.Clamp(lm, 0, 2);
+		if (int.TryParse(parts[5], out int lm)) _logicModeOverride = lm < 0 ? -1 : Mathf.Clamp(lm, 0, ModeLabels.Length - 1);
 		if (int.TryParse(parts[6], out int li)) _logicIconOverride = li > 0 && Enum.IsDefined(typeof(SignIconId), li) ? li : 0;
 		if (int.TryParse(parts[7], out int lc)) _logicColorOverride = lc < 0 ? -1 : Mathf.Clamp(lc, 0, TransitPalette.Count - 1);
 
 		ConfiguredText = PayloadEncoding.Decode(parts[8]);
 		HazardStripes = parts[9] == "1";
-	}
-
-	private static Texture2D GetHazardStripeTexture() {
-		if (_hazardStripeTexture != null) return _hazardStripeTexture;
-
-		const int size = 64;
-		const int stripeCount = 2;
-		Color[] pixels = new Color[size * size];
-		float period = (float)size / stripeCount;
-		float halfPeriod = period * 0.5f;
-
-		for (int y = 0; y < size; y++) {
-			for (int x = 0; x < size; x++) {
-				float phase = (x + y + 1f) % period;
-				float rise = Mathf.Clamp01(phase / 1.2f);
-				float fall = Mathf.Clamp01((halfPeriod - phase) / 1.2f);
-				pixels[y * size + x] = new Color(1f, 1f, 1f, Mathf.Min(rise, fall));
-			}
+		if (parts.Length >= 11 && int.TryParse(parts[10], out int arrowRaw) && Enum.IsDefined(typeof(ArrowDirection), arrowRaw)) {
+			ConfiguredArrow = (ArrowDirection)arrowRaw;
 		}
-
-		Texture2D tex = new(size, size, TextureFormat.RGBA32, mipChain: false) {
-			filterMode = FilterMode.Bilinear,
-			wrapMode = TextureWrapMode.Repeat,
-			hideFlags = HideFlags.HideAndDontSave
-		};
-		tex.SetPixels(pixels);
-		tex.Apply(updateMipmaps: false, makeNoLongerReadable: true);
-		_hazardStripeTexture = tex;
-		return tex;
 	}
 }

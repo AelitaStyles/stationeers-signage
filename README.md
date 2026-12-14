@@ -1,38 +1,40 @@
 # Signage
 
-A Stationeers mod that expands signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
+Stationeers mod adding expanded signs and labels, Console circuitboards, floor/wall tape, phosphor spray paint, picture frames, and wall decals.
 
 ## Features
 
 ### Signs & Labels
-- **Kit (Sign)** (Autolathe) and **Kit (Backlit Sign)** (Electronics Printer): adds Icon, Navigation, Picture, and double-sided Flag signs, plus Station Signs when [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245) is installed.
-- Backlit signs draw 5 W and include a small backup battery.
-- **Pipe Labels**, [Cable Labels](https://steamcommunity.com/sharedfiles/filedetails/?id=3842098701), and [Modular Consoles Reloaded](https://steamcommunity.com/sharedfiles/filedetails/?id=3755414853) labels support icons, directional arrows, tape borders, phosphor glow, and painting.
-- **Tape Borders**: apply Hazard Tape (striped) or Marking Tape (solid) to any sign or label to border it in its foreground colour. Remove with a Crowbar or the same tape.
-- Use a **Labeller** to edit signs and labels.
+- **Kit (Sign)** (Autolathe) and **Kit (Backlit Sign)** (Electronics Printer): Icon, Navigation, Picture, and double-sided Flag signs, plus Station Signs when [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245) is installed. Edit with a Labeller.
+- Backlit signs draw 5 W with a built-in backup battery.
+- **Pipe Labels**, [Cable Labels](https://steamcommunity.com/sharedfiles/filedetails/?id=3842098701), and [Modular Consoles Reloaded](https://steamcommunity.com/sharedfiles/filedetails/?id=3755414853) labels: icons, arrows, tape borders, phosphor glow, and paint.
+- **Door Labels**: independent front and back text and icons via Labeller.
+- **Tape Borders**: apply Hazard Tape (striped) or Marking Tape (solid) to border any sign or label in its foreground colour. Remove with a Crowbar or the same tape.
 
 ### Console Circuitboards (Electronics Printer)
-Works on vanilla Consoles, [Large Consoles](https://steamcommunity.com/sharedfiles/filedetails/?id=3408132778), and [Modular Consoles Reloaded](https://steamcommunity.com/sharedfiles/filedetails/?id=3755414853).
-- **Sign (Tier 1)**: icon and text display with custom colours, optional animated hazard border, and IC10 control (`Mode`, `Setting`, `Color`).
-- **Infopoint (Tier 1)**: multi-page Markdown kiosk that opens when tapped or triggered by a linked Occupancy Sensor, with IC10 control.
-- **Local Map (Tier 2)**: blueprint floor plan of connected rooms on the console's level, with door markers, room naming and colours, rotation, and a "You Are Here" pin.
-- **Transit Map (Tier 2)** *(optional, requires [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245))*: schematic network map with station merging, line colours, and live train markers.
-- **Train Timetable (Tier 2)** *(optional, requires [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245))*: amber LED arrival board with line dots, boarding alerts, and live ETAs.
+Supports vanilla Consoles, [Large Consoles](https://steamcommunity.com/sharedfiles/filedetails/?id=3408132778), More Large Consoles (1x2 and 2x1), and [Modular Consoles Reloaded](https://steamcommunity.com/sharedfiles/filedetails/?id=3755414853).
+- **Sign (Tier 1)**: Pulse, Icon, Text, Banner, and Navigation modes, custom colours, optional animated hazard border, IC10 (`Mode`, `Setting`, `Color`).
+- **Picture (Tier 1)**: up to 16 slides from built-in, local, or URL artwork; Crossfade or Cut transitions; Auto/Hold/Shuffle playback; IC10 (`Mode`, `Setting`).
+- **Infopoint (Tier 1)**: multi-page Markdown kiosk (split layout on 1x2 consoles), triggered by touch or linked Occupancy Sensor, with IC10 control.
+- **Local Map (Tier 2)**: room floor plan for the console's level with door markers, room labels and colours, rotation, and a "You Are Here" pin.
+- **Transit Map (Tier 2)** *(requires [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245))*: schematic network map (or single-line diagram when one line is selected) with station merging, "You Are Here" marker, line colours, and live trains.
+- **Train Timetable (Tier 2)** *(requires [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245))*: LED arrival board with line dots, boarding alerts, and live ETAs.
 
 ### Tape & Glow Paint
-- **Marking, Hazard, and Chevron Tape** (Tool Manufactory): floor and wall tape in straights, corners, junctions, arrows, and ends. Paint a roll to colour strips placed from it.
-- **Phosphor Spray Paint** (Tool Manufactory): 6 glow-in-the-dark colours (green, aqua, blue, amber, red, white) for signs, labels, and tape. Charges from light and fades in the dark.
+- **Marking, Hazard, and Chevron Tape** (Tool Manufactory): floor/wall straights, corners, junctions, arrows, and ends. Paint a roll to colour strips placed from it.
+- **Phosphor Spray Paint** (Tool Manufactory): 6 glow colours (green, aqua, blue, amber, red, white) for signs, labels, and tape. Charges from light and fades in the dark.
 
 ### Picture Frames & Decals
-- **Kit (Picture Frame)** (Autolathe): picture frames and resizable frameless wall decals with PNG transparency.
-- Supports built-in art (including Mon-o-Rail ads when installed), local files in `My Games/Stationeers/CustomPictures/`, or image URLs. Custom images sync in multiplayer.
+- **Kit (Picture Frame)** (Autolathe): picture frames and resizable frameless wall decals with PNG alpha.
+- Sources: built-in art (including Mon-o-Rail ads), `My Games/Stationeers/CustomPictures/`, or image URLs. Custom images sync in multiplayer.
+- Server upload policy (`Disabled`, `Whitelist`, `Blacklist`) and access lists are managed via config or the `signage` console command.
 
 ## Building
 
-Requires [stationeers-uikit](https://github.com/AelitaStyles/stationeers-uikit) cloned alongside this repository (or passed via `-p:StationeersUiKitDir=...`).
+Clone [stationeers-uikit](https://github.com/AelitaStyles/stationeers-uikit), `stationeers-prefabkit`, and `stationeers-modkit` alongside this repository (or override via `-p:StationeersUiKitDir=...`, `-p:StationeersPrefabKitDir=...`, `-p:StationeersModKitDir=...`).
 
 ```bash
-./deploy.sh
+./build.sh
 ```
 
 ## Contributing

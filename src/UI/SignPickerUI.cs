@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using Signage.Icons;
 using Signage.Signs;
+using Stationeers.ModKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -50,7 +51,9 @@ public sealed class SignPickerUI : ModalWindowBase {
 	private TMP_Dropdown _arrowDropdown;
 	private GameObject _iconSection;
 	private TMP_InputField _iconSearchInput;
-	private readonly Dictionary<SignIconId, Button> _iconButtons = new();
+	private Transform _iconContent;
+	private readonly Dictionary<string, Button> _iconButtons = new(StringComparer.Ordinal);
+	private int _builtCustomIconCount;
 	private GameObject _badgeSection;
 	private TextMeshProUGUI _badgeHeader;
 	private readonly List<(int colorIndex, Image border)> _badgeSwatches = new();
@@ -63,7 +66,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	/// Opens the sign picker for the given sign or strip label.
 	/// </summary>
 	public static void Open(SignController sign, bool startOnBackFace = false) {
-		if (sign == null) return;
+		if (sign == null || UiPrimitives.IsHeadless) return;
 		EnsureInstance();
 		_instance._target = sign;
 		_instance._draftFront = sign.FrontFace;
@@ -71,6 +74,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 		_instance._editingBack = sign.IsFlagSign && startOnBackFace;
 		_instance._modalRoot.SetActive(true);
 		_instance._modalRoot.transform.SetAsLastSibling();
+		_instance.EnsureIconTilesUpToDate();
 		if (_instance._iconSearchInput != null) {
 			_instance._iconSearchInput.SetTextWithoutNotify(string.Empty);
 			_instance.ApplyIconSearchFilter(string.Empty);
@@ -115,6 +119,17 @@ public sealed class SignPickerUI : ModalWindowBase {
 			if (inst._modalRoot != null) Destroy(inst._modalRoot);
 			Destroy(inst.gameObject);
 		}
+	}
+
+	/// <summary>
+	/// Closes the modal if the target sign is destroyed while the picker is open.
+	/// </summary>
+	protected override void Update() {
+		if (IsModalInputAcquired && (_target == null || !_target.OwnerStructure.IsAlive())) {
+			Close();
+			return;
+		}
+		base.Update();
 	}
 
 	private static void EnsureInstance() {
@@ -202,21 +217,33 @@ public sealed class SignPickerUI : ModalWindowBase {
 		_iconSearchInput.onValueChanged.AddListener(ApplyIconSearchFilter);
 
 		var (_, iconContent, _) = ScrollAreaBuilder.Create(_iconSection.transform, 184f, useGrid: true, cellSize: new Vector2(73f, 54f), columns: 6);
-		AddIconTile(iconContent, SignIconId.None);
-		AddIconTile(iconContent, SignIconId.Circle);
-		foreach (SignIconId icon in IconRegistry.AllIcons) {
-			if (icon == SignIconId.None || icon == SignIconId.Circle) continue;
-			AddIconTile(iconContent, icon);
+		_iconContent = iconContent;
+		AddIconTile(iconContent, string.Empty);
+		AddIconTile(iconContent, IconRegistry.CircleKey);
+		foreach (string key in IconRegistry.GetAllIconKeys()) {
+			if (string.IsNullOrEmpty(key) || key == IconRegistry.CircleKey) continue;
+			AddIconTile(iconContent, key);
 		}
+		_builtCustomIconCount = IconRegistry.TotalIconCount;
 	}
 
-	private void AddIconTile(Transform iconContent, SignIconId icon) {
-		SignIconId captured = icon;
+	private void EnsureIconTilesUpToDate() {
+		if (_iconContent == null || _builtCustomIconCount == IconRegistry.TotalIconCount) return;
+		foreach (string key in IconRegistry.GetAllIconKeys()) {
+			if (!string.IsNullOrEmpty(key) && !_iconButtons.ContainsKey(key)) {
+				AddIconTile(_iconContent, key);
+			}
+		}
+		_builtCustomIconCount = IconRegistry.TotalIconCount;
+	}
+
+	private void AddIconTile(Transform iconContent, string iconKey) {
+		string captured = iconKey ?? string.Empty;
 		Texture2D tex = IconRegistry.GetPickerThumbnail(captured);
-		Button tile = TileBuilder.CreateIcon(iconContent, tex, "None", () => {
+		Button tile = TileBuilder.CreateIcon(iconContent, tex, string.IsNullOrEmpty(captured) ? "None" : IconRegistry.GetDisplayLabel(captured), () => {
 			SignFaceState f = GetCurrentDraft();
-			f.Icon = captured;
-			if (captured == SignIconId.Circle) {
+			f.IconKey = captured;
+			if (captured == IconRegistry.CircleKey) {
 				if (!TransitPalette.IsValid(f.BadgeColorIndex)) f.BadgeColorIndex = TransitPalette.DefaultIndex;
 			} else {
 				f.BadgeColorIndex = -1;
@@ -235,7 +262,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 		_stationCircleRow = ModalBuilder.CreateRow(_badgeSection.transform, "StationCircleRow", 34f, 10f);
 		_stationCircleCheckbox = ButtonBuilder.CreateCheckbox(_stationCircleRow.transform, "Show Circle", enabled => {
 			SignFaceState f = GetCurrentDraft();
-			f.Icon = enabled ? SignIconId.Circle : SignIconId.None;
+			f.IconKey = enabled ? IconRegistry.CircleKey : string.Empty;
 			SetCurrentDraft(f);
 			SyncSelectionHighlights();
 			LayoutRebuilder.ForceRebuildLayoutImmediate(_panelRt);
@@ -318,7 +345,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 				kv.Value.gameObject.SetActive(true);
 				continue;
 			}
-			if (kv.Key == SignIconId.None) {
+			if (string.IsNullOrEmpty(kv.Key)) {
 				kv.Value.gameObject.SetActive(false);
 				continue;
 			}
@@ -336,7 +363,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	}
 
 	private void ApplyAndClose() {
-		if (_target != null && _target.OwnerStructure != null && !_target.OwnerStructure.BeingDestroyed) {
+		if (_target != null && _target.OwnerStructure.IsAlive()) {
 			_target.ApplyConfig(_draftFront, _draftBack, broadcast: true);
 		}
 		Close();
@@ -389,7 +416,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 			if (isStation) {
 				SignFaceState.SplitStationBadgeCode(face.BadgeCode, out string circleCode, out string lineLabel);
 				_badgeCodeInput.SetTextWithoutNotify(lineLabel);
-				_stationCircleCheckbox?.SetIsOnWithoutNotify(face.Icon == SignIconId.Circle);
+				_stationCircleCheckbox?.SetIsOnWithoutNotify(face.IsCircleIcon);
 				if (_stationCircleCodeInput != null) {
 					_stationCircleCodeInput.SetTextWithoutNotify(circleCode);
 					_stationCircleCodeInput.ForceLabelUpdate();
@@ -413,7 +440,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	private void SyncSelectionHighlights() {
 		SignFaceState face = GetCurrentDraft();
 		bool isStation = _target != null && _target.IsStationSign;
-		bool circlePicked = face.Icon == SignIconId.Circle || face.HasLineBadge;
+		bool circlePicked = face.IsCircleIcon || face.HasLineBadge;
 		bool showBadgeControls = face.Enabled && (isStation || circlePicked);
 		_badgeSection.SetActive(showBadgeControls);
 
@@ -429,7 +456,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 			_stationCircleRow.SetActive(isStation && face.Enabled);
 		}
 		if (_stationCircleCodeInput != null) {
-			_stationCircleCodeInput.gameObject.SetActive(isStation && face.Icon == SignIconId.Circle);
+			_stationCircleCodeInput.gameObject.SetActive(isStation && face.IsCircleIcon);
 		}
 		if (_badgeCodeInput != null) {
 			_badgeCodeInput.gameObject.SetActive(showBadgeControls);
@@ -438,9 +465,9 @@ public sealed class SignPickerUI : ModalWindowBase {
 			border.color = idx == activeBadge ? UiTheme.AccentOrange : UiTheme.SwatchBorder;
 		}
 
-		SignIconId highlightedIcon = circlePicked ? SignIconId.Circle : face.Icon;
+		string highlightedIcon = circlePicked ? IconRegistry.CircleKey : (face.IconKey ?? string.Empty);
 		foreach (var kv in _iconButtons) {
-			TileBuilder.SetSelected(kv.Value, kv.Key == highlightedIcon);
+			TileBuilder.SetSelected(kv.Value, string.Equals(kv.Key, highlightedIcon, StringComparison.Ordinal));
 		}
 	}
 }

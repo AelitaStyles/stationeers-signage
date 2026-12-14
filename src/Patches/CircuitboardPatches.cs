@@ -21,93 +21,11 @@ namespace Signage.Patches;
 /// </summary>
 [HarmonyPatch]
 public static class CircuitboardPatches {
-	// --- Suppress cloned GasDisplay / vanilla DynamicGrid behaviours on Signage boards ---
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.SetFlag))]
-	private static bool GasDisplaySetFlagPrefix(GasDisplay __instance) =>
-		__instance.GetComponent<CircuitboardBase>() == null;
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.OnThreadUpdate))]
-	private static bool GasDisplayOnThreadUpdatePrefix(GasDisplay __instance) =>
-		!CircuitboardBase.TryGetForMotherboard(__instance, out _);
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.UpdateEachFrame))]
-	private static bool GasDisplayUpdateEachFramePrefix(GasDisplay __instance) =>
-		__instance.GetComponent<CircuitboardBase>() == null;
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.OnDeviceListChanged))]
-	private static bool GasDisplayOnDeviceListChangedPrefix(GasDisplay __instance) =>
-		__instance.GetComponent<CircuitboardBase>() == null;
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.CanDeviceLink))]
-	private static bool GasDisplayCanDeviceLinkPrefix(GasDisplay __instance, ref bool __result) {
-		if (__instance.GetComponent<CircuitboardBase>() != null) {
-			__result = false;
-			return false;
-		}
-		return true;
-	}
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.ButtonToggleMode))]
-	private static bool GasDisplayButtonToggleModePrefix(GasDisplay __instance) =>
-		__instance.GetComponent<CircuitboardBase>() == null;
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Circuitboard), nameof(Circuitboard.DeviceListChangeTask))]
-	private static bool CircuitboardDeviceListChangeTaskPrefix(Circuitboard __instance, ref UniTask __result) {
-		if (__instance.GetComponent<CircuitboardBase>() != null) {
-			__result = UniTask.CompletedTask;
-			return false;
-		}
-		return true;
-	}
-
+	// Signage strips vanilla screen children in OnCircuitboardAwake, so suppress vanilla visibility toggling.
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Circuitboard), nameof(Circuitboard.SetMainScreenVisibility))]
 	private static bool CircuitboardSetMainScreenVisibilityPrefix(Circuitboard __instance) =>
 		__instance.GetComponent<CircuitboardBase>() == null;
-
-	// Signage circuitboards clone GasDisplay, so prevent vanilla GasDisplay boards from enslaving
-	// Signage consoles (and vice versa) via GetType() equality in Circuitboard.IsEnslaveable.
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Circuitboard), nameof(Circuitboard.IsEnslaveable))]
-	private static bool CircuitboardIsEnslaveablePrefix(Circuitboard __instance, Console console, ref bool __result) {
-		if (__instance.GetComponent<CircuitboardBase>() != null
-			|| (console != null && console.CurrentMotherboard != null && console.CurrentMotherboard.GetComponent<CircuitboardBase>() != null)) {
-			__result = false;
-			return false;
-		}
-		return true;
-	}
-
-	// Signage circuitboards do not rely on vanilla LinkedDevices, so report operable / non-error
-	// to keep the hosting Console's error indicator light off. Use TryGetForMotherboard since
-	// status / error getters may be queried from background simulation threads.
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Motherboard), nameof(Motherboard.IsOperable), MethodType.Getter)]
-	private static bool MotherboardIsOperablePrefix(Motherboard __instance, ref bool __result) {
-		if (CircuitboardBase.TryGetForMotherboard(__instance, out _)) {
-			__result = true;
-			return false;
-		}
-		return true;
-	}
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(GasDisplay), nameof(GasDisplay.IsError), MethodType.Getter)]
-	private static bool GasDisplayIsErrorPrefix(GasDisplay __instance, ref bool __result) {
-		if (CircuitboardBase.TryGetForMotherboard(__instance, out _)) {
-			__result = false;
-			return false;
-		}
-		return true;
-	}
 
 	// --- Signage Circuitboard lifecycle ---
 	[HarmonyPostfix]
@@ -155,32 +73,6 @@ public static class CircuitboardPatches {
 			CircuitboardBase board = __instance.GetComponent<CircuitboardBase>();
 			if (board != null) {
 				board.DeserializePayload(data.SignagePayload);
-				if (!GameManager.IsBatchMode) {
-					board.RefreshAfterExternalUpdate();
-				}
-			}
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SerializeOnJoin))]
-	private static void CircuitboardSerializeOnJoinPostfix(Thing __instance, RocketBinaryWriter writer) {
-		if (__instance is Circuitboard cb) {
-			CircuitboardBase board = cb.GetComponent<CircuitboardBase>();
-			if (board != null) {
-				writer.WriteString(board.SerializePayload() ?? string.Empty);
-			}
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.DeserializeOnJoin))]
-	private static void CircuitboardDeserializeOnJoinPostfix(Thing __instance, RocketBinaryReader reader) {
-		if (__instance is Circuitboard cb) {
-			CircuitboardBase board = cb.GetComponent<CircuitboardBase>();
-			if (board != null) {
-				string payload = reader.ReadString() ?? string.Empty;
-				board.DeserializePayload(payload);
 				if (!GameManager.IsBatchMode) {
 					board.RefreshAfterExternalUpdate();
 				}

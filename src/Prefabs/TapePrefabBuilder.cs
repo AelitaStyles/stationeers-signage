@@ -7,6 +7,7 @@ using Reagents;
 using Signage.Paint;
 using Signage.Signs;
 using Signage.Tape;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Prefabs;
@@ -74,7 +75,7 @@ internal static class TapePrefabBuilder {
 		TapeStyle rollStyle,
 		bool includeArrow
 	) {
-		MultiConstructor tapeKit = PrefabUtility.CloneKit(baseKit, kitPrefabName, kitDisplayName);
+		MultiConstructor tapeKit = PrefabRegistryHelper.CloneKit(baseKit, kitPrefabName, kitDisplayName);
 		tapeKit.MaxQuantity = 50;
 		tapeKit.PaintableMaterial = null;
 		tapeKit.CustomColor = new ColorSwatch();
@@ -105,7 +106,7 @@ internal static class TapePrefabBuilder {
 		}
 
 		tapeKit.Constructables = constructables;
-		PrefabUtility.RegisterCraftableDynamicThing(tapeKit, MachineTier.TierOne);
+		PrefabRegistryHelper.RegisterCraftableDynamicThing(tapeKit, MachineTier.TierOne);
 	}
 
 	private static void AddPiece(
@@ -120,32 +121,28 @@ internal static class TapePrefabBuilder {
 		Material tapeMat,
 		int layer
 	) {
-		GameObject go = Object.Instantiate(source.gameObject, Prefab.PrefabsGameObject.transform);
-		go.name = prefabName;
-		go.layer = layer;
+		Sign sign = PrefabCloneHelper.CloneDormant(source, prefabName, clone => {
+			clone.gameObject.layer = layer;
+			SignController inherited = clone.GetComponent<SignController>();
+			if (inherited != null) {
+				Object.DestroyImmediate(inherited);
+			}
+			clone.CustomName = displayName;
+			clone.SmallCollisionType = 0; // Non-blocking on SmallGrid so tape shares cells with cables, pipes, and walls
+			clone.PlacementType = PlacementSnap.Grid;
+			clone.RotationAxis = RotationAxis.All;
+			clone.AllowedRotations = AllowedRotations.All;
+			clone.textTextureWidth = 1;
+			clone.textTextureHeight = 1;
+			if (clone.BuildStates != null && clone.BuildStates.Count > 0 && clone.BuildStates[0]?.Tool != null) {
+				clone.BuildStates[0].Tool.ToolEntry = owningKit;
+				clone.BuildStates[0].Tool.EntryQuantity = Mathf.Max(1, lengthCells);
+			}
+		});
+		if (sign == null) return;
+		GameObject go = sign.gameObject;
 
-		SignController inherited = go.GetComponent<SignController>();
-		if (inherited != null) {
-			Object.DestroyImmediate(inherited);
-		}
-
-		Sign sign = go.GetComponent<Sign>();
-		sign.PrefabName = prefabName;
-		sign.PrefabHash = Animator.StringToHash(prefabName);
-		sign.CustomName = displayName;
-		sign.SmallCollisionType = 0; // Non-blocking on SmallGrid so tape shares cells with cables, pipes, and walls
-		sign.PlacementType = PlacementSnap.Grid;
-		sign.RotationAxis = RotationAxis.All;
-		sign.AllowedRotations = AllowedRotations.All;
-		sign.textTextureWidth = 1;
-		sign.textTextureHeight = 1;
-
-		if (sign.BuildStates != null && sign.BuildStates.Count > 0 && sign.BuildStates[0]?.Tool != null) {
-			sign.BuildStates[0].Tool.ToolEntry = owningKit;
-			sign.BuildStates[0].Tool.EntryQuantity = Mathf.Max(1, lengthCells);
-		}
-
-		PrefabUtility.StripMeshComponents(go);
+		PrefabRegistryHelper.StripMeshComponents(go);
 		sign.MeshRenderer = null;
 
 		Mesh mesh = TapeMeshBuilder.CreateTapeMesh(shape, TapeSurfaceOffset, lengthCells, planarHazardUvs: style == TapeStyle.HazardStripe);
@@ -177,14 +174,13 @@ internal static class TapePrefabBuilder {
 		strip.TapeRenderer = tapeMr;
 
 		sign.Blueprint = null;
-		PrefabUtility.ClearVanillaBuildStateVisuals(sign, tapeMr);
-		PrefabUtility.RebuildThingRenderers(sign, tapeMr);
+		PrefabRegistryHelper.ClearVanillaBuildStateVisuals(sign, tapeMr);
+		PrefabRegistryHelper.RebuildThingRenderers(sign, tapeMr);
 
 		if (owningKit.Thumbnail != null) {
 			sign.Thumbnail = owningKit.Thumbnail;
 		}
-		Prefab.RegisterExisting(sign);
-		PrefabUtility.RegisterSourcePrefab(sign);
+		PrefabRegistryHelper.RegisterStructurePrefab(sign);
 		list.Add(sign);
 	}
 }

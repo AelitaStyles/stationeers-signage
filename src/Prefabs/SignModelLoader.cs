@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Signage.Signs;
 using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -34,52 +35,7 @@ public static class SignModelLoader {
 		float minAspect,
 		float maxAspect,
 		float defaultAspect
-	) {
-		if (renderer == null || submeshIndex < 0) return defaultAspect;
-		MeshFilter mf = renderer.GetComponent<MeshFilter>();
-		Mesh mesh = mf != null ? mf.sharedMesh : null;
-		if (mesh == null || !mesh.isReadable || submeshIndex >= mesh.subMeshCount) return defaultAspect;
-
-		var key = (mesh, submeshIndex);
-		if (SubmeshAspectCache.TryGetValue(key, out float cached)) return cached;
-
-		Vector3[] verts = mesh.vertices;
-		Vector2[] uvs = mesh.uv;
-		int[] tris = mesh.GetTriangles(submeshIndex);
-		if (verts == null || uvs == null || uvs.Length != verts.Length || tris == null || tris.Length < 3) {
-			SubmeshAspectCache[key] = defaultAspect;
-			return defaultAspect;
-		}
-
-		double sumDu = 0.0;
-		double sumDv = 0.0;
-		double totalWeight = 0.0;
-		for (int i = 0; i + 2 < tris.Length; i += 3) {
-			int i0 = tris[i];
-			int i1 = tris[i + 1];
-			int i2 = tris[i + 2];
-			Vector3 dp1 = verts[i1] - verts[i0];
-			Vector3 dp2 = verts[i2] - verts[i0];
-			Vector2 duv1 = uvs[i1] - uvs[i0];
-			Vector2 duv2 = uvs[i2] - uvs[i0];
-			float det = duv1.x * duv2.y - duv2.x * duv1.y;
-			float absDet = Mathf.Abs(det);
-			if (absDet < 1e-7f) continue;
-
-			float invDet = 1f / det;
-			Vector3 dPdu = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
-			Vector3 dPdv = (dp2 * duv1.x - dp1 * duv2.x) * invDet;
-			sumDu += dPdu.magnitude * absDet;
-			sumDv += dPdv.magnitude * absDet;
-			totalWeight += absDet;
-		}
-
-		float aspect = (totalWeight > 1e-7 && sumDv > 1e-7)
-			? Mathf.Clamp((float)(sumDu / sumDv), minAspect, maxAspect)
-			: defaultAspect;
-		SubmeshAspectCache[key] = aspect;
-		return aspect;
-	}
+	) => PrefabRegistryHelper.MeasureSubmeshUvAspect(renderer, submeshIndex, minAspect, maxAspect, defaultAspect);
 
 	/// <summary>
 	/// Replaces the vanilla flat Sign mesh with the matching Flag or Backlit model from signage.assets.
@@ -89,11 +45,8 @@ public static class SignModelLoader {
 		SignController controller,
 		SignLayoutMode layout,
 		SignMountMode mount,
-		SignLightingMode lighting,
-		out Transform powerPortTransform
+		SignLightingMode lighting
 	) {
-		powerPortTransform = null;
-
 		AssetBundle bundle = SignageAssetBundle.Load();
 		if (bundle == null) return false;
 
@@ -111,7 +64,7 @@ public static class SignModelLoader {
 			_                     => Array.Empty<string>()
 		};
 
-		GameObject prefabAsset = SignageAssetBundle.FindAssetByNames(bundle, candidates);
+		GameObject prefabAsset = EmbeddedBundleLoader.FindAssetByNames(bundle, candidates);
 		if (prefabAsset == null) return false;
 
 		if (sign.MeshRenderer != null) {
@@ -122,10 +75,14 @@ public static class SignModelLoader {
 
 		GameObject modelRoot = Object.Instantiate(prefabAsset, sign.transform, false);
 		modelRoot.name = SignageAssetBundle.BundleRootName;
-		PrefabUtility.SetLayerRecursively(modelRoot, sign.gameObject.layer);
+		if (isFlag) {
+			// Flag FBX models sit in local mesh space and need the mount offset + 90 deg yaw to project off the wall.
+			modelRoot.transform.localPosition = new Vector3(0f, 0f, 0.3896f);
+			modelRoot.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
+		}
+		PrefabRegistryHelper.SetLayerRecursively(modelRoot, sign.gameObject.layer);
 
-		powerPortTransform = FindChildByNames(modelRoot.transform, "PowerPort", "Connection_Power", "PowerConnectorPort");
-
+		Texture2D casingAtlasTex = EmbeddedBundleLoader.FindAssetByNames<Texture2D>(bundle, "colours");
 		MeshRenderer[] allRenderers = modelRoot.GetComponentsInChildren<MeshRenderer>(true);
 		MeshRenderer frontMr = FindRendererByChildNames(modelRoot.transform, "FrontFace", "SignFront", "FrontLabel", "LabelFront", "FaceFront");
 		MeshRenderer backMr = FindRendererByChildNames(modelRoot.transform, "BackFace", "SignBack", "BackLabel", "LabelBack", "FaceBack");
@@ -138,6 +95,7 @@ public static class SignModelLoader {
 			Material[] mats = mr.sharedMaterials;
 			if (mats == null) continue;
 
+			bool matsUpdated = false;
 			for (int i = 0; i < mats.Length; i++) {
 				Material mat = mats[i];
 				if (mat == null) continue;
@@ -154,9 +112,20 @@ public static class SignModelLoader {
 				}
 
 				if (mr != frontMr && mr != backMr && SignCasingAtlas.IsCasingAtlasMaterial(mat)) {
+					if (casingAtlasTex != null && mat.mainTexture == null) {
+						mat = new Material(mat) {
+							name = mat.name,
+							mainTexture = casingAtlasTex
+						};
+						mats[i] = mat;
+						matsUpdated = true;
+					}
 					SignCasingAtlas.RegisterBaseMaterial(mat);
 					foundCasingAtlas = true;
 				}
+			}
+			if (matsUpdated) {
+				mr.sharedMaterials = mats;
 			}
 		}
 
@@ -184,13 +153,13 @@ public static class SignModelLoader {
 		// if the mesh isn't CPU-readable in the AssetBundle, rotate the composited texture 90 deg CW instead.
 		controller.RotateFaceTexture90CW = isFlag && !isWide && !frontUvFixed;
 
-		PrefabUtility.FitBoundsToModel(sign, modelRoot);
+		PrefabRegistryHelper.FitBoundsToModel(sign, modelRoot);
 
 		controller.UsesCustomAtlas = foundCasingAtlas;
 		MeshRenderer primaryVisualizer = allRenderers.Length > 0 ? allRenderers[0] : null;
 		sign.Blueprint = null;
-		PrefabUtility.ClearVanillaBuildStateVisuals(sign, primaryVisualizer);
-		PrefabUtility.RebuildThingRenderers(sign, allRenderers);
+		PrefabRegistryHelper.ClearVanillaBuildStateVisuals(sign, primaryVisualizer);
+		PrefabRegistryHelper.RebuildThingRenderers(sign, allRenderers);
 
 		SignCasingAtlas.ApplyCasingMaterial(controller);
 		return true;
@@ -334,26 +303,16 @@ public static class SignModelLoader {
 
 	private static bool IsLabelSlotName(string name) {
 		if (string.IsNullOrEmpty(name)) return false;
-		return name.IndexOf("sign_sample", StringComparison.OrdinalIgnoreCase) >= 0
+		return name.IndexOf("signmaterial", StringComparison.OrdinalIgnoreCase) >= 0
+			|| name.IndexOf("sign_sample", StringComparison.OrdinalIgnoreCase) >= 0
 			|| name.IndexOf("label", StringComparison.OrdinalIgnoreCase) >= 0
 			|| name.IndexOf("face", StringComparison.OrdinalIgnoreCase) >= 0
 			|| name.IndexOf("screen", StringComparison.OrdinalIgnoreCase) >= 0;
 	}
 
-	private static MeshRenderer FindRendererByChildNames(Transform root, params string[] names) {
-		Transform tf = FindChildByNames(root, names);
-		return tf != null ? (tf.GetComponent<MeshRenderer>() ?? tf.GetComponentInChildren<MeshRenderer>(true)) : null;
-	}
+	private static MeshRenderer FindRendererByChildNames(Transform root, params string[] names) =>
+		PrefabRegistryHelper.FindRendererByChildNames(root, names);
 
-	private static Transform FindChildByNames(Transform root, params string[] names) {
-		foreach (Transform t in root.GetComponentsInChildren<Transform>(true)) {
-			if (t == root) continue;
-			for (int i = 0; i < names.Length; i++) {
-				if (string.Equals(t.name, names[i], StringComparison.OrdinalIgnoreCase)) {
-					return t;
-				}
-			}
-		}
-		return null;
-	}
+	private static Transform FindChildByNames(Transform root, params string[] names) =>
+		PrefabRegistryHelper.FindChildByNames(root, names);
 }

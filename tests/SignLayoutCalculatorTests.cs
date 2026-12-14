@@ -75,7 +75,7 @@ public sealed class SignLayoutCalculatorTests {
 	[Fact]
 	public void Compute_Wide_HeroTextAndLeftArrow_PlacesArrowLeftTextMiddleHeroRight() {
 		SignFaceState face = SignFaceState.Blank;
-		face.Icon = SignIconId.Airlock;
+		face.IconKey = IconRegistry.ToKey(SignIconId.Airlock);
 		face.Text = "AIRLOCK";
 		face.Arrow = ArrowDirection.Left;
 
@@ -95,7 +95,7 @@ public sealed class SignLayoutCalculatorTests {
 	[Fact]
 	public void Compute_Wide_HeroTextAndRightArrow_PlacesHeroLeftTextMiddleArrowRight() {
 		SignFaceState face = SignFaceState.Blank;
-		face.Icon = SignIconId.Airlock;
+		face.IconKey = IconRegistry.ToKey(SignIconId.Airlock);
 		face.Text = "AIRLOCK";
 		face.Arrow = ArrowDirection.Right;
 
@@ -112,7 +112,7 @@ public sealed class SignLayoutCalculatorTests {
 	[Fact]
 	public void Compute_StripLabel_DisablesCornerRoundingAndKeepsBounds() {
 		SignFaceState face = SignFaceState.Blank;
-		face.Icon = SignIconId.ChemO2;
+		face.IconKey = IconRegistry.ToKey(SignIconId.ChemO2);
 		face.Text = "OXYGEN";
 		face.Arrow = ArrowDirection.Right;
 		face.BorderStyle = SignBorderStyle.Hazard;
@@ -147,7 +147,7 @@ public sealed class SignLayoutCalculatorTests {
 	[Fact]
 	public void Compute_Station2x1_WithCircleCodeAndLineLabel_PopulatesAllSlots() {
 		SignFaceState face = SignFaceState.Blank;
-		face.Icon = SignIconId.Circle;
+		face.IconKey = IconRegistry.CircleKey;
 		face.Text = "CENTRAL HUB";
 		face.BadgeCode = "M1|GREEN LINE";
 

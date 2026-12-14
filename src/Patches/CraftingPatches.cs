@@ -6,6 +6,7 @@ using Assets.Scripts.UI;
 using Assets.Scripts.Util;
 using HarmonyLib;
 using Signage.Prefabs;
+using Stationeers.PrefabKit;
 
 namespace Signage.Patches;
 

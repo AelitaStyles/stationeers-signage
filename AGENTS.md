@@ -3,17 +3,19 @@
 ## Build & Deploy
 - Imports ../stationeers-uikit/StationeersUiKit.props; reusable UI belongs in ../stationeers-uikit, Signage-specific code in src/.
 - Build: dotnet build Signage.csproj -c Release --no-restore (VersionGenerator stamps VersionInfo.g.cs from git describe --tags --dirty --always).
-- Deploy: deploy.sh replaces Signage.dll via .tmp + mv -f (avoids Mono mmap corruption). Assets/signage.assets embeds as Signage.Assets.signage.assets; delete loose Assets/.
+- Deploy: build.sh replaces Signage.dll via .tmp + mv -f (avoids Mono mmap corruption). Assets/signage.assets embeds as Signage.Assets.signage.assets; delete loose Assets/.
 
 ## Optional Mod Compat
 - Zero third-party compile-time refs or BepInDependency; keep all reflection in src/Compat/ via AccessTools.TypeByName.
-- ModularConsoleCompat persists label state inside each label's ThingSaveData.States as a hidden `Signage.Label.v1:<base64 SignSaveData XML>` entry (the game ignores unmatched state names). The old signage_modular_labels.xml sidecar is a legacy fallback: read on load, then deleted after the first save embeds its data (it was never included in the .save zip).
-- ModularConsoleCompat, CableLabelsCompat: use AccessTools.DeclaredMethod for mod-unique methods; guard inherited Thing/Structure/Device hooks with IsModularLabel / IsCableLabel so unrelated Things and MP join streams are untouched.
+- `EmbeddedLabelPersistence` persists label state inside each label's `ThingSaveData.States` as a hidden `Signage.Label.v1:<base64 SignSaveData XML>` entry (shared by `ModularConsoleCompat` and `LabelSurfaceRegistry`). The old `signage_modular_labels.xml` sidecar is a legacy fallback: read on load, deleted after the first save embeds its data.
+- `ModularConsoleCompat`, `CableLabelsCompat`: use `AccessTools.DeclaredMethod` for mod-unique methods; guard inherited `Thing`/`Structure`/`Device` hooks with `IsModularLabel` / `IsCableLabel` so unrelated Things and MP join streams are untouched.
+- `LabelSurfaceRegistry.InstallPendingPatches` installs Harmony patches for any third-party `SignageApi.RegisterLabelStructure` calls made before `SignagePlugin.Awake()`.
 
 ## Circuitboards & Thread Safety
-- All 5 boards clone CircuitboardGasDisplay (GasDisplay : Circuitboard). CircuitboardPatches suppresses GasDisplay update/link/error methods and blocks Circuitboard.IsEnslaveable.
-- GasDisplay.OnThreadUpdate, IC10 hooks (Console.CanLogicRead/GetLogicValue, Device.CanLogicWrite/SetLogicValue), and OccupancySensor.SetMotherboards can run off-main-thread. Never call GetComponent there; use CircuitboardBase.TryGetForMotherboard (ConcurrentDictionary populated in OnCircuitboardAwake before IsBatchMode return, removed in OnDestroy).
-- IC10/sensor callbacks set volatile fields/flags only; defer UI, Time.unscaledTime, and BroadcastConfig() to Update() before IsScreenVisibleToPlayer() so dedicated servers sync.
+- All 6 boards (`Sign`, `Picture`, `Infopoint`, `LocalMap`, `TransitMap`, `TrainTimetable`) clone `CircuitboardGasDisplay` (`GasDisplay : Circuitboard`). `CircuitboardPatches` suppresses `GasDisplay` update/link/error methods and blocks `Circuitboard.IsEnslaveable`.
+- `GasDisplay.OnThreadUpdate`, IC10 hooks (`Console.CanLogicRead`/`GetLogicValue`, `Device.CanLogicWrite`/`SetLogicValue`), and `OccupancySensor.SetMotherboards` can run off-main-thread. Never call `GetComponent` there; use `CircuitboardBase.TryGetForMotherboard` (`ConcurrentDictionary` populated in `OnCircuitboardAwake` before `IsBatchMode` return, removed in `OnDestroy`) and `CircuitboardBase.ClampLogicToInt` for `double` conversions.
+- IC10/sensor callbacks set `volatile` fields/flags only; defer UI, `Time.unscaledTime`, and `BroadcastConfig()` to `Update()` before `IsScreenVisibleToPlayer()` so dedicated servers sync.
+- `PictureStreamManager` owns the single `PictureCache.OnBlobAvailable` subscription and streams custom blobs within 30 m for `PictureFrameController`, `SignController`, and `PictureCircuitboard`.
 
 ## Mon-O-Rail
 - TrainRouteManager.Routes builds after DeserializeSave; TransitMapCircuitboard and TrainTimetableCircuitboard hydrate lazily on first visible poll and in OnModeChanged.

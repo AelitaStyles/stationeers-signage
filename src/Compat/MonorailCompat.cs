@@ -3,15 +3,18 @@
 
 using System;
 using System.Reflection;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Compat;
 
 /// <summary>
 /// Zero-dependency soft-compatibility detection for the optional Mon-O-Rail mod (TrainMod).
-/// Never permanently caches a negative result so mod load order cannot break detection.
+/// Uses <see cref="AssemblyProbe"/> so mod load order cannot permanently latch a negative result
+/// without rescanning loaded assemblies on every check.
 /// </summary>
 public static class MonorailCompat {
+	private static readonly AssemblyProbe Probe = new();
 	private static bool _confirmedInstalled;
 
 	/// <summary>
@@ -22,7 +25,7 @@ public static class MonorailCompat {
 			if (_confirmedInstalled) {
 				return true;
 			}
-			if (DetectMonorail()) {
+			if (Probe.ShouldProbe() && DetectMonorail()) {
 				_confirmedInstalled = true;
 				return true;
 			}

@@ -11,6 +11,7 @@ using LaunchPadBooster;
 using Signage.Circuitboards;
 using Signage.Compat;
 using Signage.Config;
+using Signage.Doors;
 using Signage.Icons;
 using Signage.Networking;
 using Signage.Paint;
@@ -21,6 +22,7 @@ using Signage.Signs;
 using Signage.Tape;
 using Signage.UI;
 using Stationeers.ModKit;
+using Stationeers.PrefabKit;
 using Stationeers.UiKit;
 using StationeersMods.Interface;
 
@@ -56,8 +58,10 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 			);
 
 			SignageConfig.Bind(Config);
+			SignageUploadCommand.Register();
 			PictureCache.EnsureFoldersExist();
 			IconRegistry.Initialize();
+			BuiltinPictureRegistry.EnsureEmbeddedBuiltinsLoaded();
 
 			BoosterMod = new Mod(PluginGuid, PluginVersion);
 			BoosterMod.AddSaveDataType<SignSaveData>();
@@ -67,12 +71,13 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 			BoosterMod.AddSaveDataType<SignageCircuitboardSaveData>();
 			SignageNetwork.Register(BoosterMod);
 
-			typeof(Prefab).GetEvent("OnPrefabsLoaded")?.AddEventHandler(null, (Action)PrefabRegistry.RegisterAllPrefabs);
-
 			HarmonyInstance = new Harmony(PluginGuid);
 			HarmonyInstance.PatchAll();
+			Lifecycle.Patch(HarmonyInstance, ex => Log?.LogError($"Error during lifecycle callback: {ex}"));
 			CableLabelsCompat.TryInstall(HarmonyInstance);
 			ModularConsoleCompat.TryInstall(HarmonyInstance);
+			SprayerMkIICompat.TryInitialize();
+			LabelSurfaceRegistry.InstallPendingPatches(HarmonyInstance);
 		} catch (Exception ex) {
 			Log.LogError($"Error during Awake: {ex}");
 		}
@@ -80,7 +85,6 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 
 	private void OnDestroy() {
 		Log.LogInfo($"OnDestroy (Version: {PluginVersionGit})");
-		typeof(Prefab).GetEvent("OnPrefabsLoaded")?.RemoveEventHandler(null, (Action)PrefabRegistry.RegisterAllPrefabs);
 		Lifecycle.RunShutdown(ex => Log?.LogError($"Error during OnDestroy: {ex}"));
 		Lifecycle.Clear();
 		HarmonyInstance?.UnpatchSelf();
@@ -90,7 +94,9 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 	private static void RegisterLifecycleCallbacks() {
 		Lifecycle.Clear();
 
+		Lifecycle.OnPrefabsLoaded(PrefabRegistry.RegisterAllPrefabs);
 		Lifecycle.OnClearWorld(() => SignPickerUI.Close());
+		Lifecycle.OnClearWorld(DoorLabelUI.Close);
 		Lifecycle.OnClearWorld(() => PicturePickerUI.Close(force: true));
 		Lifecycle.OnClearWorld(SignageNetwork.ClearSessionState);
 		Lifecycle.OnClearWorld(PhosphorSimulationManager.ClearSessionState);
@@ -106,17 +112,23 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 		Lifecycle.OnShutdown(TextPromptModal.Shutdown);
 		Lifecycle.OnShutdown(ConfirmModal.Shutdown);
 		Lifecycle.OnShutdown(ModularConsoleCompat.ClearSessionState);
+		Lifecycle.OnShutdown(SprayerMkIICompat.Shutdown);
 		Lifecycle.OnShutdown(SignController.ClearSessionState);
 		Lifecycle.OnShutdown(CircuitboardBase.ClearSessionState);
 		Lifecycle.OnShutdown(PictureStreamManager.Shutdown);
 		Lifecycle.OnShutdown(PhosphorSimulationManager.Shutdown);
 		Lifecycle.OnShutdown(SignageNetwork.ClearSessionState);
 		Lifecycle.OnShutdown(SignCircuitboard.ClearStaticResources);
+		Lifecycle.OnShutdown(TransitMapCircuitboard.ClearStaticResources);
 		Lifecycle.OnShutdown(SignTextRenderer.Shutdown);
 		Lifecycle.OnShutdown(IconRegistry.Shutdown);
 		Lifecycle.OnShutdown(SignageAssetBundle.Shutdown);
 		Lifecycle.OnShutdown(PrefabRegistry.Reset);
+		Lifecycle.OnShutdown(PrefabLocalization.Reset);
 		Lifecycle.OnShutdown(PicturePickerUI.Shutdown);
 		Lifecycle.OnShutdown(SignPickerUI.Shutdown);
+		Lifecycle.OnShutdown(DoorLabelUI.Shutdown);
+		Lifecycle.OnShutdown(DoorLabelIcon.Shutdown);
+		Lifecycle.OnShutdown(LabelSurfaceRegistry.Shutdown);
 	}
 }

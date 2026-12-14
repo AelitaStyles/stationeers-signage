@@ -14,8 +14,8 @@ namespace Signage.Circuitboards;
 /// </summary>
 internal static class TransitMapRenderer {
 	public static readonly Color MapBg = ScreenTheme.LcdBlack;
-	private static readonly Color GridLineColor = new(0.24f, 0.30f, 0.38f, 0.14f);
-	private static readonly Color NodeCasingColor = new(0.05f, 0.06f, 0.08f, 1f);
+	private static readonly Color GridLineColor = new(1f, 1f, 1f, 0.06f);
+	private static readonly Color NodeCasingColor = new(0.06f, 0.06f, 0.07f, 1f);
 
 	/// <summary>
 	/// Aggregated station node on the schematic (may represent multiple merged platforms).
@@ -42,6 +42,85 @@ internal static class TransitMapRenderer {
 			NodeKeys = nodeKeys;
 			Looping = looping;
 		}
+	}
+
+	/// <summary>
+	/// Renders a single-line London Underground-style linear platform diagram (vertical on 2x1/1x1,
+	/// horizontal car-line strip on 1x2) into <paramref name="target"/> and populates
+	/// <paramref name="nodeNormPos"/> for live train dot interpolation.
+	/// </summary>
+	public static void RenderSingleLine(
+		Texture2D target,
+		ActiveLineChain chain,
+		bool horizontal,
+		string currentStationKey,
+		Dictionary<string, List<TransitMapCircuitboard.LineConfig>> interchanges,
+		Dictionary<string, Vector2> nodeNormPos
+	) {
+		int texW = target.width;
+		int texH = target.height;
+
+		Color32[] px = new Color32[texW * texH];
+		PixelDrawing.Fill(px, Color.clear);
+		int gridStep = Mathf.Max(22, Mathf.Min(texW, texH) / 16);
+		PixelDrawing.DrawGrid(px, texW, texH, (texW % gridStep) / 2, (texH % gridStep) / 2, gridStep, GridLineColor);
+
+		List<string> ordered = new();
+		HashSet<string> seen = new(System.StringComparer.Ordinal);
+		for (int i = 0; i < chain.NodeKeys.Count; i++) {
+			string k = chain.NodeKeys[i];
+			if (seen.Add(k)) {
+				ordered.Add(k);
+			}
+		}
+
+		int count = ordered.Count;
+		if (count == 0) {
+			target.SetPixels32(px);
+			target.Apply(false, false);
+			return;
+		}
+
+		Color lineColor = TransitPalette.GetColor(chain.Config.ColorIndex);
+		int minDim = Mathf.Min(texW, texH);
+		float lineWidth = Mathf.Clamp(minDim * 0.024f, 5f, 12f);
+		float baseNodeR = Mathf.Clamp(minDim * 0.026f, 6f, 13f);
+
+		Vector2[] pts = new Vector2[count];
+		for (int i = 0; i < count; i++) {
+			float t = count == 1 ? 0.5f : (float)i / (count - 1);
+			float normX = horizontal ? Mathf.Lerp(0.08f, 0.92f, t) : 0.12f;
+			float normY = horizontal ? 0.50f : Mathf.Lerp(0.91f, 0.09f, t);
+			nodeNormPos[ordered[i]] = new Vector2(normX, normY);
+			pts[i] = new Vector2(normX * (texW - 1), normY * (texH - 1));
+		}
+
+		if (count >= 2) {
+			PixelDrawing.DrawThickLine(px, texW, texH, pts[0], pts[count - 1], lineWidth + 3f, NodeCasingColor);
+			PixelDrawing.DrawThickLine(px, texW, texH, pts[0], pts[count - 1], lineWidth, lineColor);
+		}
+
+		for (int i = 0; i < count; i++) {
+			string key = ordered[i];
+			Vector2 p = pts[i];
+			bool isCurrent = !string.IsNullOrEmpty(currentStationKey) && key == currentStationKey;
+			bool isInterchange = interchanges != null && interchanges.TryGetValue(key, out var others) && others.Count > 0;
+			float r = isCurrent ? baseNodeR * 1.25f : (isInterchange ? baseNodeR * 1.12f : baseNodeR);
+
+			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r + 2.2f, NodeCasingColor);
+			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r, Color.white);
+			if (isCurrent) {
+				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.62f, lineColor);
+				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.28f, Color.white);
+			} else if (isInterchange) {
+				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.52f, NodeCasingColor);
+			} else {
+				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.45f, lineColor);
+			}
+		}
+
+		target.SetPixels32(px);
+		target.Apply(false, false);
 	}
 
 	/// <summary>

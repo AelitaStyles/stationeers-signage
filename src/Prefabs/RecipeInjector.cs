@@ -66,6 +66,13 @@ public static class RecipeInjector {
 				Time = 5f,
 				Energy = 100f
 			});
+			EnsureRecipe(target, CircuitboardPrefabBuilder.PictureName, MachineTier.TierOne, new Recipe {
+				Copper = 5,
+				Gold = 5,
+				Silicon = 2,
+				Time = 5f,
+				Energy = 150f
+			});
 			EnsureRecipe(target, CircuitboardPrefabBuilder.InfopointName, MachineTier.TierOne, new Recipe {
 				Copper = 5,
 				Gold = 5,

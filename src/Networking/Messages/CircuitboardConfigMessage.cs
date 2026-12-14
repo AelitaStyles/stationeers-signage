@@ -11,7 +11,7 @@ using Signage.Circuitboards;
 namespace Signage.Networking.Messages;
 
 /// <summary>
-/// Network message synchronising a Signage Console Circuitboard's serialized configuration/snapshot payload.
+/// Network message synchronising a Signage Console Circuitboard's serialised configuration/snapshot payload.
 /// </summary>
 public sealed class CircuitboardConfigMessage : INetworkMessage {
 	private const int MaxPayloadLength = 128 * 1024;
@@ -19,17 +19,20 @@ public sealed class CircuitboardConfigMessage : INetworkMessage {
 	public long ThingId;
 	public string Payload;
 
+	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
 		writer.WriteInt64(ThingId);
 		writer.WriteString(Payload ?? string.Empty);
 	}
 
+	/// <inheritdoc />
 	public void Deserialize(RocketBinaryReader reader) {
 		ThingId = reader.ReadInt64();
 		string raw = reader.ReadString() ?? string.Empty;
 		Payload = raw.Length > MaxPayloadLength ? raw.Substring(0, MaxPayloadLength) : raw;
 	}
 
+	/// <inheritdoc />
 	public void Process(long hostId) {
 		Circuitboard cb = Thing.Find<Circuitboard>(ThingId);
 		CircuitboardBase board = cb != null ? cb.GetComponent<CircuitboardBase>() : null;
@@ -37,7 +40,7 @@ public sealed class CircuitboardConfigMessage : INetworkMessage {
 
 		string incoming = Payload ?? string.Empty;
 		if (NetworkManager.IsServer) {
-			board.DeserializeClientPayload(incoming);
+			board.DeserializeClientPayload(incoming, hostId);
 		} else {
 			board.DeserializePayload(incoming);
 		}

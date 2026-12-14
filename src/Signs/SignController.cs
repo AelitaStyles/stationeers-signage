@@ -15,6 +15,7 @@ using Signage.Paint;
 using Signage.Pictures;
 using Signage.Prefabs;
 using Signage.Utilities;
+using Stationeers.ModKit;
 using TMPro;
 using UnityEngine;
 
@@ -25,7 +26,7 @@ namespace Signage.Signs;
 /// Keeps the underlying vanilla or modded Structure intact while adding icon/text/arrow/station
 /// compositing, hazard borders, picture streaming, dual-can &amp; phosphor spray painting, and backlit power.
 /// </summary>
-public class SignController : MonoBehaviour, IPhosphorSurface {
+public partial class SignController : MonoBehaviour, IPhosphorSurface {
 	private static readonly ConcurrentDictionary<Device, SignController> ControllersByDevice = new();
 
 	/// <summary>
@@ -109,7 +110,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		&& (PrimaryPhosphor != PhosphorColorId.None || SecondaryPhosphor != PhosphorColorId.None);
 	public bool IsIlluminated => IsBacklit ? BacklitPower.IsLit(Owner) : IsPhotoluminescent;
 
-	bool IPhosphorSurface.IsSurfaceAlive => this != null && OwnerStructure != null && !OwnerStructure.BeingDestroyed && IsPhotoluminescent;
+	bool IPhosphorSurface.IsSurfaceAlive => this != null && OwnerStructure.IsAlive() && IsPhotoluminescent;
 	Vector3 IPhosphorSurface.WorldPosition => transform.position;
 
 	/// <summary>
@@ -141,6 +142,9 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	/// the texture is not stretched). Modular plates use measured values; other strips read their mesh.
 	/// </summary>
 	private float ResolveStripAspect() {
+		if (LabelSurfaceRegistry.TryGetAspect(OwnerStructure, out float customAspect)) {
+			return customAspect;
+		}
 		bool isModular = IsModularLabel;
 		if (isModular && ModularConsoleCompat.TryGetLabelAspect(OwnerStructure, out float modAspect)) {
 			return modAspect;
@@ -195,7 +199,6 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		if (!GameManager.IsBatchMode) {
 			BindLiveMaterials(normalizeNew: true);
 			if (IsPictureSign) {
-				PictureCache.OnBlobAvailable += HandlePictureBlobAvailable;
 				PictureStreamManager.RegisterSign(this);
 			} else {
 				(int w, int h) = GetCanvasSize();
@@ -223,7 +226,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		if (_defaultsApplied) return;
 		_defaultsApplied = true;
 
-		bool isUntouched = FrontFace.Icon == SignIconId.None
+		bool isUntouched = !FrontFace.HasIcon
 			&& FrontFace.Arrow == ArrowDirection.None
 			&& string.IsNullOrEmpty(FrontFace.Text)
 			&& !FrontFace.HasLineBadge;
@@ -233,7 +236,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		if (IsStationSign) {
 			SignFaceState sample = new() {
 				Enabled = true,
-				Icon = SignIconId.None,
+				IconKey = string.Empty,
 				Arrow = ArrowDirection.None,
 				Text = "STATION",
 				BadgeColorIndex = TransitPalette.DefaultIndex,
@@ -242,7 +245,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 			FrontFace = sample;
 			BackFace = sample;
 		} else if (IsIconSign) {
-			FrontFace.Icon = SignIconId.IsoW001;
+			FrontFace.IconKey = IconRegistry.IsoW001Key;
 			FrontFace.Arrow = LayoutMode == SignLayoutMode.IconArrow2x1 ? ArrowDirection.Right : ArrowDirection.None;
 			BackFace = FrontFace.Mirrored();
 		} else if (IsStripLabel) {
@@ -267,6 +270,9 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		} else if (ModularConsoleCompat.TryGetLabelSurface(owner, out MeshRenderer modMr, out int modIdx)) {
 			FrontFaceRenderer = modMr;
 			FrontMaterialIndex = modIdx;
+		} else if (LabelSurfaceRegistry.TryGetSurface(owner, out MeshRenderer customMr, out int customIdx)) {
+			FrontFaceRenderer = customMr;
+			FrontMaterialIndex = customIdx;
 		} else {
 			FrontFaceRenderer = null;
 			FrontMaterialIndex = -1;
@@ -288,7 +294,6 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 			_phosphorRegistered = false;
 		}
 		if (IsPictureSign) {
-			PictureCache.OnBlobAvailable -= HandlePictureBlobAvailable;
 			PictureStreamManager.UnregisterSign(this);
 		}
 		if (_frontTexture != null) Destroy(_frontTexture);
@@ -297,15 +302,6 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		if (_backEmissionTexture != null) Destroy(_backEmissionTexture);
 		if (_frontMaterial != null) Destroy(_frontMaterial);
 		if (_backMaterial != null) Destroy(_backMaterial);
-	}
-
-	private void HandlePictureBlobAvailable(string hash) {
-		if (!IsPictureSign || string.IsNullOrEmpty(hash)) return;
-		bool matchesFront = FrontPicture.Source == PictureSourceKind.CustomBlob && FrontPicture.ImageHash == hash;
-		bool matchesBack = IsFlagSign && BackPicture.Source == PictureSourceKind.CustomBlob && BackPicture.ImageHash == hash;
-		if (matchesFront || matchesBack) {
-			PictureStreamManager.NotifyBlobReady(hash);
-		}
 	}
 
 	private void ScheduleDeferredRefresh() {
@@ -376,351 +372,6 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 			}
 		}
 		return null;
-	}
-
-	/// <summary>
-	/// Re-renders sign faces, updates casing atlas &amp; LED state, and synchronises emission.
-	/// </summary>
-	public void RefreshVisuals() {
-		if (GameManager.IsBatchMode || OwnerStructure == null) {
-			return;
-		}
-		if (GameManager.GameState != GameState.Running) {
-			ScheduleDeferredRefresh();
-			return;
-		}
-
-		SyncPhosphorRegistration();
-
-		if (IsPictureSign) {
-			RenderPictureSign();
-			return;
-		}
-
-		if (!IsFlagSign) {
-			FrontFace.Enabled = true;
-		}
-
-		BindLiveMaterials(normalizeNew: false);
-		Color bg = GetSignBackgroundColor();
-		Color? fgOverride = GetForegroundOverrideColor();
-		bool isGlow = IsPhotoluminescent;
-
-		if (isGlow) {
-			(int w, int h) = GetCanvasSize();
-			if (_frontTexture != null && _frontEmissionTexture == null) {
-				_frontEmissionTexture = CreateSignTexture(w, h);
-			}
-			if (IsFlagSign && _backTexture != null && _backEmissionTexture == null) {
-				_backEmissionTexture = CreateSignTexture(w, h);
-			}
-		} else {
-			if (_frontEmissionTexture != null) {
-				Destroy(_frontEmissionTexture);
-				_frontEmissionTexture = null;
-			}
-			if (_backEmissionTexture != null) {
-				Destroy(_backEmissionTexture);
-				_backEmissionTexture = null;
-			}
-		}
-
-		RenderFace(_frontTexture, _frontEmissionTexture, FrontFace, bg, fgOverride, isGlow, isBackFace: false);
-		if (IsFlagSign) {
-			RenderFace(_backTexture, _backEmissionTexture, BackFace, bg, fgOverride, isGlow, isBackFace: true);
-		}
-
-		FinalizeFrameVisuals(bg);
-	}
-
-	private void RenderFace(
-		Texture2D target,
-		Texture2D emissionTarget,
-		SignFaceState face,
-		Color bg,
-		Color? fgOverride,
-		bool isGlow,
-		bool isBackFace
-	) {
-		if (target == null) return;
-
-		bool isModular = IsModularLabel;
-		bool roundLeft = !isModular;
-		bool roundRight = !isModular;
-		if (IsFlagSign) {
-			bool mountOnLeft = isBackFace ? FlagBackMountOnLeft : FlagFrontMountOnLeft;
-			roundLeft = !mountOnLeft;
-			roundRight = mountOnLeft;
-		}
-		SignFaceLayout layout = SignLayoutCalculator.Compute(target.width, target.height, LayoutMode, face, roundLeft, roundRight);
-		Texture2D textMask = null;
-		Texture2D badgeMask = null;
-		Texture2D stationCircleMask = null;
-		try {
-			if (layout.HasText) {
-				textMask = RenderMaskOrDefer(face.Text, layout.TextRect, layout.TextAlignment);
-			}
-			if (layout.HasBadgeText) {
-				string badgeText = IsStationSign ? layout.StationLineLabel : face.BadgeCode;
-				badgeMask = RenderMaskOrDefer(badgeText, layout.BadgeTextRect, layout.BadgeTextAlignment);
-			}
-			if (layout.HasStationCircleCode) {
-				stationCircleMask = RenderMaskOrDefer(layout.StationCircleCode, layout.StationCircleCodeRect, TextAlignmentOptions.Center);
-			}
-
-			SignTextureCompositor.RenderFace(
-				target,
-				layout,
-				face,
-				bg,
-				textMask,
-				fgOverride,
-				isPhotoluminescent: isGlow,
-				emissionMaskTarget: emissionTarget,
-				rasterizedBadgeMask: badgeMask,
-				rasterizedStationCircleMask: stationCircleMask,
-				primaryPhosphor: PrimaryPhosphor,
-				secondaryPhosphor: SecondaryPhosphor,
-				rotate90CW: RotateFaceTexture90CW,
-				transparentBackground: isModular && PrimaryPhosphor == PhosphorColorId.None
-			);
-		} finally {
-			if (textMask != null) Destroy(textMask);
-			if (badgeMask != null) Destroy(badgeMask);
-			if (stationCircleMask != null) Destroy(stationCircleMask);
-		}
-	}
-
-	private Texture2D RenderMaskOrDefer(string text, RectInt rect, TextAlignmentOptions alignment) {
-		Texture2D mask = SignTextRenderer.RenderTextMask(text, rect.width, rect.height, alignment);
-		if (mask == null && !string.IsNullOrWhiteSpace(text)) {
-			ScheduleDeferredRefresh();
-		}
-		return mask;
-	}
-
-	private void BindLiveMaterials(bool normalizeNew) {
-		if (FrontFaceRenderer == null && OwnerStructure != null) {
-			ResolveFrontSurface(OwnerStructure);
-		}
-
-		BindFaceMaterial(
-			FrontFaceRenderer,
-			FrontMaterialIndex,
-			ref _frontMaterial,
-			ref _boundFrontPictureSource,
-			_frontTexture,
-			normalizeNew: normalizeNew && !IsModularLabel
-		);
-		if (Owner is Sign ownerSign && _frontMaterial != null) {
-			ownerSign._material = _frontMaterial;
-		}
-
-		if (IsFlagSign) {
-			BindFaceMaterial(
-				BackFaceRenderer,
-				BackMaterialIndex,
-				ref _backMaterial,
-				ref _boundBackPictureSource,
-				_backTexture,
-				normalizeNew: normalizeNew
-			);
-		}
-	}
-
-	private static void BindFaceMaterial(
-		MeshRenderer renderer,
-		int materialIndex,
-		ref Material liveMaterial,
-		ref Texture2D boundPictureSource,
-		Texture2D faceTexture,
-		bool normalizeNew
-	) {
-		if (renderer == null || materialIndex < 0) return;
-		Material[] mats = renderer.materials;
-		if (mats == null || materialIndex >= mats.Length) return;
-
-		Material next = mats[materialIndex];
-		bool replaced = liveMaterial != next;
-		if (replaced) {
-			if (liveMaterial != null) {
-				Destroy(liveMaterial);
-			}
-			boundPictureSource = null;
-		}
-		liveMaterial = next;
-		if (replaced && normalizeNew && liveMaterial != null) {
-			SignModelLoader.NormalizeLabelMaterial(liveMaterial);
-		}
-		if (faceTexture != null && liveMaterial != null) {
-			liveMaterial.mainTexture = faceTexture;
-		}
-	}
-
-	private void FinalizeFrameVisuals(Color bg) {
-		if (UsesCustomAtlas) {
-			SignCasingAtlas.ApplyCasingMaterial(this);
-			LastLedState = BacklitPower.ComputeLedState(Owner, IsBacklit);
-		}
-		_lastBacklitLit = IsIlluminated;
-		UpdateEmission(bg);
-	}
-
-	private void RenderPictureSign() {
-		BindLiveMaterials(normalizeNew: true);
-		Color bg = GetSignBackgroundColor();
-
-		BindPictureMaterial(_frontMaterial, ResolvePictureFaceTexture(FrontPicture));
-		if (IsFlagSign) {
-			BindPictureMaterial(_backMaterial, ResolvePictureFaceTexture(BackPicture));
-		}
-
-		FinalizeFrameVisuals(bg);
-
-		bool needsStream = (FrontPicture.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(FrontPicture.ImageHash))
-			|| (IsFlagSign && BackPicture.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(BackPicture.ImageHash));
-		if (needsStream) {
-			PictureStreamManager.RequestImmediateCheck();
-		}
-	}
-
-	private static Texture2D ResolvePictureFaceTexture(SignPictureFaceState face) {
-		if (face.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(face.ImageHash)) {
-			Texture2D loaded = PictureCache.TryGetLoadedTexture(face.ImageHash);
-			return loaded != null ? loaded : PictureCache.GetPlaceholderTexture();
-		}
-		return BuiltinPictureRegistry.GetBuiltinTexture(face.BuiltinIndex) ?? PictureCache.GetPlaceholderTexture();
-	}
-
-	private bool BindPictureMaterial(Material mat, Texture2D tex) {
-		if (mat == null) return false;
-		bool isBack = mat == _backMaterial;
-		Texture2D currentSource = isBack ? _boundBackPictureSource : _boundFrontPictureSource;
-		if (tex != null && currentSource == tex && mat.mainTexture != null) {
-			return false;
-		}
-
-		if (RotateFaceTexture90CW && tex != null && tex.width > 0 && tex.height > 0) {
-			Texture2D rotated = TextureUtility.CreateRotatedSquareCover(tex, size: 512);
-			if (rotated != null) {
-				if (isBack) {
-					if (_backTexture != null) Destroy(_backTexture);
-					_backTexture = rotated;
-					_boundBackPictureSource = tex;
-				} else {
-					if (_frontTexture != null) Destroy(_frontTexture);
-					_frontTexture = rotated;
-					_boundFrontPictureSource = tex;
-				}
-				mat.mainTexture = rotated;
-				mat.mainTextureScale = Vector2.one;
-				mat.mainTextureOffset = Vector2.zero;
-				return true;
-			}
-		}
-
-		if (isBack) {
-			_boundBackPictureSource = tex;
-		} else {
-			_boundFrontPictureSource = tex;
-		}
-		mat.mainTexture = tex;
-		TextureUtility.ApplyCoverTiling(mat, tex, IsWide ? 2f : 1f);
-		return true;
-	}
-
-	/// <summary>
-	/// Updates the picture source for the front or back face of a Picture Sign and optionally syncs over the network.
-	/// </summary>
-	public void SetPictureFace(bool backFace, PictureSourceKind source, int builtinIndex, string imageHash, bool broadcast = true) {
-		if (!IsPictureSign) return;
-		SignPictureFaceState updated = new() {
-			Source = source,
-			BuiltinIndex = builtinIndex,
-			ImageHash = imageHash ?? string.Empty
-		};
-		if (backFace && IsFlagSign) {
-			BackPicture = updated;
-		} else {
-			FrontPicture = updated;
-		}
-		if (broadcast) {
-			ApplyAndSyncConfig();
-		} else {
-			RefreshVisuals();
-		}
-	}
-
-	internal void BindStreamedPicture(string hash, Texture2D tex) {
-		if (!IsPictureSign || tex == null || string.IsNullOrEmpty(hash)) return;
-		bool changed = false;
-		if (FrontPicture.Source == PictureSourceKind.CustomBlob && FrontPicture.ImageHash == hash) {
-			changed |= BindPictureMaterial(_frontMaterial, tex);
-		}
-		if (IsFlagSign && BackPicture.Source == PictureSourceKind.CustomBlob && BackPicture.ImageHash == hash) {
-			changed |= BindPictureMaterial(_backMaterial, tex);
-		}
-		if (changed) {
-			UpdateEmission(GetSignBackgroundColor());
-		}
-	}
-
-	/// <summary>
-	/// Binds the loading placeholder to the specified face (or both faces when <paramref name="backFace"/> is null).
-	/// </summary>
-	internal void BindStreamedPlaceholder(bool? backFace = null) {
-		if (!IsPictureSign) return;
-		Texture2D placeholder = PictureCache.GetPlaceholderTexture();
-		bool changed = false;
-		if (backFace != true && FrontPicture.Source == PictureSourceKind.CustomBlob) {
-			changed |= BindPictureMaterial(_frontMaterial, placeholder);
-		}
-		if (backFace != false && IsFlagSign && BackPicture.Source == PictureSourceKind.CustomBlob) {
-			changed |= BindPictureMaterial(_backMaterial, placeholder);
-		}
-		if (changed) {
-			UpdateEmission(GetSignBackgroundColor());
-		}
-	}
-
-	private void UpdateEmission(Color bgColor) {
-		bool lit = IsIlluminated;
-		float intensity = EmissionIntensity;
-		Texture2D frontMap = IsPictureSign
-			? _frontMaterial?.mainTexture as Texture2D
-			: (IsPhotoluminescent && _frontEmissionTexture != null ? _frontEmissionTexture : _frontTexture);
-		Texture2D backMap = IsPictureSign
-			? _backMaterial?.mainTexture as Texture2D
-			: (IsPhotoluminescent && _backEmissionTexture != null ? _backEmissionTexture : _backTexture);
-
-		bool frontEnabled = IsPictureSign || FrontFace.Enabled;
-		bool backEnabled = IsPictureSign || BackFace.Enabled;
-
-		ApplyFaceEmission(_frontMaterial, frontMap, lit && frontEnabled, intensity, isPhotoluminescent: IsPhotoluminescent);
-		if (IsFlagSign) {
-			ApplyFaceEmission(_backMaterial, backMap, lit && backEnabled, intensity, isPhotoluminescent: IsPhotoluminescent);
-		}
-
-		if (IsPhotoluminescent) {
-			_lastRenderedCharge = PhosphorCharge;
-		}
-
-		if (BacklightGlow != null) {
-			bool anyFaceLit = lit && (frontEnabled || (IsFlagSign && backEnabled));
-			BacklightGlow.enabled = anyFaceLit;
-			if (anyFaceLit) {
-				BacklightGlow.color = Color.Lerp(bgColor, Color.white, 0.35f);
-			}
-		}
-	}
-
-	private static void ApplyFaceEmission(Material mat, Texture2D faceTex, bool enabled, float intensity, bool isPhotoluminescent) {
-		if (mat == null) return;
-		if (enabled && intensity > 0.001f && faceTex != null) {
-			TextureUtility.SetEmission(mat, Color.white * intensity, faceTex, emissiveIsBlack: isPhotoluminescent);
-		} else {
-			TextureUtility.ClearEmission(mat);
-		}
 	}
 
 	private void SyncPhosphorRegistration() {

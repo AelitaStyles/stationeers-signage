@@ -4,7 +4,6 @@
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
-using Assets.Scripts.Objects.Pipes;
 using LaunchPadBooster.Networking;
 using Signage.Config;
 using Signage.Pictures;
@@ -18,14 +17,14 @@ namespace Signage.Networking.Messages;
 public sealed class SignConfigMessage : INetworkMessage {
 	public long ThingId;
 	public bool FrontEnabled;
-	public int FrontIconId;
+	public string FrontIconKey;
 	public int FrontArrow;
 	public string FrontText;
 	public int FrontBadgeColor = -1;
 	public string FrontBadgeCode;
 	public byte FrontBorderStyle;
 	public bool BackEnabled;
-	public int BackIconId;
+	public string BackIconKey;
 	public int BackArrow;
 	public string BackText;
 	public int BackBadgeColor = -1;
@@ -41,17 +40,18 @@ public sealed class SignConfigMessage : INetworkMessage {
 	public int BackPictureIndex;
 	public string BackPictureHash;
 
+	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
 		writer.WriteInt64(ThingId);
 		writer.WriteBoolean(FrontEnabled);
-		writer.WriteInt32(FrontIconId);
+		writer.WriteString(FrontIconKey ?? string.Empty);
 		writer.WriteInt32(FrontArrow);
 		writer.WriteString(FrontText ?? string.Empty);
 		writer.WriteInt32(FrontBadgeColor);
 		writer.WriteString(FrontBadgeCode ?? string.Empty);
 		writer.WriteByte(FrontBorderStyle);
 		writer.WriteBoolean(BackEnabled);
-		writer.WriteInt32(BackIconId);
+		writer.WriteString(BackIconKey ?? string.Empty);
 		writer.WriteInt32(BackArrow);
 		writer.WriteString(BackText ?? string.Empty);
 		writer.WriteInt32(BackBadgeColor);
@@ -68,17 +68,18 @@ public sealed class SignConfigMessage : INetworkMessage {
 		writer.WriteString(BackPictureHash ?? string.Empty);
 	}
 
+	/// <inheritdoc />
 	public void Deserialize(RocketBinaryReader reader) {
 		ThingId = reader.ReadInt64();
 		FrontEnabled = reader.ReadBoolean();
-		FrontIconId = reader.ReadInt32();
+		FrontIconKey = reader.ReadString() ?? string.Empty;
 		FrontArrow = reader.ReadInt32();
 		FrontText = reader.ReadString() ?? string.Empty;
 		FrontBadgeColor = reader.ReadInt32();
 		FrontBadgeCode = reader.ReadString() ?? string.Empty;
 		FrontBorderStyle = reader.ReadByte();
 		BackEnabled = reader.ReadBoolean();
-		BackIconId = reader.ReadInt32();
+		BackIconKey = reader.ReadString() ?? string.Empty;
 		BackArrow = reader.ReadInt32();
 		BackText = reader.ReadString() ?? string.Empty;
 		BackBadgeColor = reader.ReadInt32();
@@ -95,14 +96,15 @@ public sealed class SignConfigMessage : INetworkMessage {
 		BackPictureHash = reader.ReadString() ?? string.Empty;
 	}
 
+	/// <inheritdoc />
 	public void Process(long hostId) {
 		Structure structure = Thing.Find<Structure>(ThingId);
 		SignController sign = structure != null ? structure.GetComponent<SignController>() : null;
 		if (sign == null) return;
 
 		if (NetworkManager.IsServer && sign.IsPictureSign) {
-			if (!ValidatePictureFaceOnServer(FrontPictureSource, FrontPictureHash)
-				|| (sign.IsFlagSign && !ValidatePictureFaceOnServer(BackPictureSource, BackPictureHash))) {
+			if (!ValidatePictureFaceOnServer(hostId, FrontPictureSource, FrontPictureHash)
+				|| (sign.IsFlagSign && !ValidatePictureFaceOnServer(hostId, BackPictureSource, BackPictureHash))) {
 				Client sender = Client.Find(hostId);
 				if (sender != null) {
 					SignSerialization.CreateMessage(sign).SendToClient(sender);
@@ -118,11 +120,11 @@ public sealed class SignConfigMessage : INetworkMessage {
 		}
 	}
 
-	private static bool ValidatePictureFaceOnServer(byte rawSource, string hash) {
+	private static bool ValidatePictureFaceOnServer(long hostId, byte rawSource, string hash) {
 		if ((PictureSourceKind)rawSource != PictureSourceKind.CustomBlob) {
 			return true;
 		}
-		if (!SignageConfig.AllowCustomUploads.Value) {
+		if (!SignageConfig.IsConnectionAllowedToUpload(hostId)) {
 			return false;
 		}
 		return PictureSanitizer.IsValidHash(hash) && PictureCache.HasCachedBlob(hash);

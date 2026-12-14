@@ -24,10 +24,6 @@
 		<DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
 	</PropertyGroup>
 	<ItemGroup>
-		<Reference Include="LaunchPadBooster">
-			<HintPath>$(StationeersDllDir)/../../BepInEx/plugins/StationeersLaunchPad/LaunchPadBooster.dll</HintPath>
-			<Private>false</Private>
-		</Reference>
 		<Reference Include="UnityEngine.UnityWebRequestModule">
 			<HintPath>$(StationeersDllDir)/UnityEngine.UnityWebRequestModule.dll</HintPath>
 			<Private>false</Private>
@@ -36,7 +32,14 @@
 			<HintPath>$(StationeersDllDir)/UnityEngine.ImageConversionModule.dll</HintPath>
 			<Private>false</Private>
 		</Reference>
+		<Reference Include="Brutal.RakNet">
+			<HintPath>$(StationeersDllDir)/Brutal.RakNet.dll</HintPath>
+			<Private>false</Private>
+		</Reference>
 		<EmbeddedResource Include="Assets/Icons/*.png" />
+		<EmbeddedResource Include="Assets/Images/Builtins/*.png" />
+		<EmbeddedResource Include="Assets/Images/Builtins/*.jpg" />
+		<EmbeddedResource Include="Assets/Images/Builtins/*.jpeg" />
 	</ItemGroup>
 	<ItemGroup Condition="Exists('Assets/signage.assets')">
 		<EmbeddedResource Include="Assets/signage.assets" LogicalName="Signage.Assets.signage.assets" />

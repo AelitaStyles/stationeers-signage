@@ -3,12 +3,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using Assets.Scripts;
 using Signage.Compat;
 using Signage.Icons;
 using Signage.Signs;
+using Stationeers.ModKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -21,7 +23,7 @@ namespace Signage.Circuitboards;
 /// multi-line transit map with station selection, renaming, multi-platform merging,
 /// line colours, and destination-filtered live moving train dots.
 /// </summary>
-public sealed class TransitMapCircuitboard : CircuitboardBase {
+public sealed partial class TransitMapCircuitboard : CircuitboardBase {
 	/// <summary>
 	/// Display configuration for a single Mon-O-Rail route line on the transit map.
 	/// </summary>
@@ -43,6 +45,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	}
 
 	public string MapTitle = "TRANSIT MAP";
+	public string CurrentStationKey = string.Empty;
 	public readonly List<LineConfig> Lines = new();
 	public readonly List<StationConfig> Stations = new();
 
@@ -52,7 +55,9 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	private readonly Dictionary<string, string> _stopNameToNodeKey = new(StringComparer.OrdinalIgnoreCase);
 
 	// Live screen widgets
+	private Image _headerAccentBar;
 	private TextMeshProUGUI _headerLabel;
+	private TextMeshProUGUI _subtitleLabel;
 	private RawImage _mapImage;
 	private RectTransform _labelOverlay;
 	private RectTransform _trainDotOverlay;
@@ -79,6 +84,22 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	private const float TrainPollInterval = 0.25f;
 	private readonly List<RectTransform> _trainDotPool = new();
 	private readonly List<Vector2> _trainTargetPos = new();
+	private readonly List<float> _trainTargetAngle = new();
+
+	private static Texture2D _trainMarkerTexture;
+	private static Sprite _trainMarkerSprite;
+
+	/// <summary>Destroys the shared procedural train marker texture and sprite on plugin shutdown.</summary>
+	internal static void ClearStaticResources() {
+		if (_trainMarkerSprite != null) {
+			Destroy(_trainMarkerSprite);
+			_trainMarkerSprite = null;
+		}
+		if (_trainMarkerTexture != null) {
+			Destroy(_trainMarkerTexture);
+			_trainMarkerTexture = null;
+		}
+	}
 
 	protected override ScreenScaleMode MainScaleMode => ScreenScaleMode.PhysicalDensity;
 	protected override float MainReferenceSize => 400f;
@@ -92,8 +113,16 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	}
 
 	protected override void BuildMainScreen(RectTransform viewport) {
-		RectTransform surface = CircuitboardUi.CreateMaskedSurface(
-			viewport, TransitMapRenderer.MapBg, "TransitSurface", new RectOffset(22, 22, 16, 14), spacing: 6f);
+		RectTransform surface = ScreenLayoutBuilder.CreateMaskedSurface(
+			viewport, TransitMapRenderer.MapBg, "TransitSurface", new RectOffset(22, 22, 14, 14), spacing: 6f);
+
+		// Top line-colour accent bar (shown in single-line platform diagram mode, like London Underground diagrams).
+		GameObject accentBarGo = UiPrimitives.CreateChild(surface, "HeaderAccentBar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+		_headerAccentBar = accentBarGo.GetComponent<Image>();
+		_headerAccentBar.color = TransitPalette.GetColor(TransitPalette.DefaultIndex);
+		_headerAccentBar.raycastTarget = false;
+		UiPrimitives.SetFixedHeight(accentBarGo.GetComponent<LayoutElement>(), 6f, flexibleWidth: 1f);
+		accentBarGo.SetActive(false);
 
 		// Concept-art style header: bold network title + tracked subtitle on left, monorail emblem on right
 		GameObject headerRow = ScreenBuilder.CreateRow(surface, "HeaderBar", height: 52f, spacing: 12f);
@@ -108,14 +137,15 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		_headerLabel.raycastTarget = false;
 		UiPrimitives.SetFixedHeight(_headerLabel.gameObject.AddComponent<LayoutElement>(), 30f, flexibleWidth: 1f);
 
-		TextMeshProUGUI subtitle = UiPrimitives.CreateLabel(
+		_subtitleLabel = UiPrimitives.CreateLabel(
 			titleCol.transform, "MONORAIL NETWORK", 12f, ScreenTheme.TextMuted, FontStyles.Normal);
-		subtitle.characterSpacing = 3.2f;
-		subtitle.enableWordWrapping = false;
-		subtitle.raycastTarget = false;
-		UiPrimitives.SetFixedHeight(subtitle.gameObject.AddComponent<LayoutElement>(), 16f, flexibleWidth: 1f);
+		_subtitleLabel.characterSpacing = 3.2f;
+		_subtitleLabel.enableWordWrapping = false;
+		_subtitleLabel.overflowMode = TextOverflowModes.Ellipsis;
+		_subtitleLabel.raycastTarget = false;
+		UiPrimitives.SetFixedHeight(_subtitleLabel.gameObject.AddComponent<LayoutElement>(), 16f, flexibleWidth: 1f);
 
-		Texture2D railIconTex = IconRegistry.GetPickerThumbnail(SignIconId.MonorailPassenger);
+		Texture2D railIconTex = IconRegistry.GetPickerThumbnail(IconRegistry.MonorailPassengerKey);
 		if (railIconTex != null) {
 			GameObject iconGo = UiPrimitives.CreateChild(headerRow.transform, "MonorailEmblem", typeof(RectTransform), typeof(RawImage), typeof(LayoutElement));
 			UiPrimitives.SetFixedSize(iconGo.GetComponent<LayoutElement>(), 46f, 46f);
@@ -195,7 +225,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		var (titleBtn, _) = ScreenInputBuilder.CreatePrompt(actionRow.transform, "Map Title", "TRANSIT MAP", MapTitle, submitted => {
 			MapTitle = string.IsNullOrWhiteSpace(submitted) ? "TRANSIT MAP" : submitted.Trim();
 			ScreenInputBuilder.SetPromptValue(_titlePromptButton, MapTitle);
-			if (_headerLabel != null) _headerLabel.text = MapTitle.ToUpperInvariant();
+			RedrawMap();
 			BroadcastConfig();
 		}, height: 32f);
 		_titlePromptButton = titleBtn;
@@ -205,7 +235,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 
 		// Sub-page for editing a single line (name, visibility, vanilla palette colour)
 		_editLinePage = ScreenBuilder.CreatePage(viewport, "EditLinePage");
-		CircuitboardUi.CreateSubPageHeader(_editLinePage.transform, "EDIT LINE", () => ShowConfigPage(editLine: false), "EditLineHeader");
+		ScreenLayoutBuilder.CreateSubPageHeader(_editLinePage.transform, "EDIT LINE", () => ShowConfigPage(editLine: false), "EditLineHeader");
 
 		var (nameBtn, _) = ScreenInputBuilder.CreatePrompt(
 			_editLinePage.transform, "Line Name", "Enter line name...", string.Empty, submitted => {
@@ -339,7 +369,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		for (int i = 0; i < Lines.Count; i++) {
 			int lineIdx = i;
 			LineConfig line = Lines[i];
-			CircuitboardUi.CreateColoredToggleRow(
+			ScreenLayoutBuilder.CreateColoredToggleRow(
 				_configListContent,
 				$"Line_{line.RouteId}",
 				isOn: line.Enabled,
@@ -381,364 +411,35 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 				}, placeholder: "Enter station name...", owner: ConfigScreenRoot != null ? ConfigScreenRoot.transform : transform);
 			}, height: 28f, width: -1f, ScreenVariant.Neutral);
 
+			string nodeKey = GetNodeKey(st);
+			bool isHere = !string.IsNullOrEmpty(CurrentStationKey) && CurrentStationKey == nodeKey;
+			ScreenButtonBuilder.Create(row.transform, "HERE", () => {
+				CurrentStationKey = isHere ? string.Empty : nodeKey;
+				RedrawMap();
+				RebuildConfigList();
+				BroadcastConfig();
+			}, height: 28f, width: 52f, isHere ? ScreenVariant.Success : ScreenVariant.Neutral);
+
 			ScreenButtonBuilder.Create(row.transform, "Merge", () => {
 				TextPromptModal.Show("Merge Group", st.MergeGroup, submitted => {
+					string oldKey = GetNodeKey(st);
 					st.MergeGroup = (submitted ?? string.Empty).Trim();
+					string newKey = GetNodeKey(st);
+					if (!string.IsNullOrEmpty(CurrentStationKey)
+						&& CurrentStationKey == oldKey
+						&& !Stations.Any(other => GetNodeKey(other) == oldKey)) {
+						CurrentStationKey = newKey;
+					}
 					RedrawMap();
 					RebuildConfigList();
 					BroadcastConfig();
 				}, placeholder: "Group name (blank to clear)", owner: ConfigScreenRoot != null ? ConfigScreenRoot.transform : transform);
-			}, height: 28f, width: 76f, string.IsNullOrWhiteSpace(st.MergeGroup) ? ScreenVariant.Neutral : ScreenVariant.Light);
+			}, height: 28f, width: 64f, string.IsNullOrWhiteSpace(st.MergeGroup) ? ScreenVariant.Neutral : ScreenVariant.Light);
 		}
 	}
 
 	private static string GetNodeKey(StationConfig st) =>
 		!string.IsNullOrWhiteSpace(st.MergeGroup) ? $"M:{st.MergeGroup}" : $"S:{st.ReferenceId}";
-
-	private void RedrawMap() {
-		if (!ScreensBuilt || _mapImage == null || GameManager.IsBatchMode) return;
-		if (_headerLabel != null) _headerLabel.text = (MapTitle ?? "TRANSIT MAP").ToUpperInvariant();
-		UiPrimitives.ClearChildren(_labelOverlay);
-		UiPrimitives.ClearChildren(_trainDotOverlay);
-		_trainDotPool.Clear();
-		_trainTargetPos.Clear();
-		if (_legendList != null) UiPrimitives.ClearChildren(_legendList);
-		if (_legendCard != null) _legendCard.SetActive(false);
-		_nodeNormPos.Clear();
-		_stopIdToNodeKey.Clear();
-		_stopNameToNodeKey.Clear();
-
-		Dictionary<long, LineConfig> lineById = new(Lines.Count);
-		foreach (LineConfig line in Lines) lineById[line.RouteId] = line;
-		Dictionary<long, StationConfig> stopById = new(Stations.Count);
-		foreach (StationConfig station in Stations) stopById[station.ReferenceId] = station;
-
-		Dictionary<string, TransitMapRenderer.MapNode> nodes = new();
-		List<TransitMapRenderer.ActiveLineChain> activeChains = new();
-
-		foreach (var route in _cachedRoutes) {
-			if (!lineById.TryGetValue(route.RouteId, out LineConfig lCfg) || !lCfg.Enabled) continue;
-
-			List<string> chain = new();
-			foreach (var stop in route.Stops) {
-				if (!stopById.TryGetValue(stop.ReferenceId, out StationConfig sCfg) || !sCfg.Enabled) continue;
-				string key = GetNodeKey(sCfg);
-				_stopIdToNodeKey[stop.ReferenceId] = key;
-				_stopNameToNodeKey[stop.Name] = key;
-				if (!string.IsNullOrWhiteSpace(sCfg.DisplayName)) _stopNameToNodeKey[sCfg.DisplayName] = key;
-
-				if (!nodes.TryGetValue(key, out TransitMapRenderer.MapNode node)) {
-					node = new TransitMapRenderer.MapNode {
-						Key = key,
-						Label = !string.IsNullOrWhiteSpace(sCfg.MergeGroup) ? sCfg.MergeGroup : sCfg.DisplayName,
-						PrimaryColorIndex = lCfg.ColorIndex
-					};
-					nodes[key] = node;
-				}
-				node.Positions.Add(new Vector2(stop.WorldPosition.x, stop.WorldPosition.z));
-				node.RouteIds.Add(route.RouteId);
-				node.StopCount++;
-
-				if (chain.Count == 0 || chain[chain.Count - 1] != key) {
-					chain.Add(key);
-				}
-			}
-
-			if (chain.Count >= 1) {
-				activeChains.Add(new TransitMapRenderer.ActiveLineChain(lCfg, chain, route.Looping && chain.Count >= 3));
-			}
-		}
-
-		if (nodes.Count == 0 || activeChains.Count == 0) {
-			if (_emptyHint != null) _emptyHint.gameObject.SetActive(true);
-			_mapImage.texture = null;
-			_mapImage.color = Color.clear;
-			return;
-		}
-		if (_emptyHint != null) _emptyHint.gameObject.SetActive(false);
-		_mapImage.color = Color.white;
-
-		Texture2D tex = EnsureCanvasTexture(ref _mapTexture, _lastViewportSize, minAspect: 0.6f);
-		TransitMapRenderer.Render(tex, nodes, activeChains, _nodeNormPos);
-		_mapImage.texture = tex;
-
-		if (_legendCard != null && _legendList != null) {
-			_legendCard.SetActive(true);
-			foreach (var chain in activeChains) {
-				BuildLegendRow(chain, nodes);
-			}
-		}
-
-		foreach (var kv in nodes) {
-			if (_nodeNormPos.TryGetValue(kv.Key, out Vector2 norm)) {
-				CreateStationLabel(kv.Value.Label, norm.x, norm.y);
-			}
-		}
-
-		UpdateLiveTrainDots();
-	}
-
-	private void BuildLegendRow(TransitMapRenderer.ActiveLineChain chain, Dictionary<string, TransitMapRenderer.MapNode> nodes) {
-		GameObject row = UiPrimitives.CreateChild(
-			_legendList, $"Leg_{chain.Config.RouteId}",
-			typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-		UiPrimitives.ConfigureHorizontalLayout(row.GetComponent<HorizontalLayoutGroup>(), spacing: 8f, alignment: TextAnchor.MiddleLeft);
-		UiPrimitives.SetFixedHeight(row.GetComponent<LayoutElement>(), 20f, flexibleWidth: 0f);
-
-		// Flat solid circular line badge (matching Signage's rimless line dots)
-		GameObject dotGo = UiPrimitives.CreateChild(row.transform, "Dot", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-		UiPrimitives.SetFixedSize(dotGo.GetComponent<LayoutElement>(), 13f, 13f);
-		Image dotImg = dotGo.GetComponent<Image>();
-		dotImg.sprite = ScreenAssets.CircleFill;
-		dotImg.color = TransitPalette.GetColor(chain.Config.ColorIndex);
-		dotImg.raycastTarget = false;
-
-		string terminusSummary = string.Empty;
-		if (chain.NodeKeys.Count >= 2
-			&& nodes.TryGetValue(chain.NodeKeys[0], out var firstNode)
-			&& nodes.TryGetValue(chain.NodeKeys[chain.NodeKeys.Count - 1], out var lastNode)) {
-			terminusSummary = chain.Looping
-				? $"  >  {firstNode.Label} (Loop)"
-				: $"  >  {firstNode.Label} - {lastNode.Label}";
-		}
-
-		string rich = $"<b>{chain.Config.Name}</b>";
-		if (!string.IsNullOrEmpty(terminusSummary)) {
-			rich += $"<color=#9498A0>{terminusSummary}</color>";
-		}
-
-		TextMeshProUGUI lbl = UiPrimitives.CreateLabel(row.transform, rich, 13f, ScreenTheme.TextPrimary);
-		lbl.richText = true;
-		lbl.enableWordWrapping = false;
-		lbl.raycastTarget = false;
-	}
-
-	private void CreateStationLabel(string text, float normX, float normY) {
-		if (_labelOverlay == null || string.IsNullOrWhiteSpace(text)) return;
-		bool placeBelow = normY < 0.32f;
-		TextMeshProUGUI lbl = UiPrimitives.CreateLabel(_labelOverlay, text.ToUpperInvariant(), 13f, Color.white, FontStyles.Bold);
-		lbl.alignment = placeBelow ? TextAlignmentOptions.Top : TextAlignmentOptions.Bottom;
-		lbl.characterSpacing = 0.4f;
-		lbl.lineSpacing = -4f;
-		lbl.enableWordWrapping = true;
-		lbl.overflowMode = TextOverflowModes.Ellipsis;
-		lbl.raycastTarget = false;
-		RectTransform rt = lbl.rectTransform;
-		rt.anchorMin = new Vector2(normX, normY);
-		rt.anchorMax = new Vector2(normX, normY);
-		rt.pivot = new Vector2(0.5f, placeBelow ? 1f : 0f);
-		rt.anchoredPosition = new Vector2(0f, placeBelow ? -16f : 16f);
-		rt.sizeDelta = new Vector2(180f, 36f);
-
-		Shadow drop = lbl.gameObject.AddComponent<Shadow>();
-		drop.effectColor = new Color(0f, 0f, 0f, 0.85f);
-		drop.effectDistance = new Vector2(1f, -1f);
-	}
-
-	private void Update() {
-		if (!IsScreenVisibleToPlayer()) return;
-
-		// Smoothly glide active train pips toward their latest polled schematic coordinates.
-		float glide = 1f - Mathf.Exp(-10f * Mathf.Min(Time.unscaledDeltaTime, 0.05f));
-		for (int i = 0; i < _trainDotPool.Count && i < _trainTargetPos.Count; i++) {
-			RectTransform rt = _trainDotPool[i];
-			if (rt == null || !rt.gameObject.activeSelf) continue;
-			Vector2 next = Vector2.Lerp(rt.anchorMin, _trainTargetPos[i], glide);
-			rt.anchorMin = next;
-			rt.anchorMax = next;
-		}
-
-		if (Time.unscaledTime < _nextTrainPollTime) return;
-		_nextTrainPollTime = Time.unscaledTime + TrainPollInterval;
-
-		// Mon-O-Rail rebuilds TrainRouteManager.Routes after DeserializeSave, so hydrate
-		// automatically on the first visible poll once routes become available.
-		if (_cachedRoutes.Count == 0) {
-			var routes = MonorailTopologyReader.ReadRoutes();
-			if (routes.Count > 0) {
-				RefreshTopologyAndRedraw();
-				return;
-			}
-		}
-
-		UpdateLiveTrainDots();
-	}
-
-	protected override void OnModeChanged(bool isNormal) {
-		if (!isNormal) {
-			ShowConfigPage(editLine: false);
-			if (_cachedRoutes.Count == 0) {
-				RefreshTopologyAndRedraw();
-			}
-			RebuildConfigList();
-		}
-	}
-
-	/// <summary>
-	/// Renders live train pips along the schematic lines for trains operating on this map's routes.
-	/// </summary>
-	private void UpdateLiveTrainDots() {
-		if (_trainDotOverlay == null || _nodeNormPos.Count == 0) return;
-
-		List<MonorailTopologyReader.LiveTrainInfo> trains = MonorailTopologyReader.ReadLiveTrains();
-		int activeDots = 0;
-
-		for (int i = 0; i < trains.Count; i++) {
-			var train = trains[i];
-			if (!TryResolveTrainTargetNode(train, out var route, out string destKey, out Vector2 destPos)) {
-				continue;
-			}
-
-			Vector2 dotPos = InterpolateTrainPosition(train, route, destKey, destPos);
-			RectTransform rt;
-			bool freshlyActivated = false;
-			if (activeDots < _trainDotPool.Count) {
-				rt = _trainDotPool[activeDots];
-				if (!rt.gameObject.activeSelf) {
-					rt.gameObject.SetActive(true);
-					freshlyActivated = true;
-				}
-				_trainTargetPos[activeDots] = dotPos;
-			} else {
-				GameObject dot = UiPrimitives.CreateChild(_trainDotOverlay, $"TrainDot_{activeDots}", typeof(RectTransform), typeof(Image));
-				rt = dot.GetComponent<RectTransform>();
-				rt.pivot = new Vector2(0.5f, 0.5f);
-				rt.anchoredPosition = Vector2.zero;
-				rt.sizeDelta = new Vector2(16f, 16f);
-				Image casing = dot.GetComponent<Image>();
-				casing.sprite = ScreenAssets.CircleFill;
-				casing.color = ScreenTheme.TextDark;
-				casing.raycastTarget = false;
-
-				GameObject coreGo = UiPrimitives.CreateChild(dot.transform, "Core", typeof(RectTransform), typeof(Image));
-				UiPrimitives.StretchFull(coreGo.GetComponent<RectTransform>(), paddingX: 2.5f, paddingY: 2.5f);
-				Image core = coreGo.GetComponent<Image>();
-				core.sprite = ScreenAssets.CircleFill;
-				core.color = new Color(1f, 0.86f, 0.22f, 1f);
-				core.raycastTarget = false;
-
-				_trainDotPool.Add(rt);
-				_trainTargetPos.Add(dotPos);
-				freshlyActivated = true;
-			}
-
-			if (freshlyActivated) {
-				rt.anchorMin = dotPos;
-				rt.anchorMax = dotPos;
-			}
-			activeDots++;
-		}
-
-		for (int i = activeDots; i < _trainDotPool.Count; i++) {
-			if (_trainDotPool[i] != null && _trainDotPool[i].gameObject.activeSelf) {
-				_trainDotPool[i].gameObject.SetActive(false);
-			}
-		}
-	}
-
-	private bool TryResolveTrainTargetNode(
-		MonorailTopologyReader.LiveTrainInfo train,
-		out MonorailTopologyReader.RouteInfo route,
-		out string destKey,
-		out Vector2 destPos
-	) {
-		route = _cachedRoutes.FirstOrDefault(r => r.RouteId == train.RouteId);
-		destKey = null;
-		destPos = Vector2.zero;
-
-		// 1. Primary: match by RouteJunctionIndex on the train's route (survives station renames).
-		if (route != null && train.TargetJunctionIndex >= 0) {
-			var targetStop = route.Stops.FirstOrDefault(s => s.RouteJunctionIndex == train.TargetJunctionIndex);
-			if (targetStop != null
-				&& _stopIdToNodeKey.TryGetValue(targetStop.ReferenceId, out string keyByIdx)
-				&& _nodeNormPos.TryGetValue(keyByIdx, out Vector2 posByIdx)) {
-				destKey = keyByIdx;
-				destPos = posByIdx;
-				return true;
-			}
-		}
-
-		// 2. Fallback: match by TargetStationName.
-		if (!string.IsNullOrWhiteSpace(train.TargetStationName)
-			&& _stopNameToNodeKey.TryGetValue(train.TargetStationName, out string keyByName)
-			&& _nodeNormPos.TryGetValue(keyByName, out Vector2 posByName)) {
-			destKey = keyByName;
-			destPos = posByName;
-			return true;
-		}
-
-		// 3. Fallback for parked/idle trains on a visible route: anchor to nearest visible stop on that route.
-		if (route != null) {
-			float bestDist = float.MaxValue;
-			foreach (var s in route.Stops) {
-				if (!_stopIdToNodeKey.TryGetValue(s.ReferenceId, out string k) || !_nodeNormPos.TryGetValue(k, out Vector2 p)) {
-					continue;
-				}
-				float d = Vector3.Distance(train.WorldPosition, s.WorldPosition);
-				if (d < bestDist) {
-					bestDist = d;
-					destKey = k;
-					destPos = p;
-				}
-			}
-			return destKey != null;
-		}
-
-		return false;
-	}
-
-	private Vector2 InterpolateTrainPosition(
-		MonorailTopologyReader.LiveTrainInfo train,
-		MonorailTopologyReader.RouteInfo route,
-		string destKey,
-		Vector2 destPos
-	) {
-		if (route == null || route.Stops.Count < 2) return destPos;
-
-		// Find the destination stop and the nearest OTHER stop on the route so progress smoothly
-		// traverses 0..1 across the entire segment instead of snapping at the midpoint.
-		MonorailTopologyReader.StationStopInfo destStop = null;
-		MonorailTopologyReader.StationStopInfo otherStop = null;
-		float bestOtherDist = float.MaxValue;
-
-		foreach (var s in route.Stops) {
-			if (!_stopIdToNodeKey.TryGetValue(s.ReferenceId, out string k) || !_nodeNormPos.ContainsKey(k)) {
-				continue;
-			}
-			if (k == destKey) {
-				if (destStop == null || Vector3.Distance(train.WorldPosition, s.WorldPosition) < Vector3.Distance(train.WorldPosition, destStop.WorldPosition)) {
-					destStop = s;
-				}
-			} else {
-				float d = Vector3.Distance(train.WorldPosition, s.WorldPosition);
-				if (d < bestOtherDist) {
-					bestOtherDist = d;
-					otherStop = s;
-				}
-			}
-		}
-
-		if (destStop == null || otherStop == null
-			|| !_stopIdToNodeKey.TryGetValue(otherStop.ReferenceId, out string otherKey)
-			|| !_nodeNormPos.TryGetValue(otherKey, out Vector2 otherPos)) {
-			return destPos;
-		}
-
-		float distToDest = Vector3.Distance(train.WorldPosition, destStop.WorldPosition);
-		// Snap dead-centre onto the station roundel when the train is parked/docked at the platform
-		// (the locomotive's world position can sit a few metres off the station's pivot).
-		if (distToDest <= 6f || (train.SpeedMetersPerSec < 0.25f && distToDest <= 14f)) {
-			return destPos;
-		}
-		if (bestOtherDist <= 6f || (train.SpeedMetersPerSec < 0.25f && bestOtherDist <= 14f)) {
-			return otherPos;
-		}
-
-		float total = bestOtherDist + distToDest;
-		if (total < 0.01f) return destPos;
-
-		return Vector2.Lerp(otherPos, destPos, Mathf.Clamp01(bestOtherDist / total));
-	}
 
 	public override void RefreshAfterExternalUpdate() {
 		ScreenInputBuilder.SetPromptValue(_titlePromptButton, MapTitle);
@@ -768,6 +469,9 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 				.Append(PayloadEncoding.Encode(s.DisplayName)).Append(':')
 				.Append(PayloadEncoding.Encode(s.MergeGroup));
 		}
+		if (!string.IsNullOrEmpty(CurrentStationKey)) {
+			sb.Append('|').Append(PayloadEncoding.Encode(CurrentStationKey));
+		}
 		return sb.ToString();
 	}
 
@@ -777,13 +481,14 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		if (parts.Length < 4 || parts[0] != "TMAP1") return;
 
 		MapTitle = PayloadEncoding.Decode(parts[1], "TRANSIT MAP");
+		CurrentStationKey = parts.Length >= 5 ? PayloadEncoding.Decode(parts[4]) : string.Empty;
 
 		Lines.Clear();
 		if (!string.IsNullOrEmpty(parts[2])) {
 			foreach (string tok in parts[2].Split(';')) {
 				string[] f = tok.Split(':');
-				if (f.Length < 4 || !long.TryParse(f[0], out long rid)) continue;
-				if (!int.TryParse(f[2], out int col) || !TransitPalette.IsValid(col)) col = TransitPalette.DefaultIndex;
+				if (f.Length < 4 || !long.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long rid)) continue;
+				if (!int.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int col) || !TransitPalette.IsValid(col)) col = TransitPalette.DefaultIndex;
 				Lines.Add(new LineConfig {
 					RouteId = rid,
 					Enabled = f[1] == "1",
@@ -797,7 +502,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		if (!string.IsNullOrEmpty(parts[3])) {
 			foreach (string tok in parts[3].Split(';')) {
 				string[] f = tok.Split(':');
-				if (f.Length < 4 || !long.TryParse(f[0], out long sid)) continue;
+				if (f.Length < 4 || !long.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long sid)) continue;
 				Stations.Add(new StationConfig {
 					ReferenceId = sid,
 					Enabled = f[1] == "1",

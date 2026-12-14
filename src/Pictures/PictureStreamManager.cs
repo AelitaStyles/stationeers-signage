@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Cysharp.Threading.Tasks;
+using Signage.Circuitboards;
 using Signage.Networking;
 using Signage.Signs;
 using UnityEngine;
@@ -13,7 +14,7 @@ using UnityEngine;
 namespace Signage.Pictures;
 
 /// <summary>
-/// Proximity lazy loader for custom artwork on Picture Frames, Decals, and Picture Signs.
+/// Proximity lazy loader for custom artwork on Picture Frames, Decals, Picture Signs, and Picture Circuitboards.
 /// Reads cached blobs off the main thread, decodes at most one texture every two frames,
 /// requests missing blobs from the server only within 30 m, and evicts textures beyond 45 m.
 /// </summary>
@@ -26,6 +27,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	private static PictureStreamManager _instance;
 	private static readonly List<PictureFrameController> ActiveFrames = new();
 	private static readonly List<SignController> ActivePictureSigns = new();
+	private static readonly List<PictureCircuitboard> ActivePictureBoards = new();
 	private static readonly Queue<(string hash, byte[] bytes)> ReadyToDecode = new();
 	private static readonly HashSet<string> InFlightReads = new();
 	private static readonly HashSet<string> NearbyHashes = new();
@@ -66,6 +68,22 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	public static void UnregisterSign(SignController sign) => ActivePictureSigns.Remove(sign);
 
 	/// <summary>
+	/// Registers a Picture Circuitboard for proximity custom-artwork streaming.
+	/// </summary>
+	internal static void RegisterBoard(PictureCircuitboard board) {
+		if (GameManager.IsBatchMode || board == null) return;
+		EnsureInstance();
+		if (!ActivePictureBoards.Contains(board)) {
+			ActivePictureBoards.Add(board);
+		}
+	}
+
+	/// <summary>
+	/// Unregisters a destroyed Picture Circuitboard from proximity streaming.
+	/// </summary>
+	internal static void UnregisterBoard(PictureCircuitboard board) => ActivePictureBoards.Remove(board);
+
+	/// <summary>
 	/// Triggers an immediate async disk read if <paramref name="sha256Hex"/> is currently needed by a nearby target.
 	/// </summary>
 	public static void NotifyBlobReady(string sha256Hex) {
@@ -85,11 +103,12 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	}
 
 	/// <summary>
-	/// Clears tracked frames, signs, pending decode queues, and cached VRAM textures on world unload.
+	/// Clears tracked frames, signs, circuitboards, pending decode queues, and cached VRAM textures on world unload.
 	/// </summary>
 	internal static void ClearSessionState() {
 		ActiveFrames.Clear();
 		ActivePictureSigns.Clear();
+		ActivePictureBoards.Clear();
 		ReadyToDecode.Clear();
 		InFlightReads.Clear();
 		NearbyHashes.Clear();
@@ -104,6 +123,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	/// Clears session state, releases cached textures, and destroys the persistent runner GameObject on plugin teardown.
 	/// </summary>
 	internal static void Shutdown() {
+		PictureCache.OnBlobAvailable -= NotifyBlobReady;
 		ClearSessionState();
 		PictureCache.Shutdown();
 		if (_instance != null) {
@@ -118,6 +138,8 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		GameObject go = new GameObject("Signage_PictureStreamManager");
 		DontDestroyOnLoad(go);
 		_instance = go.AddComponent<PictureStreamManager>();
+		PictureCache.OnBlobAvailable -= NotifyBlobReady;
+		PictureCache.OnBlobAvailable += NotifyBlobReady;
 	}
 
 	private static void StartAsyncDiskRead(string sha256Hex) {
@@ -227,6 +249,34 @@ public sealed class PictureStreamManager : MonoBehaviour {
 			}
 		}
 
+		for (int i = ActivePictureBoards.Count - 1; i >= 0; i--) {
+			PictureCircuitboard board = ActivePictureBoards[i];
+			if (board == null) {
+				ActivePictureBoards.RemoveAt(i);
+				continue;
+			}
+			if (!board.HasCustomBlobSlides) {
+				board.IsStreamedIn = false;
+				continue;
+			}
+
+			if (!UpdateHysteresis(board.StreamPosition, camPos, ref board.IsStreamedIn, board.OnStreamedOut)) {
+				continue;
+			}
+
+			for (int s = 0; s < board.Slides.Count; s++) {
+				PictureSlide slide = board.Slides[s];
+				if (slide.Source != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(slide.Key)) {
+					continue;
+				}
+				string h = slide.Key;
+				EnsureHashLoaded(
+					h,
+					tex => board.OnStreamedTextureAvailable(h, tex)
+				);
+			}
+		}
+
 		PictureCache.EvictUnusedTextures(NearbyHashes);
 	}
 
@@ -241,13 +291,13 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		return isStreamedIn;
 	}
 
-	private static void EnsureHashLoaded(string hash, Action<Texture2D> bindTexture, Action bindPlaceholder) {
+	private static void EnsureHashLoaded(string hash, Action<Texture2D> bindTexture, Action bindPlaceholder = null) {
 		NearbyHashes.Add(hash);
 		Texture2D loaded = PictureCache.TryGetLoadedTexture(hash);
 		if (loaded != null) {
 			bindTexture(loaded);
 		} else {
-			bindPlaceholder();
+			bindPlaceholder?.Invoke();
 			if (PictureCache.HasCachedBlob(hash)) {
 				StartAsyncDiskRead(hash);
 			} else if (NetworkManager.IsClient && !NetworkManager.IsServer) {
@@ -269,6 +319,12 @@ public sealed class PictureStreamManager : MonoBehaviour {
 			SignController sign = ActivePictureSigns[i];
 			if (sign != null && sign.IsStreamedIn) {
 				sign.BindStreamedPicture(hash, tex);
+			}
+		}
+		for (int i = 0; i < ActivePictureBoards.Count; i++) {
+			PictureCircuitboard board = ActivePictureBoards[i];
+			if (board != null && board.IsStreamedIn) {
+				board.OnStreamedTextureAvailable(hash, tex);
 			}
 		}
 	}

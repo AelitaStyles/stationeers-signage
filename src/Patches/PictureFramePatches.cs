@@ -65,38 +65,9 @@ public static class PictureFramePatches {
 				controller.SourceKind = PictureSanitizer.SanitizeSourceKind(data.SourceKind);
 				controller.ImageHash = data.ImageHash ?? string.Empty;
 				controller.DecalScale = DecalVisuals.ClampScale(data.DecalScale);
-				if (controller.SourceKind == PictureSourceKind.CustomBlob || controller.IsDecal) {
-					controller.ApplyCurrentPicture();
-				}
-			}
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SerializeOnJoin))]
-	private static void SerializeOnJoinPostfix(Thing __instance, RocketBinaryWriter writer) {
-		if (__instance is PictureFrame pf) {
-			PictureFrameController controller = pf.GetComponent<PictureFrameController>();
-			writer.WriteByte(controller != null ? (byte)controller.SourceKind : (byte)0);
-			writer.WriteString(controller?.ImageHash ?? string.Empty);
-			writer.WriteSingle(controller != null ? controller.DecalScale : 1f);
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.DeserializeOnJoin))]
-	private static void DeserializeOnJoinPostfix(Thing __instance, RocketBinaryReader reader) {
-		if (__instance is PictureFrame pf) {
-			byte rawKind = reader.ReadByte();
-			PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(rawKind);
-			string hash = reader.ReadString() ?? string.Empty;
-			float decalScale = reader.ReadSingle();
-			PictureFrameController controller = pf.GetComponent<PictureFrameController>();
-			if (controller != null) {
-				controller.SourceKind = kind;
-				controller.ImageHash = hash;
-				controller.DecalScale = DecalVisuals.ClampScale(decalScale);
-				if (kind == PictureSourceKind.CustomBlob || controller.IsDecal) {
+				if (controller.SourceKind == PictureSourceKind.CustomBlob
+					|| controller.SourceKind == PictureSourceKind.ModArtwork
+					|| controller.IsDecal) {
 					controller.ApplyCurrentPicture();
 				}
 			}

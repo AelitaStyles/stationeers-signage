@@ -14,6 +14,7 @@ using Assets.Scripts.Serialization;
 using HarmonyLib;
 using Signage.Patches;
 using Signage.Signs;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Compat;
@@ -33,8 +34,6 @@ public static class ModularConsoleCompat {
 	private static FieldInfo _materialLabelIndexField;
 	private static FieldInfo _textTextureField;
 
-	private const string EmbeddedStatePrefix = "Signage.Label.v1:";
-	private static XmlSerializer _embeddedSerializer;
 	private static string _pendingSidecarPath;
 	private static MethodInfo _updateLabelTextMethod;
 
@@ -161,8 +160,7 @@ public static class ModularConsoleCompat {
 	public static void TryInstall(Harmony harmony) {
 		if (_installed || harmony == null) return;
 
-		Type targetType = AccessTools.TypeByName("modularconsolemod.StructureConsoleLabel");
-		if (targetType == null) return;
+		if (!SoftModCompat.TryFindType("modularconsolemod.StructureConsoleLabel", out Type targetType)) return;
 
 		_labelType = targetType;
 		_meshRendererField = AccessTools.Field(targetType, "MeshRenderer");
@@ -172,16 +170,15 @@ public static class ModularConsoleCompat {
 
 		try {
 			Type holder = typeof(ModularConsoleCompat);
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "Awake"), prefix: nameof(ModularLabelAwakePrefix), postfix: nameof(ModularLabelAwakePostfix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.DeclaredMethod(targetType, "UpdateLabelText"), prefix: nameof(ModularLabelUpdateTextPrefix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(ModularLabelOnRenamedPrefix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(ModularLabelDeserializeSavePostfix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "SerializeSave", Type.EmptyTypes), postfix: nameof(ModularLabelSerializeSavePostfix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "SerializeOnJoin", new[] { typeof(RocketBinaryWriter) }), postfix: nameof(ModularLabelSerializeOnJoinPostfix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "DeserializeOnJoin", new[] { typeof(RocketBinaryReader) }), postfix: nameof(ModularLabelDeserializeOnJoinPostfix));
+			Action<string> warn = msg => SignagePlugin.Log?.LogWarning(msg);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "Awake"), prefix: nameof(ModularLabelAwakePrefix), postfix: nameof(ModularLabelAwakePostfix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.DeclaredMethod(targetType, "UpdateLabelText"), prefix: nameof(ModularLabelUpdateTextPrefix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(ModularLabelOnRenamedPrefix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(ModularLabelDeserializeSavePostfix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "SerializeSave", Type.EmptyTypes), postfix: nameof(ModularLabelSerializeSavePostfix), logWarning: warn);
 
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.GetWorldData)), postfix: nameof(DeleteMigratedSidecarPostfix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.LoadWorld)), prefix: nameof(LoadSidecarPrefix));
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.GetWorldData)), postfix: nameof(DeleteMigratedSidecarPostfix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(typeof(XmlSaveLoad), nameof(XmlSaveLoad.LoadWorld)), prefix: nameof(LoadSidecarPrefix), logWarning: warn);
 
 			_installed = true;
 			SignagePlugin.Log?.LogInfo("Modular Consoles Reloaded detected: enabled label plate support.");
@@ -214,49 +211,12 @@ public static class ModularConsoleCompat {
 		return SignPatches.HandleOnRenamed(structure);
 	}
 
-	private static XmlSerializer EmbeddedSerializer => _embeddedSerializer ??= new XmlSerializer(typeof(SignSaveData));
-
 	/// <summary>
 	/// Appends Signage's label state to the label's own save record as a hidden InteractableState entry.
 	/// </summary>
 	private static void ModularLabelSerializeSavePostfix(Thing __instance, ref ThingSaveData __result) {
 		if (!IsModularLabel(__instance) || __result == null || __instance.IsCursor) return;
-		SignController controller = __instance.GetComponent<SignController>();
-		if (controller == null) return;
-
-		try {
-			SignSaveData data = new();
-			SignSerialization.WriteToSaveData(controller, data);
-			using MemoryStream ms = new();
-			EmbeddedSerializer.Serialize(ms, data);
-			__result.States ??= new List<InteractableState>();
-			__result.States.RemoveAll(s => s?.StateName != null && s.StateName.StartsWith(EmbeddedStatePrefix, StringComparison.Ordinal));
-			__result.States.Add(new InteractableState {
-				StateName = EmbeddedStatePrefix + Convert.ToBase64String(ms.ToArray()),
-				State = 0
-			});
-		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Failed to embed Modular label state: {ex.Message}");
-		}
-	}
-
-	private static bool TryReadEmbedded(ThingSaveData baseData, out SignSaveData data) {
-		data = null;
-		if (baseData?.States == null) return false;
-		foreach (InteractableState state in baseData.States) {
-			string name = state?.StateName;
-			if (name == null || !name.StartsWith(EmbeddedStatePrefix, StringComparison.Ordinal)) continue;
-			try {
-				byte[] bytes = Convert.FromBase64String(name.Substring(EmbeddedStatePrefix.Length));
-				using MemoryStream ms = new(bytes);
-				data = EmbeddedSerializer.Deserialize(ms) as SignSaveData;
-				return data != null;
-			} catch (Exception ex) {
-				SignagePlugin.Log?.LogWarning($"Failed to read embedded Modular label state: {ex.Message}");
-				return false;
-			}
-		}
-		return false;
+		EmbeddedLabelPersistence.WriteSaveState(__result, __instance.GetComponent<SignController>(), "Modular label");
 	}
 
 	private static void ModularLabelDeserializeSavePostfix(Thing __instance, ThingSaveData __0) {
@@ -264,7 +224,7 @@ public static class ModularConsoleCompat {
 		SignController controller = structure.GetComponent<SignController>();
 		if (controller == null) return;
 
-		if (TryReadEmbedded(__0, out SignSaveData embedded)) {
+		if (EmbeddedLabelPersistence.TryReadSaveState(__0, out SignSaveData embedded, "Modular label")) {
 			SignSerialization.ReadFromSaveData(controller, embedded);
 		} else if (LoadedSidecarById.TryGetValue(structure.ReferenceId, out SignSaveData saved) && saved != null) {
 			// Legacy sidecar entry: consume it. The next world save embeds this state in world.xml.
@@ -276,31 +236,7 @@ public static class ModularConsoleCompat {
 		controller.RefreshVisuals();
 	}
 
-	private static void ModularLabelSerializeOnJoinPostfix(Thing __instance, RocketBinaryWriter writer) {
-		if (!IsModularLabel(__instance)) return;
-		SignController controller = __instance.GetComponent<SignController>();
-		writer.WriteBoolean(controller != null);
-		if (controller != null) {
-			SignSerialization.WriteJoinStream(controller, writer);
-		}
-	}
-
-	private static void ModularLabelDeserializeOnJoinPostfix(Thing __instance, RocketBinaryReader reader) {
-		if (!IsModularLabel(__instance)) return;
-		bool hasData = reader.ReadBoolean();
-		if (!hasData) return;
-
-		SignController controller = __instance.GetComponent<SignController>();
-		if (controller == null && __instance is Structure structure) {
-			controller = SignPatches.AttachStripLabel(structure, _textTextureField, force: true);
-		}
-		if (controller != null) {
-			SignSerialization.ReadJoinStream(controller, reader);
-			controller.RefreshVisuals();
-		} else {
-			SignSerialization.SkipJoinStream(reader);
-		}
-	}
+	internal static FieldInfo TextTextureField => _textTextureField;
 
 	private static string GetSidecarPath() {
 		string dir = XmlSaveLoad.Instance?.CurrentWorldSave?.World?.DirectoryName;

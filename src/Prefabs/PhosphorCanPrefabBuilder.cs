@@ -7,6 +7,7 @@ using Assets.Scripts.Objects.Items;
 using Reagents;
 using Signage.Paint;
 using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Prefabs;
@@ -83,16 +84,13 @@ internal static class PhosphorCanPrefabBuilder {
 		int texH,
 		PhosphorSpec spec
 	) {
-		GameObject go = Object.Instantiate(sourceCan.gameObject, Prefab.PrefabsGameObject.transform);
-		go.name = spec.PrefabName;
-
-		SprayCan can = go.GetComponent<SprayCan>();
-		can.PrefabName = spec.PrefabName;
-		can.PrefabHash = Animator.StringToHash(spec.PrefabName);
-		can.CustomName = spec.DisplayName;
-
-		PhosphorSprayCan phosphor = go.GetComponent<PhosphorSprayCan>() ?? go.AddComponent<PhosphorSprayCan>();
-		phosphor.PhosphorId = spec.Id;
+		SprayCan can = PrefabCloneHelper.CloneDormant(sourceCan, spec.PrefabName, clone => {
+			clone.CustomName = spec.DisplayName;
+			PhosphorSprayCan phosphor = clone.GetComponent<PhosphorSprayCan>() ?? clone.gameObject.AddComponent<PhosphorSprayCan>();
+			phosphor.PhosphorId = spec.Id;
+		});
+		if (can == null) return;
+		GameObject go = can.gameObject;
 
 		Material paintMat = origPaint != null
 			? new Material(origPaint)
@@ -150,7 +148,7 @@ internal static class PhosphorCanPrefabBuilder {
 				padRatio: 0.03f
 			);
 		}
-		PrefabUtility.RegisterCraftableDynamicThing(can, MachineTier.TierOne);
+		PrefabRegistryHelper.RegisterCraftableDynamicThing(can, MachineTier.TierOne);
 	}
 
 	private static void BuildRecoloredTextures(

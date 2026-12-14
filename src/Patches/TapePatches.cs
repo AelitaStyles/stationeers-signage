@@ -191,32 +191,12 @@ public static class TapePatches {
 		}
 	}
 
-	private static void ApplySavedChannels(ITapeColorChannels target, int secondaryColorIndex, int rawPrimary, int rawSecondary) {
+	/// <summary>Applies saved secondary colour and phosphor channels onto a tape strip or roll.</summary>
+	internal static void ApplySavedChannels(ITapeColorChannels target, int secondaryColorIndex, int rawPrimary, int rawSecondary) {
 		if (target == null) return;
 		target.SecondaryColorIndex = secondaryColorIndex;
 		target.PrimaryPhosphor = PhosphorPalette.Sanitize(rawPrimary);
 		target.SecondaryPhosphor = PhosphorPalette.Sanitize(rawSecondary);
 		target.RefreshColors();
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SerializeOnJoin))]
-	private static void TapeSerializeOnJoinPostfix(Thing __instance, RocketBinaryWriter writer) {
-		ITapeColorChannels target = __instance.GetComponent<ITapeColorChannels>();
-		if (target == null) return;
-		writer.WriteInt32(target.SecondaryColorIndex);
-		writer.WriteByte((byte)target.PrimaryPhosphor);
-		writer.WriteByte((byte)target.SecondaryPhosphor);
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.DeserializeOnJoin))]
-	private static void TapeDeserializeOnJoinPostfix(Thing __instance, RocketBinaryReader reader) {
-		ITapeColorChannels target = __instance.GetComponent<ITapeColorChannels>();
-		if (target == null) return;
-		int secondaryColor = reader.ReadInt32();
-		byte p1 = reader.ReadByte();
-		byte p2 = reader.ReadByte();
-		ApplySavedChannels(target, secondaryColor, p1, p2);
 	}
 }

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using Assets.Scripts.Objects;
 using Cysharp.Threading.Tasks;
+using Signage.Circuitboards;
 using Signage.Config;
 using Signage.Pictures;
 using Signage.Signs;
@@ -45,6 +46,8 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	private int _thumbnailLoadGeneration;
 
 	private int _selectedBuiltinIndex = -1;
+	private string _selectedModArtworkKey = string.Empty;
+	private readonly List<string> _builtinModArtworkKeys = new();
 	private FileInfo _selectedLocalFile;
 	private float _selectedDecalScale = 1f;
 
@@ -91,6 +94,14 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	}
 
 	/// <summary>
+	/// Opens the picture picker for a Picture Circuitboard slide (pass <c>-1</c> to append a new slide).
+	/// </summary>
+	internal static void OpenForSlide(PictureCircuitboard board, int slideIndex) {
+		if (board == null) return;
+		OpenTarget(new PictureSlidePickerTarget(board, slideIndex));
+	}
+
+	/// <summary>
 	/// Closes the modal and releases temporary picker thumbnails.
 	/// </summary>
 	public static void Close(bool force = false) {
@@ -99,10 +110,20 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_instance._urlPreview?.CancelAndClear();
 		_instance._target = null;
 		_instance._selectedBuiltinIndex = -1;
+		_instance._selectedModArtworkKey = string.Empty;
 		_instance._selectedLocalFile = null;
 		if (_instance._modalRoot != null) {
 			_instance._modalRoot.SetActive(false);
 		}
+		if (_instance._builtinGridContent != null) {
+			UiPrimitives.ClearChildren(_instance._builtinGridContent);
+		}
+		_instance._builtinTiles.Clear();
+		_instance._builtinModArtworkKeys.Clear();
+		if (_instance._localGridContent != null) {
+			UiPrimitives.ClearChildren(_instance._localGridContent);
+		}
+		_instance._localTiles.Clear();
 		ReleasePickerThumbnails();
 		_instance.ReleaseModalInput();
 	}
@@ -121,10 +142,12 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	}
 
 	private static void OpenTarget(IPicturePickerTarget target) {
+		if (target == null || !target.IsAlive || UiPrimitives.IsHeadless) return;
 		EnsureInstance();
 		_instance._target = target;
 		_instance._busy = false;
 		_instance._selectedBuiltinIndex = target.GetCurrentBuiltinIndex();
+		_instance._selectedModArtworkKey = target.GetCurrentModArtworkKey() ?? string.Empty;
 		_instance._selectedLocalFile = null;
 		_instance._urlPreview.CancelAndClear();
 		_instance._urlInput.SetTextWithoutNotify(string.Empty);
@@ -165,6 +188,17 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			if (tex != null) Destroy(tex);
 		}
 		ThumbnailCache.Clear();
+	}
+
+	/// <summary>
+	/// Closes the modal if the target frame, sign, or circuitboard is destroyed while the picker is open.
+	/// </summary>
+	protected override void Update() {
+		if (IsModalInputAcquired && (_target == null || !_target.IsAlive)) {
+			Close(force: true);
+			return;
+		}
+		base.Update();
 	}
 
 	protected override void OnDestroy() {
@@ -237,13 +271,8 @@ public sealed class PicturePickerUI : ModalWindowBase {
 
 		GameObject previewFrame = ModalBuilder.CreateRecessedBox(_urlPane.transform, "UrlPreviewFrame", 160f, flexibleHeight: true);
 
-		GameObject pvImgGo = new GameObject("PreviewImage", typeof(RectTransform), typeof(RawImage));
-		pvImgGo.transform.SetParent(previewFrame.transform, false);
-		RectTransform pvRt = pvImgGo.GetComponent<RectTransform>();
-		pvRt.anchorMin = Vector2.zero;
-		pvRt.anchorMax = Vector2.one;
-		pvRt.offsetMin = new Vector2(4f, 4f);
-		pvRt.offsetMax = new Vector2(-4f, -4f);
+		GameObject pvImgGo = UiPrimitives.CreateChild(previewFrame.transform, "PreviewImage", typeof(RectTransform), typeof(RawImage));
+		UiPrimitives.StretchFull(pvImgGo.GetComponent<RectTransform>(), 4f, 4f);
 		RawImage previewImg = pvImgGo.GetComponent<RawImage>();
 		previewImg.color = Color.white;
 		previewImg.raycastTarget = false;
@@ -300,6 +329,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		ButtonBuilder.SetTabActive(_frontTabBtn, !back);
 		ButtonBuilder.SetTabActive(_backTabBtn, back);
 		_selectedBuiltinIndex = _target.GetCurrentBuiltinIndex();
+		_selectedModArtworkKey = _target.GetCurrentModArtworkKey() ?? string.Empty;
 		SyncBuiltinTileHighlights();
 		UpdateConfirmInteractable();
 	}
@@ -339,7 +369,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			return;
 		}
 		bool hasImageChoice = _tab switch {
-			PickerTab.Builtin   => _selectedBuiltinIndex >= 0,
+			PickerTab.Builtin   => _selectedBuiltinIndex >= 0 || !string.IsNullOrEmpty(_selectedModArtworkKey),
 			PickerTab.Custom    => _selectedLocalFile != null,
 			PickerTab.ImportUrl => _urlPreview.PreviewedBytes != null || PictureUrlPreviewController.IsValidHttpUrl(_urlInput?.text),
 			_ => false
@@ -352,11 +382,13 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		int gen = _thumbnailLoadGeneration;
 		UiPrimitives.ClearChildren(_builtinGridContent);
 		_builtinTiles.Clear();
+		_builtinModArtworkKeys.Clear();
 
 		IReadOnlyList<byte[]> pictures = _target?.GetBuiltinPictures();
 		int count = pictures != null ? pictures.Count : 0;
 		string groupKey = _target?.BuiltinGroupKey ?? "Default";
-		var pending = new List<(int idx, string key, RawImage img)>(count);
+		IReadOnlyList<string> modKeys = BuiltinPictureRegistry.GetAllModArtworkKeys();
+		var pending = new List<(int idx, string modKey, string key, RawImage img)>(count + modKeys.Count);
 
 		for (int i = 0; i < count; i++) {
 			int idx = i;
@@ -365,14 +397,35 @@ public sealed class PicturePickerUI : ModalWindowBase {
 
 			var (tile, raw) = TileBuilder.CreatePicture(_builtinGridContent, initial, TileAspect, () => {
 				_selectedBuiltinIndex = idx;
+				_selectedModArtworkKey = string.Empty;
 				SyncBuiltinTileHighlights();
 				UpdateConfirmInteractable();
 			});
 			_builtinTiles.Add(tile);
-			TileBuilder.SetSelected(tile, _selectedBuiltinIndex == idx);
+			TileBuilder.SetSelected(tile, _selectedBuiltinIndex == idx && string.IsNullOrEmpty(_selectedModArtworkKey));
 
 			if (initial == PictureCache.GetPlaceholderTexture()) {
-				pending.Add((idx, cacheKey, raw));
+				pending.Add((idx, null, cacheKey, raw));
+			}
+		}
+
+		for (int m = 0; m < modKeys.Count; m++) {
+			string modKey = modKeys[m];
+			_builtinModArtworkKeys.Add(modKey);
+			string cacheKey = $"modart_{modKey}";
+			Texture2D initial = GetCachedOrPlaceholder(cacheKey);
+
+			var (tile, raw) = TileBuilder.CreatePicture(_builtinGridContent, initial, TileAspect, () => {
+				_selectedBuiltinIndex = -1;
+				_selectedModArtworkKey = modKey;
+				SyncBuiltinTileHighlights();
+				UpdateConfirmInteractable();
+			});
+			_builtinTiles.Add(tile);
+			TileBuilder.SetSelected(tile, string.Equals(_selectedModArtworkKey, modKey, StringComparison.Ordinal));
+
+			if (initial == PictureCache.GetPlaceholderTexture()) {
+				pending.Add((-1, modKey, cacheKey, raw));
 			}
 		}
 
@@ -382,18 +435,28 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	}
 
 	private void SyncBuiltinTileHighlights() {
+		int vanillaCount = _builtinTiles.Count - _builtinModArtworkKeys.Count;
 		for (int i = 0; i < _builtinTiles.Count; i++) {
-			TileBuilder.SetSelected(_builtinTiles[i], i == _selectedBuiltinIndex);
+			bool selected = i < vanillaCount
+				? (i == _selectedBuiltinIndex && string.IsNullOrEmpty(_selectedModArtworkKey))
+				: string.Equals(_selectedModArtworkKey, _builtinModArtworkKeys[i - vanillaCount], StringComparison.Ordinal);
+			TileBuilder.SetSelected(_builtinTiles[i], selected);
 		}
 	}
 
-	private async UniTaskVoid StreamBuiltinThumbnailsAsync(int gen, List<(int idx, string key, RawImage img)> pending) {
+	private async UniTaskVoid StreamBuiltinThumbnailsAsync(int gen, List<(int idx, string modKey, string key, RawImage img)> pending) {
 		foreach (var item in pending) {
 			if (gen != _thumbnailLoadGeneration || _target == null) return;
-			IReadOnlyList<byte[]> pictures = _target.GetBuiltinPictures();
-			if (pictures == null || item.idx >= pictures.Count) continue;
+			byte[] bytes;
+			if (!string.IsNullOrEmpty(item.modKey)) {
+				if (!BuiltinPictureRegistry.TryGetModArtworkBytes(item.modKey, out bytes)) continue;
+			} else {
+				IReadOnlyList<byte[]> pictures = _target.GetBuiltinPictures();
+				if (pictures == null || item.idx < 0 || item.idx >= pictures.Count) continue;
+				bytes = pictures[item.idx];
+			}
 
-			Texture2D thumb = GetOrDecodeThumbnail(item.key, pictures[item.idx]);
+			Texture2D thumb = GetOrDecodeThumbnail(item.key, bytes);
 			ApplyPreviewToTile(item.img, thumb);
 			await UniTask.Yield();
 		}
@@ -522,6 +585,11 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	}
 
 	private void ConfirmBuiltinSelection() {
+		if (!string.IsNullOrEmpty(_selectedModArtworkKey)) {
+			_target.ApplyModArtwork(_selectedModArtworkKey, _selectedDecalScale);
+			Close();
+			return;
+		}
 		if (_selectedBuiltinIndex < 0) {
 			if (_target.IsDecal) {
 				_target.ApplyDecalScaleOnly(_selectedDecalScale);
@@ -544,7 +612,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			return;
 		}
 		if (!SignageConfig.EffectiveAllowCustomUploads) {
-			_statusLabel.text = "Custom image uploads are disabled on this server.";
+			_statusLabel.text = "Custom uploads disabled on this server.";
 			return;
 		}
 
@@ -572,7 +640,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			return;
 		}
 		if (!SignageConfig.EffectiveAllowCustomUploads) {
-			_statusLabel.text = "Custom image uploads are disabled on this server.";
+			_statusLabel.text = "Custom uploads disabled on this server.";
 			return;
 		}
 		if (_urlPreview.HasReadyPreviewFor(url)) {

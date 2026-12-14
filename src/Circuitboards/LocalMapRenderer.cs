@@ -15,14 +15,14 @@ namespace Signage.Circuitboards;
 internal static class LocalMapRenderer {
 	public static readonly Color BlueprintBg = ScreenTheme.LcdBlack;
 
-	private static readonly Color GridLineColor = new(0.24f, 0.30f, 0.38f, 0.14f);
-	private static readonly Color WallColor = new(0.84f, 0.93f, 1.00f, 1f);
-	private static readonly Color DoorwayColor = new(0.28f, 0.68f, 0.92f, 1f);
+	private static readonly Color GridLineColor = new(1f, 1f, 1f, 0.06f);
+	private static readonly Color WallColor = new(0.88f, 0.89f, 0.90f, 1f);
+	private static readonly Color DoorwayColor = UiTheme.Rgb(246, 93, 24);
 	private static readonly Color[] RoomFillShades = {
-		new(0.10f, 0.20f, 0.32f, 1f),
-		new(0.12f, 0.23f, 0.36f, 1f),
-		new(0.09f, 0.22f, 0.30f, 1f),
-		new(0.13f, 0.21f, 0.34f, 1f)
+		UiTheme.Rgb(42, 52, 46), // Muted sage
+		UiTheme.Rgb(52, 48, 43), // Muted warm taupe
+		UiTheme.Rgb(41, 47, 56), // Muted steel
+		UiTheme.Rgb(54, 44, 44)  // Muted umber
 	};
 
 	/// <summary>

@@ -6,6 +6,7 @@ using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Paint;
 using Signage.Utilities;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Tape;
@@ -45,7 +46,7 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 	private static readonly Dictionary<(TapeStyle style, int colorIdx, int secondaryIdx, PhosphorColorId p1, PhosphorColorId p2, int variant), (Texture2D albedo, Texture2D emissionMask)> PatternCache = new();
 	private static readonly Dictionary<(TapeStyle style, int colorIdx, int secondaryIdx, PhosphorColorId p1, PhosphorColorId p2, int variant), Material> SharedMaterialCache = new();
 
-	bool IPhosphorSurface.IsSurfaceAlive => this != null && _owner != null && !_owner.BeingDestroyed && !_owner.IsCursor && IsPhotoluminescent;
+	bool IPhosphorSurface.IsSurfaceAlive => this != null && _owner.IsAlive() && !_owner.IsCursor && IsPhotoluminescent;
 	Vector3 IPhosphorSurface.WorldPosition => transform.position;
 
 	/// <summary>

@@ -12,7 +12,18 @@ namespace UnityEngine {
 		public static void Destroy(Object obj) { }
 	}
 
-	public class MonoBehaviour : Object { }
+	public class MonoBehaviour : Object {
+		public Transform transform { get; set; }
+	}
+
+	public class Transform : Object {
+		public Vector3 position;
+		public Vector3 forward;
+	}
+
+	public class Camera : MonoBehaviour {
+		public static Camera main { get; set; }
+	}
 
 	public struct Color {
 		public float r;
@@ -167,6 +178,11 @@ namespace Assets.Scripts.Objects {
 
 	public class PictureFrameSaveData { }
 
+	public class Thing : MonoBehaviour {
+		public bool BeingDestroyed;
+		public bool IsOccluded;
+	}
+
 	public class Structure {
 		public long ReferenceId;
 	}
@@ -239,6 +255,28 @@ namespace Signage.Icons {
 	}
 
 	public static class IconRegistry {
+		public const string BuiltinPrefix = "signage:";
+		public const string CircleKey = "signage:Circle";
+		public const int MaxKeyLength = 96;
+
+		public static string ToKey(SignIconId id) => id == SignIconId.None ? string.Empty : BuiltinPrefix + id;
+
+		public static string FromLegacyId(int legacyId) =>
+			legacyId > 0 && Enum.IsDefined(typeof(SignIconId), legacyId) ? ToKey((SignIconId)legacyId) : string.Empty;
+
+		public static string SanitizeKey(string raw) {
+			if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+			string trimmed = raw.Trim();
+			if (trimmed.Length > MaxKeyLength) trimmed = trimmed.Substring(0, MaxKeyLength);
+			int colon = trimmed.IndexOf(':');
+			if (colon <= 0 || colon >= trimmed.Length - 1) return string.Empty;
+			for (int i = 0; i < trimmed.Length; i++) {
+				char c = trimmed[i];
+				if (char.IsControl(c) || c == '|' || c == ',' || char.IsWhiteSpace(c)) return string.Empty;
+			}
+			return trimmed;
+		}
+
 		public static ArrowDirection MirrorHorizontal(ArrowDirection dir) => dir switch {
 			ArrowDirection.Left => ArrowDirection.Right,
 			ArrowDirection.Right => ArrowDirection.Left,
@@ -292,14 +330,14 @@ namespace Signage.Networking.Messages {
 	public sealed class SignConfigMessage {
 		public long ThingId;
 		public bool FrontEnabled;
-		public int FrontIconId;
+		public string FrontIconKey;
 		public int FrontArrow;
 		public string FrontText;
 		public int FrontBadgeColor = -1;
 		public string FrontBadgeCode;
 		public byte FrontBorderStyle;
 		public bool BackEnabled;
-		public int BackIconId;
+		public string BackIconKey;
 		public int BackArrow;
 		public string BackText;
 		public int BackBadgeColor = -1;

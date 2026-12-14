@@ -98,6 +98,7 @@ public static class SignPatches {
 		return false;
 	}
 
+	/// <summary>Returns an empty coroutine used to suppress vanilla <see cref="Label"/> redraws.</summary>
 	internal static IEnumerator EmptyCoroutine() {
 		yield break;
 	}
@@ -149,6 +150,7 @@ public static class SignPatches {
 		return controller;
 	}
 
+	/// <summary>Updates front-face text and refreshes visuals when a sign or strip label is renamed.</summary>
 	internal static bool HandleOnRenamed(Structure owner) {
 		if (owner == null) return true;
 		SignController controller = owner.GetComponent<SignController>();
@@ -159,6 +161,7 @@ public static class SignPatches {
 		return false;
 	}
 
+	/// <summary>Refreshes sign visuals after multiplayer Thing sync completes.</summary>
 	internal static void HandleOnFinishedThingSync(Structure owner) {
 		if (owner == null) return;
 		SignController controller = owner.GetComponent<SignController>();
@@ -170,6 +173,7 @@ public static class SignPatches {
 		controller.RefreshVisuals();
 	}
 
+	/// <summary>Restores saved sign state onto <paramref name="device"/>'s <see cref="SignController"/>.</summary>
 	internal static void HandleDeserializeSave(Device device, ThingSaveData savedData) {
 		if (device == null) return;
 		SignController controller = device.GetComponent<SignController>();
@@ -256,10 +260,13 @@ public static class SignPatches {
 
 	// --- Save / Load & Multiplayer Join Sync ---
 
+	private static bool UsesEmbeddedPersistence(Thing thing) =>
+		ModularConsoleCompat.IsModularLabel(thing) || LabelSurfaceRegistry.IsRegistered(thing);
+
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Structure), nameof(Structure.SerializeSave))]
 	private static bool SerializeSavePrefix(Structure __instance, ref ThingSaveData __result) {
-		if (__instance is Device && !ModularConsoleCompat.IsModularLabel(__instance) && __instance.GetComponent<SignController>() != null) {
+		if (__instance is Device && !UsesEmbeddedPersistence(__instance) && __instance.GetComponent<SignController>() != null) {
 			ThingSaveData savedData = new SignSaveData();
 			__instance.InitialiseSaveData(ref savedData);
 			__result = savedData;
@@ -271,37 +278,10 @@ public static class SignPatches {
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Structure), nameof(Structure.InitialiseSaveData))]
 	private static void InitialiseSaveDataPostfix(Structure __instance, ref ThingSaveData savedData) {
-		if (__instance is Device && !ModularConsoleCompat.IsModularLabel(__instance) && savedData is SignSaveData data) {
+		if (__instance is Device && !UsesEmbeddedPersistence(__instance) && savedData is SignSaveData data) {
 			SignController controller = __instance.GetComponent<SignController>();
 			if (controller != null) {
 				SignSerialization.WriteToSaveData(controller, data);
-			}
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SerializeOnJoin))]
-	private static void SerializeOnJoinPostfix(Thing __instance, RocketBinaryWriter writer) {
-		if (__instance is Device && !ModularConsoleCompat.IsModularLabel(__instance)) {
-			SignController controller = __instance.GetComponent<SignController>();
-			if (controller != null) {
-				SignSerialization.WriteJoinStream(controller, writer);
-			}
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.DeserializeOnJoin))]
-	private static void DeserializeOnJoinPostfix(Thing __instance, RocketBinaryReader reader) {
-		if (__instance is Device device && !ModularConsoleCompat.IsModularLabel(device)) {
-			SignController controller = device.GetComponent<SignController>();
-			if (controller == null && (device is Label || CableLabelsCompat.IsCableLabel(device))) {
-				AttachStripLabel(device, force: true);
-				controller = device.GetComponent<SignController>();
-			}
-			if (controller != null) {
-				SignSerialization.ReadJoinStream(controller, reader);
-				controller.RefreshVisuals();
 			}
 		}
 	}

@@ -7,8 +7,8 @@ using Assets.Scripts.Objects;
 using Cysharp.Threading.Tasks;
 using LaunchPadBooster.Networking;
 using Signage.Config;
+using Signage.Icons;
 using Signage.Pictures;
-using UnityEngine;
 
 namespace Signage.Networking.Messages;
 
@@ -22,6 +22,7 @@ public sealed class PictureSetMessage : INetworkMessage {
 	public string ImageHash;
 	public float DecalScale = 1f;
 
+	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
 		writer.WriteInt64(ThingId);
 		writer.WriteByte(SourceKind);
@@ -30,6 +31,7 @@ public sealed class PictureSetMessage : INetworkMessage {
 		writer.WriteSingle(DecalScale > 0f ? DecalScale : 1f);
 	}
 
+	/// <inheritdoc />
 	public void Deserialize(RocketBinaryReader reader) {
 		ThingId = reader.ReadInt64();
 		SourceKind = reader.ReadByte();
@@ -38,6 +40,7 @@ public sealed class PictureSetMessage : INetworkMessage {
 		DecalScale = reader.ReadSingle();
 	}
 
+	/// <inheritdoc />
 	public void Process(long hostId) {
 		PictureFrame frame = Thing.Find<PictureFrame>(ThingId);
 		PictureFrameController controller = frame != null ? frame.GetComponent<PictureFrameController>() : null;
@@ -47,8 +50,8 @@ public sealed class PictureSetMessage : INetworkMessage {
 		SourceKind = (byte)kind;
 		if (kind == PictureSourceKind.CustomBlob) {
 			if (!PictureSanitizer.IsValidHash(ImageHash)) return;
-			if (NetworkManager.IsServer && (!SignageConfig.AllowCustomUploads.Value || !PictureCache.HasCachedBlob(ImageHash))) {
-				SignagePlugin.Log?.LogWarning($"Rejected PictureSetMessage from {hostId}: blob {ImageHash} not present on server.");
+			if (NetworkManager.IsServer && (!SignageConfig.IsConnectionAllowedToUpload(hostId) || !PictureCache.HasCachedBlob(ImageHash))) {
+				SignagePlugin.Log?.LogWarning($"Rejected PictureSetMessage from {hostId}: not permitted or blob {ImageHash} not present on server.");
 				Client sender = Client.Find(hostId);
 				if (sender != null) {
 					new PictureSetMessage {
@@ -69,6 +72,10 @@ public sealed class PictureSetMessage : INetworkMessage {
 
 		if (kind == PictureSourceKind.CustomBlob) {
 			controller.SetCustomBlob(ImageHash, broadcast: false);
+		} else if (kind == PictureSourceKind.ModArtwork) {
+			string cleanKey = IconRegistry.SanitizeKey(ImageHash);
+			if (string.IsNullOrEmpty(cleanKey)) return;
+			controller.SetModArtwork(cleanKey, broadcast: false);
 		} else {
 			controller.SetBuiltinPicture(BuiltinIndex, broadcast: false);
 		}
@@ -92,16 +99,19 @@ public sealed class PictureBlobUploadRpc : INetworkRPC {
 	public bool Accepted;
 	public string Error;
 
+	/// <inheritdoc />
 	public void SerializeCall(RocketBinaryWriter writer) {
 		writer.WriteString(ImageHash ?? string.Empty);
 		SignageNetwork.WriteByteArray(writer, Bytes);
 	}
 
+	/// <inheritdoc />
 	public void DeserializeCall(RocketBinaryReader reader) {
 		ImageHash = reader.ReadString() ?? string.Empty;
 		Bytes = SignageNetwork.ReadByteArray(reader, PictureSanitizer.MaxProtocolUploadBytes);
 	}
 
+	/// <inheritdoc />
 	public UniTask ProcessCall(long clientId) {
 		if (!NetworkManager.IsServer) {
 			Accepted = false;
@@ -109,17 +119,19 @@ public sealed class PictureBlobUploadRpc : INetworkRPC {
 			return UniTask.CompletedTask;
 		}
 
-		if (!SignageConfig.AllowCustomUploads.Value) {
-			SignagePlugin.Log?.LogWarning($"Rejected upload from {clientId}: AllowCustomUploads is disabled.");
+		if (!SignageConfig.IsConnectionAllowedToUpload(clientId)) {
+			SignagePlugin.Log?.LogWarning($"Rejected upload from {clientId}: not permitted under CustomUploadMode={SignageConfig.CustomUploadMode.Value}.");
 			Accepted = false;
-			Error = "Custom image uploads are disabled on this server.";
+			Error = SignageConfig.CustomUploadMode.Value == CustomUploadMode.Disabled
+				? "Custom uploads disabled on this server."
+				: "Not permitted to upload custom images.";
 			return UniTask.CompletedTask;
 		}
 
 		if (!SignageNetwork.CheckUploadRateLimit(clientId)) {
 			SignagePlugin.Log?.LogWarning($"Rate-limited picture upload from {clientId}.");
 			Accepted = false;
-			Error = "Upload rate limit reached. Try again shortly.";
+			Error = "Upload rate limit reached.";
 			return UniTask.CompletedTask;
 		}
 
@@ -139,11 +151,13 @@ public sealed class PictureBlobUploadRpc : INetworkRPC {
 		return UniTask.CompletedTask;
 	}
 
+	/// <inheritdoc />
 	public void SerializeResult(RocketBinaryWriter writer) {
 		writer.WriteBoolean(Accepted);
 		writer.WriteString(Error ?? string.Empty);
 	}
 
+	/// <inheritdoc />
 	public void DeserializeResult(RocketBinaryReader reader) {
 		Accepted = reader.ReadBoolean();
 		Error = reader.ReadString() ?? string.Empty;
@@ -159,14 +173,17 @@ public sealed class PictureBlobFetchRpc : INetworkRPC {
 	public bool Found;
 	public byte[] Bytes;
 
+	/// <inheritdoc />
 	public void SerializeCall(RocketBinaryWriter writer) {
 		writer.WriteString(ImageHash ?? string.Empty);
 	}
 
+	/// <inheritdoc />
 	public void DeserializeCall(RocketBinaryReader reader) {
 		ImageHash = reader.ReadString() ?? string.Empty;
 	}
 
+	/// <inheritdoc />
 	public UniTask ProcessCall(long clientId) {
 		if (!NetworkManager.IsServer || !PictureSanitizer.IsValidHash(ImageHash)) {
 			Found = false;
@@ -185,6 +202,7 @@ public sealed class PictureBlobFetchRpc : INetworkRPC {
 		return UniTask.CompletedTask;
 	}
 
+	/// <inheritdoc />
 	public void SerializeResult(RocketBinaryWriter writer) {
 		writer.WriteBoolean(Found);
 		if (Found) {
@@ -192,8 +210,39 @@ public sealed class PictureBlobFetchRpc : INetworkRPC {
 		}
 	}
 
+	/// <inheritdoc />
 	public void DeserializeResult(RocketBinaryReader reader) {
 		Found = reader.ReadBoolean();
 		Bytes = Found ? SignageNetwork.ReadByteArray(reader, PictureSanitizer.MaxProtocolUploadBytes) : null;
+	}
+}
+
+/// <summary>
+/// Server-to-client message pushing a client's effective custom picture upload permission and limits
+/// so the Picture Picker UI updates live whenever server mode or access lists change.
+/// </summary>
+public sealed class PicturePolicyMessage : INetworkMessage {
+	public bool AllowCustomUploads;
+	public int MaxUploadBytes;
+	public int MaxTextureDimension;
+
+	/// <inheritdoc />
+	public void Serialize(RocketBinaryWriter writer) {
+		writer.WriteBoolean(AllowCustomUploads);
+		writer.WriteInt32(MaxUploadBytes);
+		writer.WriteInt32(MaxTextureDimension);
+	}
+
+	/// <inheritdoc />
+	public void Deserialize(RocketBinaryReader reader) {
+		AllowCustomUploads = reader.ReadBoolean();
+		MaxUploadBytes = reader.ReadInt32();
+		MaxTextureDimension = reader.ReadInt32();
+	}
+
+	/// <inheritdoc />
+	public void Process(long hostId) {
+		if (NetworkManager.IsServer) return;
+		SignageConfig.ApplyServerPicturePolicy(AllowCustomUploads, MaxUploadBytes, MaxTextureDimension);
 	}
 }

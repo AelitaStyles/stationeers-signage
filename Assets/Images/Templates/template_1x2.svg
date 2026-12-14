@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="2048" height="1024" viewBox="0 0 2048 1024">
+	<title>Signage 1x2 Template (Wide Signs &amp; Consoles)</title>
+	<desc>2048x1024 (2:1) artwork template for 1x2 Wide Signs (Standard, Backlit, Flag) and 1x2 Wide Consoles (2.36:1 Cover-cropped). Hide all "Guides - *" layers before exporting to PNG.</desc>
+
+	<!-- Draw artwork on this layer -->
+	<g id="layer-artwork" inkscape:groupmode="layer" inkscape:label="Artwork">
+		<rect id="canvas-background" x="0" y="0" width="2048" height="1024" fill="#181c22" />
+	</g>
+
+	<!-- Sign Cutout: 1x2 Standard / Backlit / Flag Sign (r = 118 px, bottom casing notch 648x43 px) -->
+	<g id="layer-sign-cutout" inkscape:groupmode="layer" inkscape:label="Guides - Sign Cutout (Hide on Export)" sodipodi:insensitive="true">
+		<path id="sign-cutout-mask"
+		      fill="#ff4d4d" fill-opacity="0.22" fill-rule="evenodd"
+		      d="M 0 0 H 2048 V 1024 H 0 Z
+		         M 118 0 H 1930 A 118 118 0 0 1 2048 118 V 906 A 118 118 0 0 1 1930 1024
+		         H 1348 L 1282 981 H 766 L 700 1024 H 118
+		         A 118 118 0 0 1 0 906 V 118 A 118 118 0 0 1 118 0 Z" />
+		<path id="sign-cutout-outline"
+		      fill="none" stroke="#ff5c5c" stroke-width="3"
+		      d="M 118 0 H 1930 A 118 118 0 0 1 2048 118 V 906 A 118 118 0 0 1 1930 1024
+		         H 1348 L 1282 981 H 766 L 700 1024 H 118
+		         A 118 118 0 0 1 0 906 V 118 A 118 118 0 0 1 118 0 Z" />
+	</g>
+
+	<!-- Console Cutout: 1x2 Wide StructureConsole1x2 (2.36:1 Cover crop -> y=79..945, 2048x866, r = 102 px) -->
+	<g id="layer-console-cutout" inkscape:groupmode="layer" inkscape:label="Guides - Console Cutout (Hide on Export)" sodipodi:insensitive="true">
+		<path id="console-cutout-mask"
+		      fill="#38bdf8" fill-opacity="0.18" fill-rule="evenodd"
+		      d="M 0 0 H 2048 V 1024 H 0 Z
+		         M 102 79 H 1946 A 102 102 0 0 1 2048 181 V 843 A 102 102 0 0 1 1946 945
+		         H 102 A 102 102 0 0 1 0 843 V 181 A 102 102 0 0 1 102 79 Z" />
+		<rect id="console-cutout-outline"
+		      x="0" y="79" width="2048" height="866" rx="102" ry="102"
+		      fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="14 8" />
+	</g>
+
+	<!-- Safe Area: Clear of both 1x2 Sign and 1x2 Console cutouts plus margin (80 px L/R, 128 px T/B -> 1888x768) -->
+	<g id="layer-safe-area" inkscape:groupmode="layer" inkscape:label="Guides - Safe Area (Hide on Export)" sodipodi:insensitive="true">
+		<rect id="safe-area-rect"
+		      x="80" y="128" width="1888" height="768"
+		      fill="none" stroke="#4ade80" stroke-width="3" stroke-dasharray="12 8" />
+		<!-- Subtle centre crosshairs -->
+		<line x1="1024" y1="128" x2="1024" y2="896" stroke="#4ade80" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="6 10" />
+		<line x1="80" y1="512" x2="1968" y2="512" stroke="#4ade80" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="6 10" />
+	</g>
+
+	<!-- Legend / Annotations -->
+	<g id="layer-legend" inkscape:groupmode="layer" inkscape:label="Guides - Legend (Hide on Export)" sodipodi:insensitive="true"
+	   font-family="sans-serif" font-size="18" fill="#e2e8f0">
+		<rect x="104" y="148" width="560" height="148" rx="8" fill="#0f172a" fill-opacity="0.82" stroke="#334155" stroke-width="1.5" />
+		<text x="122" y="178" font-weight="bold" font-size="20" fill="#f8fafc">Signage 1x2 Template (2048 x 1024)</text>
+
+		<line x1="122" y1="204" x2="162" y2="204" stroke="#ff5c5c" stroke-width="3" />
+		<text x="174" y="210" font-size="15">1x2 Sign cutout (r=118, bottom notch 43 px)</text>
+
+		<line x1="122" y1="232" x2="162" y2="232" stroke="#38bdf8" stroke-width="3" stroke-dasharray="10 6" />
+		<text x="174" y="238" font-size="15">1x2 Console cutout (2.36:1 Cover crop 79 px T/B, r=102)</text>
+
+		<line x1="122" y1="260" x2="162" y2="260" stroke="#4ade80" stroke-width="3" stroke-dasharray="10 6" />
+		<text x="174" y="266" font-size="15">Safe area: 1888 x 768 (inset 80 L/R, 128 T/B)</text>
+
+		<text x="1024" y="48" text-anchor="middle" font-size="14" fill="#7dd3fc">1x2 Console Cover crop (79 px top &amp; bottom; visible on 1x2 Signs)</text>
+		<text x="1024" y="968" text-anchor="middle" font-size="14" fill="#fca5a5">Sign bottom casing notch (43 px)</text>
+	</g>
+</svg>

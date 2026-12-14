@@ -32,6 +32,7 @@ public static class SignCasingAtlas {
 
 	private static readonly Dictionary<(int colorIndex, BatteryLedState led), Material> CachedMaterials = new();
 
+	/// <summary>Caches the shared vanilla sign casing material as the base template for recolouring.</summary>
 	internal static void RegisterBaseMaterial(Material mat) {
 		if (_baseCasingMaterial == null && mat != null) {
 			_baseCasingMaterial = mat;
@@ -62,6 +63,7 @@ public static class SignCasingAtlas {
 		_baseAtlasHeight = 0;
 	}
 
+	/// <summary>Returns whether <paramref name="mat"/> uses Stationeers' 2:1 sign casing colour atlas.</summary>
 	internal static bool IsCasingAtlasMaterial(Material mat) {
 		if (mat == null) return false;
 		if (mat.mainTexture != null) {
@@ -78,6 +80,7 @@ public static class SignCasingAtlas {
 			mat.name.IndexOf("colour", StringComparison.OrdinalIgnoreCase) >= 0
 			|| mat.name.IndexOf("color", StringComparison.OrdinalIgnoreCase) >= 0
 			|| mat.name.IndexOf("casing", StringComparison.OrdinalIgnoreCase) >= 0
+			|| mat.name.IndexOf("frame", StringComparison.OrdinalIgnoreCase) >= 0
 		);
 	}
 

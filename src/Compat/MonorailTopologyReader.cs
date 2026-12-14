@@ -9,6 +9,7 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Motherboards;
 using Assets.Scripts.Objects.Pipes;
 using HarmonyLib;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Compat;
@@ -97,13 +98,11 @@ public static class MonorailTopologyReader {
 		if (_resolved) return true;
 		if (!MonorailCompat.IsInstalled) return false;
 
-		Type routeMgr = AccessTools.TypeByName("TrainMod.TrainRouteManager");
-		Type trainNet = AccessTools.TypeByName("TrainMod.TrainNetwork");
-		Type trainRoute = AccessTools.TypeByName("TrainMod.TrainRoute");
-		Type routeJunc = AccessTools.TypeByName("TrainMod.TrainRouteJunction");
-		Type trainDock = AccessTools.TypeByName("TrainMod.TrainDock");
-
-		if (routeMgr == null || trainNet == null || trainRoute == null || routeJunc == null || trainDock == null) {
+		if (!SoftModCompat.TryFindType("TrainMod.TrainRouteManager", out Type routeMgr)
+			|| !SoftModCompat.TryFindType("TrainMod.TrainNetwork", out Type trainNet)
+			|| !SoftModCompat.TryFindType("TrainMod.TrainRoute", out Type trainRoute)
+			|| !SoftModCompat.TryFindType("TrainMod.TrainRouteJunction", out Type routeJunc)
+			|| !SoftModCompat.TryFindType("TrainMod.TrainDock", out Type trainDock)) {
 			return false;
 		}
 
@@ -159,7 +158,7 @@ public static class MonorailTopologyReader {
 						long refId = _rjRefIdField != null ? Convert.ToInt64(_rjRefIdField.GetValue(rj)) : 0L;
 						object juncObj = _rjJunctionField?.GetValue(rj);
 						Thing thing = juncObj as Thing;
-						if (thing == null || thing.BeingDestroyed) continue;
+						if (!thing.IsAlive()) continue;
 
 						string name = !string.IsNullOrWhiteSpace(thing.CustomName)
 							? thing.CustomName
@@ -203,7 +202,7 @@ public static class MonorailTopologyReader {
 				if (_dockListField.GetValue(net) is not IEnumerable docks) continue;
 
 				foreach (object dockObj in docks) {
-					if (dockObj is not Thing dockThing || dockThing == null || dockThing.BeingDestroyed) continue;
+					if (dockObj is not Thing dockThing || !dockThing.IsAlive()) continue;
 					if (!seenTrainIds.Add(dockThing.ReferenceId)) continue;
 
 					object moveNet = _dockMovementNetProp?.GetValue(dockObj) ?? net;
@@ -252,17 +251,12 @@ public static class MonorailTopologyReader {
 	/// Returns true when a cached Mon-O-Rail <c>ITrainJunction</c> object is non-null and has not been
 	/// destroyed by Unity or marked <see cref="Thing.BeingDestroyed"/>.
 	/// </summary>
-	public static bool IsJunctionAlive(object junctionObject) {
-		if (junctionObject == null) return false;
-		if (junctionObject is UnityEngine.Object unityObj && unityObj == null) return false;
-		if (junctionObject is Thing thing && thing.BeingDestroyed) return false;
-		return true;
-	}
+	public static bool IsJunctionAlive(object junctionObject) => ThingLifetime.IsAlive(junctionObject);
 
 	/// <summary>
 	/// Queries live inbound/boarding trains for the given watched stations using Mon-O-Rail's own
 	/// <c>TrainDock.IsTargetingJunction</c>, <c>IsParkedAtJunction</c>, <c>IsIdle</c>, and native
-	/// <c>LogicType(224)</c> track-following ETA — matching Mon-O-Rail's built-in ETA screens.
+	/// <c>LogicType(224)</c> track-following ETA, matching Mon-O-Rail's built-in ETA screens.
 	/// </summary>
 	public static List<InboundArrivalInfo> ReadInboundArrivals(IReadOnlyDictionary<long, object> watchedJunctions) {
 		List<InboundArrivalInfo> results = new();
@@ -280,7 +274,7 @@ public static class MonorailTopologyReader {
 				if (_dockListField.GetValue(net) is not IEnumerable docks) continue;
 
 				foreach (object dockObj in docks) {
-					if (dockObj is not Device dockDevice || dockDevice == null || dockDevice.BeingDestroyed) continue;
+					if (dockObj is not Device dockDevice || !dockDevice.IsAlive()) continue;
 					if (!seenTrainIds.Add(dockDevice.ReferenceId)) continue;
 
 					double etaSec = dockDevice.GetLogicValue(TrainEtaLogicType);

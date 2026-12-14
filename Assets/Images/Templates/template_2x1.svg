@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+     width="868" height="2048" viewBox="0 0 868 2048">
+	<title>Signage 2x1 Console Template (Tall Console)</title>
+	<desc>868x2048 (1:2.36 native aspect) artwork template for 2x1 Tall Consoles (StructureConsole2x1). Hide all "Guides - *" layers before exporting to PNG.</desc>
+
+	<!-- Draw artwork on this layer -->
+	<g id="layer-artwork" inkscape:groupmode="layer" inkscape:label="Artwork">
+		<rect id="canvas-background" x="0" y="0" width="868" height="2048" fill="#181c22" />
+	</g>
+
+	<!-- Console Cutout: 2x1 Tall StructureConsole2x1 (bezel inset 6x4 px, r = 101 px) -->
+	<g id="layer-console-cutout" inkscape:groupmode="layer" inkscape:label="Guides - Console Cutout (Hide on Export)" sodipodi:insensitive="true">
+		<path id="console-cutout-mask"
+		      fill="#38bdf8" fill-opacity="0.20" fill-rule="evenodd"
+		      d="M 0 0 H 868 V 2048 H 0 Z
+		         M 107 4 H 761 A 101 101 0 0 1 862 105 V 1943 A 101 101 0 0 1 761 2044
+		         H 107 A 101 101 0 0 1 6 1943 V 105 A 101 101 0 0 1 107 4 Z" />
+		<rect id="console-cutout-outline"
+		      x="6" y="4" width="856" height="2040" rx="101" ry="101"
+		      fill="none" stroke="#38bdf8" stroke-width="3" stroke-dasharray="14 8" />
+	</g>
+
+	<!-- Safe Area: Clear of 2x1 Console rounded corners plus margin (56 px all sides -> 756x1936) -->
+	<g id="layer-safe-area" inkscape:groupmode="layer" inkscape:label="Guides - Safe Area (Hide on Export)" sodipodi:insensitive="true">
+		<rect id="safe-area-rect"
+		      x="56" y="56" width="756" height="1936"
+		      fill="none" stroke="#4ade80" stroke-width="3" stroke-dasharray="12 8" />
+		<!-- Subtle centre crosshairs -->
+		<line x1="434" y1="56" x2="434" y2="1992" stroke="#4ade80" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="6 10" />
+		<line x1="56" y1="1024" x2="812" y2="1024" stroke="#4ade80" stroke-opacity="0.25" stroke-width="1.5" stroke-dasharray="6 10" />
+	</g>
+
+	<!-- Legend / Annotations -->
+	<g id="layer-legend" inkscape:groupmode="layer" inkscape:label="Guides - Legend (Hide on Export)" sodipodi:insensitive="true"
+	   font-family="sans-serif" font-size="18" fill="#e2e8f0">
+		<rect x="76" y="76" width="520" height="120" rx="8" fill="#0f172a" fill-opacity="0.82" stroke="#334155" stroke-width="1.5" />
+		<text x="94" y="106" font-weight="bold" font-size="20" fill="#f8fafc">Signage 2x1 Console Template (868 x 2048)</text>
+
+		<line x1="94" y1="132" x2="134" y2="132" stroke="#38bdf8" stroke-width="3" stroke-dasharray="10 6" />
+		<text x="146" y="138" font-size="15">2x1 Console cutout (r=101, bezel 6x4 px)</text>
+
+		<line x1="94" y1="160" x2="134" y2="160" stroke="#4ade80" stroke-width="3" stroke-dasharray="10 6" />
+		<text x="146" y="166" font-size="15">Safe area: 756 x 1936 (inset 56 px all sides)</text>
+	</g>
+</svg>

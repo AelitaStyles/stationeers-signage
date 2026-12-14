@@ -8,6 +8,7 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
 using HarmonyLib;
 using Signage.Patches;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Compat;
@@ -49,8 +50,7 @@ public static class CableLabelsCompat {
 	public static void TryInstall(Harmony harmony) {
 		if (_installed || harmony == null) return;
 
-		Type targetType = AccessTools.TypeByName("CableLabels.CableLabel");
-		if (targetType == null) return;
+		if (!SoftModCompat.TryFindType("CableLabels.CableLabel", out Type targetType)) return;
 
 		_cableLabelType = targetType;
 		_meshRendererField = AccessTools.Field(targetType, "MeshRenderer");
@@ -59,12 +59,13 @@ public static class CableLabelsCompat {
 
 		try {
 			Type holder = typeof(CableLabelsCompat);
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "Awake"), postfix: nameof(CableLabelAwakePostfix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.DeclaredMethod(targetType, "ChangeText", new[] { typeof(string) }), prefix: nameof(CableLabelChangeTextPrefix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.DeclaredMethod(targetType, "Draw", new[] { typeof(string) }), prefix: nameof(CableLabelDrawPrefix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(CableLabelOnRenamedPrefix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "OnFinishedThingSync"), postfix: nameof(CableLabelOnFinishedSyncPostfix));
-			CompatPatchUtility.PatchIfFound(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(CableLabelDeserializeSavePostfix));
+			Action<string> warn = msg => SignagePlugin.Log?.LogWarning(msg);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "Awake"), postfix: nameof(CableLabelAwakePostfix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.DeclaredMethod(targetType, "ChangeText", new[] { typeof(string) }), prefix: nameof(CableLabelChangeTextPrefix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.DeclaredMethod(targetType, "Draw", new[] { typeof(string) }), prefix: nameof(CableLabelDrawPrefix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(CableLabelOnRenamedPrefix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "OnFinishedThingSync"), postfix: nameof(CableLabelOnFinishedSyncPostfix), logWarning: warn);
+			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(CableLabelDeserializeSavePostfix), logWarning: warn);
 
 			_installed = true;
 			SignagePlugin.Log?.LogInfo("Cable Labels detected: enabled CableLabel support.");

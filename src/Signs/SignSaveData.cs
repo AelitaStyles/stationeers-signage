@@ -14,8 +14,12 @@ public class SignSaveData : StructureSaveData {
 	[XmlElement]
 	public bool FrontEnabled = true;
 
+	/// <summary>Legacy v1.x numeric icon ID; migrated to <see cref="FrontIconKey"/> on load.</summary>
 	[XmlElement]
 	public int FrontIconId;
+
+	[XmlElement]
+	public string FrontIconKey = string.Empty;
 
 	[XmlElement]
 	public int FrontArrow;
@@ -35,8 +39,12 @@ public class SignSaveData : StructureSaveData {
 	[XmlElement]
 	public bool BackEnabled = true;
 
+	/// <summary>Legacy v1.x numeric icon ID; migrated to <see cref="BackIconKey"/> on load.</summary>
 	[XmlElement]
 	public int BackIconId;
+
+	[XmlElement]
+	public string BackIconKey = string.Empty;
 
 	[XmlElement]
 	public int BackArrow;

@@ -3,229 +3,241 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Reflection;
-using Signage.Prefabs;
+using System.Text;
 using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Icons;
 
 /// <summary>
-/// Built-in monochrome sign icons backed by embedded PNGs (plus the procedural Line Circle badge).
-/// </summary>
-public enum SignIconId {
-	None = 0,
-	Airlock = 8,
-	Battery = 12,
-	Storage = 13,
-	Food = 14,
-	Workshop = 15,
-	Info = 21,
-	Recycle = 22,
-	EvaSuit = 26,
-	Circle = 28,
-
-	// ISO 7010 Emergency & Safe Condition (E*)
-	IsoE001 = 100,
-	IsoE003 = 101,
-	IsoE007 = 102,
-	IsoE015 = 103,
-	IsoE020 = 104,
-	IsoE021 = 105,
-	IsoE029 = 106,
-	IsoE031 = 107,
-	IsoE049 = 108,
-	IsoE059 = 109,
-	IsoE074 = 110,
-
-	// ISO 7010 Fire Safety (F*)
-	IsoF001 = 120,
-	IsoF005 = 121,
-	IsoF014 = 122,
-
-	// ISO 7010 Mandatory Action (M*)
-	IsoM001 = 130,
-	IsoM011 = 131,
-	IsoM014 = 132,
-	IsoM015 = 133,
-	IsoM017 = 134,
-	IsoM024 = 135,
-	IsoM028 = 136,
-	IsoM030 = 137,
-	IsoM037 = 138,
-	IsoM047 = 139,
-
-	// ISO 7010 Prohibition (P*)
-	IsoP001 = 150,
-	IsoP003 = 151,
-	IsoP004 = 152,
-	IsoP005 = 153,
-	IsoP020 = 154,
-	IsoP022 = 155,
-	IsoP023 = 156,
-	IsoP024 = 157,
-	IsoP031 = 158,
-	IsoP048 = 159,
-	IsoP071 = 160,
-	IsoP072 = 161,
-	IsoP080 = 162,
-
-	// ISO 7010 Warning (W*)
-	IsoW001 = 170,
-	IsoW002 = 171,
-	IsoW003 = 172,
-	IsoW007 = 173,
-	IsoW008 = 174,
-	IsoW009 = 175,
-	IsoW010 = 176,
-	IsoW012 = 177,
-	IsoW016 = 178,
-	IsoW018 = 179,
-	IsoW020 = 180,
-	IsoW021 = 181,
-	IsoW026 = 182,
-	IsoW029 = 183,
-	IsoW041 = 184,
-	IsoW070 = 185,
-	IsoW071 = 186,
-	IsoW079 = 187,
-	IsoW080 = 188,
-
-	// Bare monochrome ISO inner symbols (no triangle / ring)
-	BareToxic = 201,
-	BareTrash = 207,
-
-	// ISO 7001 Public Information Symbols
-	IsoBp003 = 300,
-	IsoBp008 = 301,
-	IsoCf002 = 302,
-	IsoCf003 = 303,
-	IsoCf005 = 304,
-	IsoCf006 = 305,
-	IsoCf007 = 306,
-	IsoCf008 = 307,
-	IsoCf010 = 308,
-	IsoCf020 = 309,
-	IsoPf002 = 310,
-	IsoPf003 = 311,
-	IsoPf008 = 312,
-	IsoPf010 = 313,
-	IsoPf014 = 314,
-	IsoPf019 = 315,
-	IsoPf021 = 316,
-	IsoPf025 = 317,
-	IsoPf037 = 318,
-	IsoPf054 = 319,
-	IsoPf077 = 320,
-	IsoPf078 = 321,
-	IsoSa004 = 322,
-	IsoTc001 = 323,
-	IsoTc018 = 324,
-	IsoTf019 = 325,
-	IsoTf037 = 326,
-	IsoTf044 = 327,
-	IsoPf020 = 328,
-	IsoPf032 = 329,
-
-	// Stationeers Base Systems & Vehicles
-	Solar = 400,
-	Wind = 401,
-	Generator = 402,
-	Foundry = 403,
-	Ingots = 404,
-	Mine = 405,
-	Factory = 406,
-	LaunchTower = 407,
-	Atmospherics = 408,
-	PipeValve = 409,
-	WaterTreatment = 410,
-	BlastDoor = 411,
-	Lockers = 412,
-	VehicleBay = 413,
-	LogicChip = 414,
-	MonorailPassenger = 415,
-	MonorailCargo = 416,
-	Shuttle = 417,
-	Rover = 418,
-	CargoRover = 419,
-	Bike = 420,
-
-	// Stationeers Gases & Elements (Storage / Pipe Labels)
-	ChemO2 = 450,
-	ChemN2 = 451,
-	ChemCO2 = 452,
-	ChemH2 = 453,
-	ChemN2O = 454,
-	ChemH2O = 455,
-	ChemX = 456,
-	ChemFe = 457,
-	ChemCu = 458,
-	ChemAu = 459,
-	ChemSi = 460,
-	ChemAg = 461,
-	ChemNi = 462,
-	ChemPb = 463,
-	ChemCo = 464,
-	ChemU = 465,
-	ChemC = 466,
-	ChemHe = 467,
-	ChemO3 = 468,
-	ChemCH4 = 469,
-	ChemPW = 470,
-	ChemAlc = 471,
-	ChemSil = 472,
-	ChemNaCl = 473,
-	ChemHCl = 474,
-	ChemN2H4 = 475,
-	ChemAir = 476,
-	ChemGas = 477,
-
-	// Stationeers Alloys & Superalloys (3-letter uppercase codes to never collide with real elements)
-	ChemSteel = 480,
-	ChemInvar = 481,
-	ChemElectrum = 482,
-	ChemSolder = 483,
-	ChemConstantan = 484,
-	ChemAstroloy = 485,
-	ChemHastelloy = 486,
-	ChemInconel = 487,
-	ChemStellite = 488,
-	ChemWaspaloy = 489
-}
-
-/// <summary>
-/// ISO 3864 directional arrows used on wide signs, flag signs, and strip labels.
-/// </summary>
-public enum ArrowDirection {
-	None = 0,
-	Left = 1,
-	Right = 2,
-	Up = 3,
-	Down = 4,
-	UpLeft = 5,
-	UpRight = 6,
-	DownLeft = 7,
-	DownRight = 8
-}
-
-/// <summary>
 /// Lazy-loading registry for embedded monochrome sign icons, picker thumbnails, and arrows.
 /// </summary>
-public static class IconRegistry {
+public static partial class IconRegistry {
+	/// <summary>Namespace prefix used by Signage's built-in icons.</summary>
+	public const string BuiltinPrefix = "signage:";
+
+	/// <summary>Canonical key for the built-in line-badge circle icon.</summary>
+	public const string CircleKey = "signage:Circle";
+
+	/// <summary>Canonical key for the built-in running-person exit icon (mirrored horizontally on left arrows).</summary>
+	public const string IsoE001Key = "signage:IsoE001";
+
+	/// <summary>Canonical key for the default warning icon.</summary>
+	public const string IsoW001Key = "signage:IsoW001";
+
+	/// <summary>Canonical key for the information emblem icon.</summary>
+	public const string InfoKey = "signage:Info";
+
+	/// <summary>Canonical key for the passenger monorail emblem icon.</summary>
+	public const string MonorailPassengerKey = "signage:MonorailPassenger";
+
+	/// <summary>Maximum allowed length of an icon key.</summary>
+	public const int MaxKeyLength = 96;
+
 	public static readonly SignIconId[] AllIcons = (SignIconId[])Enum.GetValues(typeof(SignIconId));
 	public static readonly ArrowDirection[] AllArrows = (ArrowDirection[])Enum.GetValues(typeof(ArrowDirection));
 
-	private static readonly Dictionary<SignIconId, string> IconResourceNames = new();
+	private const string EmbeddedIconResourcePrefix = "Signage.Assets.Icons.";
+	private const string IconFilePrefix = "Icon_";
+	private const string ArrowFilePrefix = "Arrow_";
+
+	private sealed class BuiltinIconEntry {
+		public string ResourceName;
+		public bool IsProceduralCircle;
+		public string Label;
+		public string Keywords;
+	}
+
+	private sealed class CustomIconEntry {
+		public byte[] PngBytes;
+		public string Label;
+		public string Keywords;
+	}
+
+	// Legacy v1.x SignIconId <-> string key migration tables (used for old saves and IC10 numeric Setting values).
+	private static readonly Dictionary<SignIconId, string> LegacyKeysById = new();
+	private static readonly Dictionary<string, SignIconId> LegacyIdsByKey = new(StringComparer.Ordinal);
+	private static readonly List<string> LegacyKeyOrder = new();
+
+	// Unified built-in icon registry (auto-discovered from Assets/Icons/*.png plus procedural CircleKey).
+	private static readonly Dictionary<string, BuiltinIconEntry> BuiltinIcons = new(StringComparer.Ordinal);
+	private static readonly List<string> BuiltinKeyOrder = new();
+	private static readonly Dictionary<string, Texture2D> BuiltinIconTextures = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, Texture2D> BuiltinPickerThumbnails = new(StringComparer.Ordinal);
+
+	private static readonly Dictionary<string, CustomIconEntry> CustomIcons = new(StringComparer.Ordinal);
+	private static readonly List<string> CustomKeyOrder = new();
+	private static readonly Dictionary<string, Texture2D> CustomIconTextures = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, Texture2D> CustomPickerThumbnails = new(StringComparer.Ordinal);
+
 	private static readonly Dictionary<ArrowDirection, string> ArrowResourceNames = new();
-	private static readonly Dictionary<SignIconId, Texture2D> IconTextures = new();
-	private static readonly Dictionary<SignIconId, Texture2D> PickerThumbnails = new();
 	private static readonly Dictionary<ArrowDirection, Texture2D> ArrowTextures = new();
 	private static Assembly _assembly;
 	private static string[] _allResources;
 	private static bool _initialized;
 
+	static IconRegistry() {
+		foreach (SignIconId id in AllIcons) {
+			if (id == SignIconId.None) {
+				LegacyKeysById[id] = string.Empty;
+				continue;
+			}
+			string key = BuiltinPrefix + id;
+			LegacyKeysById[id] = key;
+			LegacyIdsByKey[key] = id;
+			LegacyKeyOrder.Add(key);
+		}
+	}
+
+	/// <summary>Migrates a legacy <see cref="SignIconId"/> to its canonical string key (empty string for <see cref="SignIconId.None"/>).</summary>
+	public static string ToKey(SignIconId id) =>
+		LegacyKeysById.TryGetValue(id, out string key) ? key : string.Empty;
+
+	/// <summary>Migrates a legacy v1.x integer <see cref="SignIconId"/> to its canonical string key.</summary>
+	public static string FromLegacyId(int legacyId) =>
+		legacyId > 0 && Enum.IsDefined(typeof(SignIconId), legacyId) ? ToKey((SignIconId)legacyId) : string.Empty;
+
+	/// <summary>Resolves the legacy numeric <see cref="SignIconId"/> for a canonical key (used by IC10 numeric Setting readback).</summary>
+	public static bool TryGetBuiltinId(string key, out SignIconId id) {
+		if (!string.IsNullOrEmpty(key) && LegacyIdsByKey.TryGetValue(key, out id)) {
+			return true;
+		}
+		id = SignIconId.None;
+		return false;
+	}
+
 	/// <summary>
-	/// Indexes embedded resource names only — actual PNG decoding is deferred lazily per icon on first use.
+	/// Validates and normalises an icon key. Returns empty string for blank or malformed keys.
+	/// Unknown syntactically valid custom keys (<c>namespace:name</c>) are preserved so saves
+	/// survive temporary removal of an icon-pack mod without losing data.
+	/// </summary>
+	public static string SanitizeKey(string raw) {
+		if (string.IsNullOrWhiteSpace(raw)) {
+			return string.Empty;
+		}
+		string trimmed = raw.Trim();
+		if (trimmed.Length > MaxKeyLength) {
+			trimmed = trimmed.Substring(0, MaxKeyLength);
+		}
+		if (LegacyIdsByKey.ContainsKey(trimmed)) {
+			return trimmed;
+		}
+		int colon = trimmed.IndexOf(':');
+		if (colon <= 0 || colon >= trimmed.Length - 1) {
+			return string.Empty;
+		}
+		for (int i = 0; i < trimmed.Length; i++) {
+			char c = trimmed[i];
+			if (char.IsControl(c) || c == '|' || c == ',' || char.IsWhiteSpace(c)) {
+				return string.Empty;
+			}
+		}
+		return trimmed;
+	}
+
+	/// <summary>Returns <c>true</c> if <paramref name="key"/> is currently registered (built-in or custom).</summary>
+	public static bool HasIcon(string key) {
+		if (string.IsNullOrEmpty(key)) return false;
+		Initialize();
+		return BuiltinIcons.ContainsKey(key) || CustomIcons.ContainsKey(key);
+	}
+
+	/// <summary>Total count of registered icons (built-in plus custom, excluding None).</summary>
+	public static int TotalIconCount {
+		get {
+			Initialize();
+			return BuiltinKeyOrder.Count + CustomKeyOrder.Count;
+		}
+	}
+
+	/// <summary>Enumerates all registered icon keys (built-in first, then custom mod icons).</summary>
+	public static IReadOnlyList<string> GetAllIconKeys() {
+		Initialize();
+		if (CustomKeyOrder.Count == 0) {
+			return BuiltinKeyOrder;
+		}
+		List<string> combined = new(BuiltinKeyOrder.Count + CustomKeyOrder.Count);
+		combined.AddRange(BuiltinKeyOrder);
+		combined.AddRange(CustomKeyOrder);
+		return combined;
+	}
+
+	/// <summary>
+	/// Registers a custom monochrome icon from PNG bytes under a namespaced key (e.g. <c>"mymod:reactor"</c>).
+	/// Safe to call on headless servers (decoding is deferred until rendered on a client).
+	/// </summary>
+	public static bool RegisterCustomIcon(string key, byte[] pngBytes, string displayLabel, string searchText = null) {
+		string cleanKey = SanitizeKey(key);
+		if (string.IsNullOrEmpty(cleanKey)
+			|| cleanKey.StartsWith(BuiltinPrefix, StringComparison.OrdinalIgnoreCase)
+			|| pngBytes == null
+			|| pngBytes.Length == 0) {
+			return false;
+		}
+
+		string label = string.IsNullOrWhiteSpace(displayLabel)
+			? cleanKey.Substring(cleanKey.IndexOf(':') + 1)
+			: displayLabel.Trim();
+		string keywords = string.IsNullOrWhiteSpace(searchText)
+			? $"{label} {cleanKey}".ToLowerInvariant()
+			: $"{label} {searchText} {cleanKey}".ToLowerInvariant();
+
+		byte[] copy = new byte[pngBytes.Length];
+		Buffer.BlockCopy(pngBytes, 0, copy, 0, pngBytes.Length);
+
+		bool isNew = !CustomIcons.ContainsKey(cleanKey);
+		CustomIcons[cleanKey] = new CustomIconEntry {
+			PngBytes = copy,
+			Label = label,
+			Keywords = keywords
+		};
+		if (isNew) {
+			CustomKeyOrder.Add(cleanKey);
+		}
+
+		if (CustomIconTextures.TryGetValue(cleanKey, out Texture2D oldTex) && oldTex != null) {
+			UnityEngine.Object.Destroy(oldTex);
+		}
+		CustomIconTextures.Remove(cleanKey);
+		if (CustomPickerThumbnails.TryGetValue(cleanKey, out Texture2D oldThumb) && oldThumb != null) {
+			UnityEngine.Object.Destroy(oldThumb);
+		}
+		CustomPickerThumbnails.Remove(cleanKey);
+		return true;
+	}
+
+	/// <summary>
+	/// Registers a custom monochrome icon from an existing <see cref="Texture2D"/>.
+	/// </summary>
+	public static bool RegisterCustomIcon(string key, Texture2D texture, string displayLabel, string searchText = null) {
+		if (texture == null) {
+			return false;
+		}
+		Texture2D readable = texture;
+		bool createdTemp = false;
+		if (!texture.isReadable) {
+			readable = TextureUtility.BlitToReadable(texture, texture.width, texture.height, mipChain: false, makeNoLongerReadable: false);
+			if (readable == null) {
+				return false;
+			}
+			createdTemp = true;
+		}
+
+		try {
+			byte[] png = ImageConversion.EncodeToPNG(readable);
+			return RegisterCustomIcon(key, png, displayLabel, searchText);
+		} finally {
+			if (createdTemp && readable != null) {
+				UnityEngine.Object.Destroy(readable);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Indexes all embedded icon and arrow resources automatically; PNG decoding is deferred lazily per icon on first use.
 	/// </summary>
 	public static void Initialize() {
 		if (_initialized) {
@@ -236,16 +248,6 @@ public static class IconRegistry {
 		_assembly = typeof(IconRegistry).Assembly;
 		_allResources = _assembly.GetManifestResourceNames();
 
-		foreach (SignIconId id in AllIcons) {
-			if (id == SignIconId.None || id == SignIconId.Circle) {
-				continue;
-			}
-			string match = FindResource(_allResources, $"Icon_{id}.png");
-			if (match != null) {
-				IconResourceNames[id] = match;
-			}
-		}
-
 		foreach (ArrowDirection dir in AllArrows) {
 			if (dir == ArrowDirection.None) {
 				continue;
@@ -255,107 +257,152 @@ public static class IconRegistry {
 				ArrowResourceNames[dir] = match;
 			}
 		}
+
+		DiscoverEmbeddedIcons();
+	}
+
+	private static void DiscoverEmbeddedIcons() {
+		BuiltinIcons.Clear();
+		BuiltinKeyOrder.Clear();
+
+		// Register the procedural transit line-badge circle icon.
+		(string circleLabel, string circleKeywords) = ResolveBuiltinMetadata(CircleKey, "Circle");
+		BuiltinIcons[CircleKey] = new BuiltinIconEntry {
+			IsProceduralCircle = true,
+			Label = circleLabel,
+			Keywords = circleKeywords
+		};
+
+		List<string> extraKeys = new();
+		if (_allResources != null && _allResources.Length > 0) {
+			string[] sorted = new string[_allResources.Length];
+			Array.Copy(_allResources, sorted, _allResources.Length);
+			Array.Sort(sorted, StringComparer.OrdinalIgnoreCase);
+
+			for (int i = 0; i < sorted.Length; i++) {
+				string res = sorted[i];
+				if (!res.StartsWith(EmbeddedIconResourcePrefix, StringComparison.OrdinalIgnoreCase)
+					|| !res.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) {
+					continue;
+				}
+
+				string fileName = res.Substring(EmbeddedIconResourcePrefix.Length);
+				if (fileName.StartsWith(ArrowFilePrefix, StringComparison.OrdinalIgnoreCase)) {
+					continue;
+				}
+
+				string stem = Path.GetFileNameWithoutExtension(fileName);
+				if (stem.StartsWith(IconFilePrefix, StringComparison.OrdinalIgnoreCase)) {
+					stem = stem.Substring(IconFilePrefix.Length);
+				}
+				if (string.IsNullOrWhiteSpace(stem)) continue;
+
+				StringBuilder cleanStem = new(stem.Length);
+				for (int c = 0; c < stem.Length; c++) {
+					char ch = stem[c];
+					cleanStem.Append(char.IsControl(ch) || ch == '|' || ch == ',' || char.IsWhiteSpace(ch) ? '_' : ch);
+				}
+
+				string key = SanitizeKey(BuiltinPrefix + cleanStem);
+				if (string.IsNullOrEmpty(key) || BuiltinIcons.ContainsKey(key)) {
+					continue;
+				}
+
+				(string label, string keywords) = ResolveBuiltinMetadata(key, stem);
+				BuiltinIcons[key] = new BuiltinIconEntry {
+					ResourceName = res,
+					Label = label,
+					Keywords = keywords
+				};
+
+				if (!LegacyIdsByKey.ContainsKey(key)) {
+					extraKeys.Add(key);
+				}
+			}
+		}
+
+		// Preserve curated ordering for catalogued icons, then append any newly added icons alphabetically.
+		for (int i = 0; i < LegacyKeyOrder.Count; i++) {
+			string key = LegacyKeyOrder[i];
+			if (BuiltinIcons.ContainsKey(key)) {
+				BuiltinKeyOrder.Add(key);
+			}
+		}
+		for (int i = 0; i < extraKeys.Count; i++) {
+			BuiltinKeyOrder.Add(extraKeys[i]);
+		}
+	}
+
+	private static (string Label, string Keywords) ResolveBuiltinMetadata(string key, string stem) {
+		if (LegacyIdsByKey.TryGetValue(key, out SignIconId legacyId) && IconCatalog.TryGetValue(legacyId, out var curated)) {
+			return curated;
+		}
+		string label = FormatAutoIconLabel(stem);
+		string keywords = $"{label} {stem} {key}".ToLowerInvariant();
+		return (label, keywords);
+	}
+
+	private static string FormatAutoIconLabel(string stem) {
+		if (string.IsNullOrWhiteSpace(stem)) return string.Empty;
+
+		StringBuilder sb = new(stem.Length + 8);
+		bool startOfWord = true;
+		for (int i = 0; i < stem.Length; i++) {
+			char ch = stem[i];
+			if (ch == '_' || ch == '-' || char.IsWhiteSpace(ch)) {
+				if (sb.Length > 0 && sb[sb.Length - 1] != ' ') {
+					sb.Append(' ');
+				}
+				startOfWord = true;
+				continue;
+			}
+
+			if (!startOfWord && char.IsUpper(ch) && i > 0) {
+				char prev = stem[i - 1];
+				bool prevLowerOrDigit = char.IsLower(prev) || char.IsDigit(prev);
+				bool nextLower = i + 1 < stem.Length && char.IsLower(stem[i + 1]);
+				if (prevLowerOrDigit || (char.IsUpper(prev) && nextLower)) {
+					sb.Append(' ');
+					startOfWord = true;
+				}
+			}
+
+			sb.Append(startOfWord ? char.ToUpperInvariant(ch) : ch);
+			startOfWord = false;
+		}
+
+		return sb.ToString().Trim();
 	}
 
 	/// <summary>
 	/// Destroys all lazily decoded icon, thumbnail, and arrow textures on plugin teardown.
 	/// </summary>
 	internal static void Shutdown() {
-		foreach (Texture2D tex in IconTextures.Values) {
+		foreach (Texture2D tex in BuiltinIconTextures.Values) {
 			if (tex != null) UnityEngine.Object.Destroy(tex);
 		}
-		IconTextures.Clear();
+		BuiltinIconTextures.Clear();
 
-		foreach (Texture2D tex in PickerThumbnails.Values) {
+		foreach (Texture2D tex in BuiltinPickerThumbnails.Values) {
 			if (tex != null) UnityEngine.Object.Destroy(tex);
 		}
-		PickerThumbnails.Clear();
+		BuiltinPickerThumbnails.Clear();
 
 		foreach (Texture2D tex in ArrowTextures.Values) {
 			if (tex != null) UnityEngine.Object.Destroy(tex);
 		}
 		ArrowTextures.Clear();
-	}
 
-	/// <summary>
-	/// Lazily decodes and caches the full-resolution readable icon texture for sign compositing.
-	/// </summary>
-	public static Texture2D GetIconTexture(SignIconId id) {
-		if (id == SignIconId.None) return null;
-		Initialize();
-		if (IconTextures.TryGetValue(id, out Texture2D cached)) {
-			return cached;
+		foreach (Texture2D tex in CustomIconTextures.Values) {
+			if (tex != null) UnityEngine.Object.Destroy(tex);
 		}
+		CustomIconTextures.Clear();
 
-		Texture2D tex = id == SignIconId.Circle
-			? CreateCircleIconTexture(128)
-			: (IconResourceNames.TryGetValue(id, out string res) ? LoadEmbeddedResource(_assembly, res, makeNoLongerReadable: false) : null);
-
-		IconTextures[id] = tex;
-		return tex;
-	}
-
-	/// <summary>
-	/// Lazily creates a 64x64 non-readable GPU thumbnail for the Sign Picker grid
-	/// so full-resolution icon textures are only decoded when placed on a sign.
-	/// </summary>
-	public static Texture2D GetPickerThumbnail(SignIconId id) {
-		if (id == SignIconId.None) return null;
-		Initialize();
-		if (PickerThumbnails.TryGetValue(id, out Texture2D cached)) {
-			return cached;
+		foreach (Texture2D tex in CustomPickerThumbnails.Values) {
+			if (tex != null) UnityEngine.Object.Destroy(tex);
 		}
-
-		Texture2D thumb;
-		if (id == SignIconId.Circle) {
-			thumb = CreateCircleIconTexture(64, makeNoLongerReadable: true);
-		} else if (IconTextures.TryGetValue(id, out Texture2D full) && full != null) {
-			thumb = DownsampleToGpuOnly(full, 64);
-		} else if (IconResourceNames.TryGetValue(id, out string res)) {
-			Texture2D temp = LoadEmbeddedResource(_assembly, res, makeNoLongerReadable: false);
-			if (temp != null) {
-				thumb = DownsampleToGpuOnly(temp, 64);
-				UnityEngine.Object.Destroy(temp);
-			} else {
-				thumb = null;
-			}
-		} else {
-			thumb = null;
-		}
-
-		PickerThumbnails[id] = thumb;
-		return thumb;
+		CustomPickerThumbnails.Clear();
 	}
-
-	/// <summary>
-	/// Lazily decodes and caches the requested arrow texture.
-	/// </summary>
-	public static Texture2D GetArrowTexture(ArrowDirection dir) {
-		if (dir == ArrowDirection.None) return null;
-		Initialize();
-		if (ArrowTextures.TryGetValue(dir, out Texture2D cached)) {
-			return cached;
-		}
-
-		Texture2D tex = ArrowResourceNames.TryGetValue(dir, out string res)
-			? LoadEmbeddedResource(_assembly, res, makeNoLongerReadable: false)
-			: null;
-		ArrowTextures[dir] = tex;
-		return tex;
-	}
-
-	/// <summary>
-	/// Mirrors a directional arrow horizontally for the reverse side of a projecting flag sign.
-	/// </summary>
-	public static ArrowDirection MirrorHorizontal(ArrowDirection dir) => dir switch {
-		ArrowDirection.Left => ArrowDirection.Right,
-		ArrowDirection.Right => ArrowDirection.Left,
-		ArrowDirection.UpLeft => ArrowDirection.UpRight,
-		ArrowDirection.UpRight => ArrowDirection.UpLeft,
-		ArrowDirection.DownLeft => ArrowDirection.DownRight,
-		ArrowDirection.DownRight => ArrowDirection.DownLeft,
-		_ => dir
-	};
 
 	private static readonly Dictionary<SignIconId, (string Label, string Keywords)> IconCatalog = new() {
 		[SignIconId.Airlock] = ("Airlock", "airlock cycle pressure door"),
@@ -535,81 +582,32 @@ public static class IconRegistry {
 	};
 
 	/// <summary>
-	/// Returns the human-readable label shown in the Sign Picker UI.
+	/// Returns the human-readable label shown in the Sign Picker UI for any icon key.
 	/// </summary>
-	public static string GetDisplayLabel(SignIconId id) =>
-		IconCatalog.TryGetValue(id, out var entry) ? entry.Label : id.ToString();
+	public static string GetDisplayLabel(string key) {
+		if (string.IsNullOrEmpty(key)) return "None";
+		Initialize();
+		if (BuiltinIcons.TryGetValue(key, out BuiltinIconEntry builtinEntry)) {
+			return builtinEntry.Label;
+		}
+		if (CustomIcons.TryGetValue(key, out CustomIconEntry entry)) {
+			return entry.Label;
+		}
+		return key;
+	}
 
 	/// <summary>
-	/// Returns lowercase search keywords used by the Sign Picker search bar.
+	/// Returns lowercase search keywords used by the Sign Picker search bar for any icon key.
 	/// </summary>
-	public static string GetSearchText(SignIconId id) =>
-		IconCatalog.TryGetValue(id, out var entry) ? entry.Keywords : GetDisplayLabel(id).ToLowerInvariant();
-
-	private static Texture2D CreateCircleIconTexture(int size, bool makeNoLongerReadable = false) {
-		Color32[] pixels = new Color32[size * size];
-		float center = size * 0.5f;
-		float radius = size * 0.42f;
-		for (int y = 0; y < size; y++) {
-			float dy = (y + 0.5f) - center;
-			int row = y * size;
-			for (int x = 0; x < size; x++) {
-				float dx = (x + 0.5f) - center;
-				float dist = Mathf.Sqrt(dx * dx + dy * dy);
-				float cov = Mathf.Clamp01(radius + 0.75f - dist);
-				byte a = (byte)Mathf.Clamp(Mathf.RoundToInt(cov * 255f), 0, 255);
-				pixels[row + x] = new Color32(255, 255, 255, a);
-			}
+	public static string GetSearchText(string key) {
+		if (string.IsNullOrEmpty(key)) return "none";
+		Initialize();
+		if (BuiltinIcons.TryGetValue(key, out BuiltinIconEntry builtinEntry)) {
+			return builtinEntry.Keywords;
 		}
-		Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, mipChain: false) {
-			name = "SignageIcon_Circle",
-			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Bilinear
-		};
-		tex.SetPixels32(pixels);
-		tex.Apply(updateMipmaps: false, makeNoLongerReadable: makeNoLongerReadable);
-		return tex;
-	}
-
-	private static Texture2D DownsampleToGpuOnly(Texture2D src, int targetSize) {
-		Texture2D thumb = TextureUtility.BlitToReadable(
-			src,
-			targetSize,
-			targetSize,
-			mipChain: false,
-			makeNoLongerReadable: true,
-			readWrite: RenderTextureReadWrite.Default
-		);
-		if (thumb != null) {
-			thumb.wrapMode = TextureWrapMode.Clamp;
-			thumb.filterMode = FilterMode.Bilinear;
+		if (CustomIcons.TryGetValue(key, out CustomIconEntry entry)) {
+			return entry.Keywords;
 		}
-		return thumb;
-	}
-
-	private static string FindResource(string[] resources, string suffix) {
-		if (resources == null) return null;
-		foreach (string res in resources) {
-			if (res.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) {
-				return res;
-			}
-		}
-		return null;
-	}
-
-	private static Texture2D LoadEmbeddedResource(Assembly asm, string resourceName, bool makeNoLongerReadable) {
-		byte[] data = PrefabUtility.ReadEmbeddedResource(asm, resourceName);
-		if (data == null) {
-			return null;
-		}
-
-		Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-		if (!ImageConversion.LoadImage(tex, data, markNonReadable: makeNoLongerReadable)) {
-			UnityEngine.Object.Destroy(tex);
-			return null;
-		}
-		tex.wrapMode = TextureWrapMode.Clamp;
-		tex.filterMode = FilterMode.Bilinear;
-		return tex;
+		return key.ToLowerInvariant();
 	}
 }

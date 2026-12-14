@@ -18,7 +18,7 @@ internal static class DecalVisuals {
 	public const float MaxDecalScale = 4.0f;
 
 	/// <summary>
-	/// Clamps a raw serialized or network decal scale to a safe positive range (defaulting to 1.0).
+	/// Clamps a raw serialised or network decal scale to a safe positive range (defaulting to 1.0).
 	/// </summary>
 	public static float ClampScale(float raw) =>
 		(!float.IsNaN(raw) && !float.IsInfinity(raw) && raw > 0f)

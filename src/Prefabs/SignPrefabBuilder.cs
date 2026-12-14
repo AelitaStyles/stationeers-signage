@@ -3,9 +3,9 @@
 
 using System.Collections.Generic;
 using Assets.Scripts.Objects;
-using Reagents;
 using Signage.Compat;
 using Signage.Signs;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Prefabs;
@@ -27,7 +27,7 @@ internal static class SignPrefabBuilder {
 			return;
 		}
 
-		MultiConstructor backlitKit = PrefabUtility.CloneKit(baseKit, PrefabRegistry.KitSignBacklit, "Kit (Backlit Sign)");
+		MultiConstructor backlitKit = PrefabRegistryHelper.CloneKit(baseKit, PrefabRegistry.KitSignBacklit, "Kit (Backlit Sign)");
 		List<Structure> stdConstructables = new();
 		List<Structure> backlitConstructables = new();
 
@@ -80,7 +80,7 @@ internal static class SignPrefabBuilder {
 
 		baseKit.Constructables = stdConstructables;
 		backlitKit.Constructables = backlitConstructables;
-		PrefabUtility.RegisterCraftableDynamicThing(backlitKit, MachineTier.TierOne);
+		PrefabRegistryHelper.RegisterCraftableDynamicThing(backlitKit, MachineTier.TierOne);
 	}
 
 	private static Sign CreateVariant(
@@ -92,69 +92,42 @@ internal static class SignPrefabBuilder {
 		SignMountMode mount,
 		SignLightingMode lighting
 	) {
-		GameObject go = Object.Instantiate(source.gameObject, Prefab.PrefabsGameObject.transform);
-		go.name = prefabName;
-
-		Sign sign = go.GetComponent<Sign>();
-		sign.PrefabName = prefabName;
-		sign.PrefabHash = Animator.StringToHash(prefabName);
-		sign.CustomName = displayName;
-
-		if (sign.BuildStates != null && sign.BuildStates.Count > 0 && sign.BuildStates[0]?.Tool != null) {
-			sign.BuildStates[0].Tool.ToolEntry = owningKit;
-		}
+		Sign sign = PrefabCloneHelper.CloneDormant(source, prefabName, clone => {
+			clone.CustomName = displayName;
+			if (clone.BuildStates != null && clone.BuildStates.Count > 0 && clone.BuildStates[0]?.Tool != null) {
+				clone.BuildStates[0].Tool.ToolEntry = owningKit;
+			}
+		});
+		if (sign == null) return null;
+		GameObject go = sign.gameObject;
 
 		SignController controller = go.GetComponent<SignController>() ?? go.AddComponent<SignController>();
 		controller.LayoutMode = layout;
 		controller.MountMode = mount;
 		controller.LightingMode = lighting;
 
-		Transform bundlePowerPort = null;
 		if (mount == SignMountMode.Flag || lighting == SignLightingMode.Backlit) {
-			SignModelLoader.TryApplyBundleModel(sign, controller, layout, mount, lighting, out bundlePowerPort);
+			SignModelLoader.TryApplyBundleModel(sign, controller, layout, mount, lighting);
 		}
 
 		if (lighting == SignLightingMode.Backlit) {
-			ConfigureBacklitPower(sign, controller, mount, bundlePowerPort);
+			ConfigureBacklitPower(sign, controller, layout, mount);
 		}
 
-		Prefab.RegisterExisting(sign);
-		PrefabUtility.RegisterSourcePrefab(sign);
+		PrefabRegistryHelper.RegisterStructurePrefab(sign);
 		return sign;
 	}
 
-	private static void ConfigureBacklitPower(Sign sign, SignController controller, SignMountMode mount, Transform bundlePowerPort) {
+	private static void ConfigureBacklitPower(Sign sign, SignController controller, SignLayoutMode layout, SignMountMode mount) {
 		sign.UsedPower = 5f;
 		controller.BacklitPower.MaxBatteryCharge = SignBacklitPower.DefaultMaxBatteryCharge;
 		controller.BacklitPower.BatteryChargeRate = SignBacklitPower.DefaultBatteryChargeRate;
 		controller.BacklitPower.InternalBatteryCharge = SignBacklitPower.DefaultMaxBatteryCharge;
 
-		sign.OpenEnds ??= new List<Connection>();
-
-		if (bundlePowerPort != null) {
-			// Stationeers Connection convention: position sits 6 cm outside the cell inside the adjacent cable cell,
-			// with +Z facing back into the device's cell.
-			Vector3 localPos = sign.transform.InverseTransformPoint(bundlePowerPort.position);
-			Vector3 localFwd = sign.transform.InverseTransformDirection(bundlePowerPort.forward).normalized;
-			if (localFwd.sqrMagnitude < 0.001f) {
-				localFwd = Vector3.down;
-			}
-
-			Vector3 fromCenter = localPos - sign.Bounds.center;
-			Vector3 outward = Vector3.Dot(fromCenter, localFwd) >= 0f ? localFwd : -localFwd;
-			Vector3 up = Mathf.Abs(Vector3.Dot(outward, Vector3.up)) < 0.9f ? Vector3.up : Vector3.forward;
-
-			GameObject connGo = new GameObject("PowerConnection");
-			connGo.transform.SetParent(sign.transform, false);
-			connGo.transform.localPosition = localPos + outward * 0.06f;
-			connGo.transform.localRotation = Quaternion.LookRotation(-outward, up);
-
-			sign.OpenEnds.Add(new Connection(sign) {
-				ConnectionType = NetworkType.Power,
-				ConnectionRole = ConnectionRole.None,
-				Transform = connGo.transform
-			});
-		}
+		// Flat 1x2 backlit signs connect on the -X edge; all other backlit signs connect on the bottom (-Y) edge.
+		bool isFlatWide = mount == SignMountMode.Flat
+			&& layout is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.Picture2x1 or SignLayoutMode.Station2x1;
+		PrefabRegistryHelper.AddFaceConnection(sign, isFlatWide ? Vector3.left : Vector3.down);
 
 		GameObject lightGo = new GameObject("BacklightGlow");
 		lightGo.transform.SetParent(sign.transform, false);

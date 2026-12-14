@@ -155,7 +155,7 @@ public static class SignTextRenderer {
 			_tmp.text = normalized;
 			_tmp.ForceMeshUpdate(ignoreActiveState: true, forceTextReparsing: true);
 
-			// Ensure any dynamically spawned TMP_SubMesh children render on our private layer.
+			// Keep any dynamically spawned TMP_SubMesh children on our private layer.
 			for (int i = 0; i < _tmp.transform.childCount; i++) {
 				_tmp.transform.GetChild(i).gameObject.layer = RenderLayer;
 			}

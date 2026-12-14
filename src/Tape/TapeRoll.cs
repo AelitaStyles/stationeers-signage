@@ -7,6 +7,7 @@ using Assets.Scripts.Objects;
 using Signage.Paint;
 using Signage.Prefabs;
 using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Tape;

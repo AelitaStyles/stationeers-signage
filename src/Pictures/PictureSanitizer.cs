@@ -32,7 +32,7 @@ public static class PictureSanitizer {
 	public const int MaxProtocolTextureDimension = 2048;
 
 	/// <summary>
-	/// Clamps a raw serialized or network picture source value to a valid <see cref="PictureSourceKind"/>.
+	/// Clamps a raw serialised or network picture source value to a valid <see cref="PictureSourceKind"/>.
 	/// </summary>
 	public static PictureSourceKind SanitizeSourceKind(int raw) =>
 		raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(PictureSourceKind), (byte)raw)

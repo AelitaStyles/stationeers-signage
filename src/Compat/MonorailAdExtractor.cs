@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Signage.Prefabs;
+using Stationeers.PrefabKit;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -203,7 +204,7 @@ public static class MonorailAdExtractor {
 				rtInst.localPosition = Vector3.zero;
 				rtInst.localScale = Vector3.one;
 			}
-			PrefabUtility.SetLayerRecursively(canvasGo, captureLayer);
+			PrefabRegistryHelper.SetLayerRecursively(canvasGo, captureLayer);
 
 			Canvas.ForceUpdateCanvases();
 			LayoutRebuilder.ForceRebuildLayoutImmediate(canvasGo.transform as RectTransform);

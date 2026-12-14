@@ -80,7 +80,7 @@ public static class PhosphorPalette {
 		TryGet(id, out PhosphorSpec spec) ? spec.GlowColor : All[0].GlowColor;
 
 	/// <summary>
-	/// Clamps a raw serialized or network phosphor ID to a valid <see cref="PhosphorColorId"/>.
+	/// Clamps a raw serialised or network phosphor ID to a valid <see cref="PhosphorColorId"/>.
 	/// </summary>
 	public static PhosphorColorId Sanitize(int raw) =>
 		raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(PhosphorColorId), (byte)raw)

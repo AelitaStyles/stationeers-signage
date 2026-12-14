@@ -19,6 +19,7 @@ public sealed class TapeColorMessage : INetworkMessage {
 	public byte PrimaryPhosphor;
 	public byte SecondaryPhosphor;
 
+	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
 		writer.WriteInt64(ThingId);
 		writer.WriteInt32(SecondaryColorIndex);
@@ -26,6 +27,7 @@ public sealed class TapeColorMessage : INetworkMessage {
 		writer.WriteByte(SecondaryPhosphor);
 	}
 
+	/// <inheritdoc />
 	public void Deserialize(RocketBinaryReader reader) {
 		ThingId = reader.ReadInt64();
 		SecondaryColorIndex = reader.ReadInt32();
@@ -33,6 +35,7 @@ public sealed class TapeColorMessage : INetworkMessage {
 		SecondaryPhosphor = reader.ReadByte();
 	}
 
+	/// <inheritdoc />
 	public void Process(long hostId) {
 		Thing thing = Thing.Find<Thing>(ThingId);
 		ITapeColorChannels target = thing != null ? thing.GetComponent<ITapeColorChannels>() : null;

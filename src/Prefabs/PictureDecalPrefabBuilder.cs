@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
+using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Pictures;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Prefabs;
@@ -19,7 +20,7 @@ internal static class PictureDecalPrefabBuilder {
 	private const float DecalSurfaceOffset = 0.1315f;
 
 	/// <summary>
-	/// Builds and registers the Flush Wall Decal kit and its 1x1 and 2x1 variants.
+	/// Enhances vanilla PictureFrame prefabs and registers the auto-sizing Picture Decal on <c>ItemKitPictureFrame</c>.
 	/// </summary>
 	public static void BuildAll() {
 		MultiConstructor picKit = Prefab.Find<MultiConstructor>(PrefabRegistry.KitPictureFrame);
@@ -58,7 +59,7 @@ internal static class PictureDecalPrefabBuilder {
 
 		PictureFrame decal = CreateFlushDecalPrefab(decalBase, "StructurePictureDecal", "Picture Decal");
 		if (decal != null) {
-			picKit.Constructables.Add(decal);
+			PrefabRegistryHelper.AttachConstructable(picKit, decal);
 			processed.Add(decal);
 		}
 
@@ -71,17 +72,16 @@ internal static class PictureDecalPrefabBuilder {
 			pf.gameObject.AddComponent<PictureFrameController>();
 		}
 		RemoveCornerButtons(pf);
+		StripCornerArrowMeshes(pf);
 	}
 
 	private static PictureFrame CreateFlushDecalPrefab(PictureFrame source, string prefabName, string displayName) {
-		GameObject go = Object.Instantiate(source.gameObject, Prefab.PrefabsGameObject.transform);
-		go.name = prefabName;
-
-		PictureFrame pf = go.GetComponent<PictureFrame>();
-		pf.PrefabName = prefabName;
-		pf.PrefabHash = Animator.StringToHash(prefabName);
-		pf.CustomName = displayName;
-		pf.Orientation = FrameOrientation.Landscape;
+		PictureFrame pf = PrefabCloneHelper.CloneDormant(source, prefabName, clone => {
+			clone.CustomName = displayName;
+			clone.Orientation = FrameOrientation.Landscape;
+		});
+		if (pf == null) return null;
+		GameObject go = pf.gameObject;
 
 		PictureFrameController controller = go.GetComponent<PictureFrameController>() ?? go.AddComponent<PictureFrameController>();
 		controller.IsDecal = true;
@@ -98,14 +98,14 @@ internal static class PictureDecalPrefabBuilder {
 			}
 			MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
 			if (srcMf != null && srcMf.sharedMesh != null) {
-				Bounds localBounds = PrefabUtility.TransformBounds(srcMr.transform, go.transform, srcMf.sharedMesh.bounds);
+				Bounds localBounds = PrefabRegistryHelper.TransformBounds(srcMr.transform, go.transform, srcMf.sharedMesh.bounds);
 				facingNegZ = Mathf.Abs(localBounds.min.z) > Mathf.Abs(localBounds.max.z);
 				float decalZ = facingNegZ ? -DecalSurfaceOffset : DecalSurfaceOffset;
 				localCenter = new Vector3(localBounds.center.x, localBounds.center.y, decalZ);
 			}
 		}
 
-		PrefabUtility.StripMeshComponents(go);
+		PrefabRegistryHelper.StripMeshComponents(go);
 
 		GameObject quadGo = new GameObject("FlushDecalQuad");
 		quadGo.layer = go.layer;
@@ -148,11 +148,10 @@ internal static class PictureDecalPrefabBuilder {
 
 		pf.Blueprint = null;
 		pf.PaintableMaterial = null;
-		PrefabUtility.ClearVanillaBuildStateVisuals(pf, quadMr);
-		PrefabUtility.RebuildThingRenderers(pf, quadMr, backMr);
+		PrefabRegistryHelper.ClearVanillaBuildStateVisuals(pf, quadMr);
+		PrefabRegistryHelper.RebuildThingRenderers(pf, quadMr, backMr);
 
-		Prefab.RegisterExisting(pf);
-		PrefabUtility.RegisterSourcePrefab(pf);
+		PrefabRegistryHelper.RegisterStructurePrefab(pf);
 		return pf;
 	}
 
@@ -182,34 +181,8 @@ internal static class PictureDecalPrefabBuilder {
 		return mesh;
 	}
 
-	private static Material CreateCutoutDecalMaterial(Material sourcePicMat) {
-		Material mat = sourcePicMat != null
-			? new Material(sourcePicMat)
-			: CreateStandardMaterial();
-		if (mat == null) return null;
-
-		mat.color = Color.white;
-		mat.mainTexture = null;
-		// Standard Cutout mode renders in the deferred G-buffer so decals receive room lighting while discarding transparent pixels
-		mat.SetFloat("_Mode", 1f);
-		mat.SetFloat("_Cutoff", 0.35f);
-		mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
-		mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
-		mat.SetInt("_ZWrite", 1);
-		mat.EnableKeyword("_ALPHATEST_ON");
-		mat.DisableKeyword("_ALPHABLEND_ON");
-		mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-		mat.renderQueue = 2450;
-		mat.SetFloat("_Glossiness", 0.15f);
-		mat.SetFloat("_Metallic", 0f);
-		TextureUtility.ClearEmission(mat);
-		return mat;
-	}
-
-	private static Material CreateStandardMaterial() {
-		Shader shader = Shader.Find("Standard") ?? Shader.Find("Sprites/Default");
-		return shader != null ? new Material(shader) : null;
-	}
+	private static Material CreateCutoutDecalMaterial(Material sourcePicMat) =>
+		Stationeers.PrefabKit.PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat);
 
 	private static void RemoveCornerButtons(PictureFrame pf) {
 		if (pf == null) return;
@@ -247,6 +220,49 @@ internal static class PictureDecalPrefabBuilder {
 			if (inter != null && (inter.Action == InteractableType.Button1 || inter.Action == InteractableType.Button2)) {
 				if (inter.Collider != null) removedColliders.Add(inter.Collider);
 				list.RemoveAt(i);
+			}
+		}
+	}
+
+	/// <summary>
+	/// Replaces vanilla PictureFrame meshes (which have <c>isReadable == false</c>) with arrow-stripped
+	/// versions from <see cref="SignageAssetBundle"/> and switches off vanilla GPU batch DrawData so the
+	/// cleaned mesh renders directly.
+	/// </summary>
+	private static void StripCornerArrowMeshes(PictureFrame pf) {
+		if (pf == null || GameManager.IsBatchMode) return;
+
+		AssetBundle bundle = SignageAssetBundle.Load();
+		if (bundle == null) return;
+
+		MeshFilter[] filters = pf.GetComponentsInChildren<MeshFilter>(includeInactive: true);
+		for (int i = 0; i < filters.Length; i++) {
+			MeshFilter mf = filters[i];
+			Mesh src = mf != null ? mf.sharedMesh : null;
+			if (src == null || src.subMeshCount < 2) continue;
+
+			string baseName = !string.IsNullOrEmpty(src.name) ? src.name : pf.PrefabName;
+			if (string.IsNullOrEmpty(baseName)) continue;
+
+			string assetPath = $"assets/pictureframes/{baseName.ToLowerInvariant()}_noarrows.obj";
+			Mesh replacement = bundle.LoadAsset<Mesh>(assetPath)
+				?? bundle.LoadAsset<Mesh>($"{baseName}_NoArrows");
+			if (replacement == null || replacement.subMeshCount < 2) continue;
+
+			mf.sharedMesh = replacement;
+
+			MeshRenderer mr = mf.GetComponent<MeshRenderer>();
+			if (mr != null) {
+				mr.enabled = true;
+				PrefabRegistryHelper.ClearVanillaBuildStateVisuals(
+					pf,
+					mr,
+					preserveLinkedObjects: true,
+					visualizerOnAllStates: true,
+					clearBlueprint: false
+				);
+				PrefabRegistryHelper.RebuildThingRenderers(pf, mr);
+				PrefabRegistryHelper.EnsureRendererPropertyDictionaries(pf);
 			}
 		}
 	}

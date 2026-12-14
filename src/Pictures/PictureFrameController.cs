@@ -3,6 +3,7 @@
 
 using Assets.Scripts;
 using Assets.Scripts.Objects;
+using Signage.Icons;
 using Signage.Networking;
 using Signage.Utilities;
 using UnityEngine;
@@ -35,13 +36,11 @@ public class PictureFrameController : MonoBehaviour {
 	private void Awake() {
 		_frame = GetComponent<PictureFrame>();
 		if (!GameManager.IsBatchMode) {
-			PictureCache.OnBlobAvailable += HandleBlobAvailable;
 			PictureStreamManager.RegisterFrame(this);
 		}
 	}
 
 	private void OnDestroy() {
-		PictureCache.OnBlobAvailable -= HandleBlobAvailable;
 		PictureStreamManager.UnregisterFrame(this);
 		if (_backAlphaMask != null) {
 			Destroy(_backAlphaMask);
@@ -54,12 +53,6 @@ public class PictureFrameController : MonoBehaviour {
 		if (_ownedBackMaterial != null) {
 			Destroy(_ownedBackMaterial);
 			_ownedBackMaterial = null;
-		}
-	}
-
-	private void HandleBlobAvailable(string hash) {
-		if (SourceKind == PictureSourceKind.CustomBlob && !string.IsNullOrEmpty(ImageHash) && ImageHash == hash) {
-			PictureStreamManager.NotifyBlobReady(hash);
 		}
 	}
 
@@ -79,6 +72,26 @@ public class PictureFrameController : MonoBehaviour {
 
 		if (broadcast) {
 			SignageNetwork.SendPictureSet(_frame, SourceKind, index, string.Empty, DecalScale);
+		}
+	}
+
+	/// <summary>
+	/// Selects a keyed mod artwork entry and applies it immediately.
+	/// </summary>
+	public void SetModArtwork(string artworkKey, bool broadcast = true) {
+		string cleanKey = IconRegistry.SanitizeKey(artworkKey);
+		if (string.IsNullOrEmpty(cleanKey)) {
+			return;
+		}
+		SourceKind = PictureSourceKind.ModArtwork;
+		ImageHash = cleanKey;
+		IsStreamedIn = false;
+		_boundTexture = null;
+
+		ApplyModArtworkTexture();
+
+		if (broadcast && _frame != null) {
+			SignageNetwork.SendPictureSet(_frame, SourceKind, _frame.CurrentPictureIndex, cleanKey, DecalScale);
 		}
 	}
 
@@ -124,6 +137,10 @@ public class PictureFrameController : MonoBehaviour {
 	public void ApplyCurrentPicture() {
 		if (GameManager.IsBatchMode || _frame == null) return;
 
+		if (SourceKind == PictureSourceKind.ModArtwork) {
+			ApplyModArtworkTexture();
+			return;
+		}
 		if (SourceKind != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(ImageHash)) {
 			ApplyBuiltinTexture();
 			return;
@@ -132,6 +149,17 @@ public class PictureFrameController : MonoBehaviour {
 		PictureStreamManager.RequestImmediateCheck();
 	}
 
+	private void ApplyModArtworkTexture() {
+		if (GameManager.IsBatchMode || _frame == null) return;
+		Texture2D tex = BuiltinPictureRegistry.GetModArtworkTexture(ImageHash);
+		if (tex != null) {
+			BindStreamedPicture(tex);
+		} else {
+			BindStreamedPlaceholder();
+		}
+	}
+
+	/// <summary>Binds a streamed custom picture texture onto this frame or decal.</summary>
 	internal void BindStreamedPicture(Texture2D tex) {
 		if (tex == null || _boundTexture == tex) return;
 		Material mat = ResolvePictureMaterial();
@@ -142,6 +170,7 @@ public class PictureFrameController : MonoBehaviour {
 		}
 	}
 
+	/// <summary>Binds the placeholder texture while a custom picture is still streaming.</summary>
 	internal void BindStreamedPlaceholder() {
 		Texture2D placeholder = PictureCache.GetPlaceholderTexture();
 		if (placeholder == null || _boundTexture == placeholder) return;
@@ -157,6 +186,7 @@ public class PictureFrameController : MonoBehaviour {
 		}
 	}
 
+	/// <summary>Binds the cloned decal material to <see cref="PictureFrame.PictureImage"/>.</summary>
 	internal void BindDecalMaterialToFrame() {
 		if (GameManager.IsBatchMode || !IsDecal) return;
 		_frame ??= GetComponent<PictureFrame>();
@@ -188,33 +218,23 @@ public class PictureFrameController : MonoBehaviour {
 			DecalVisuals.UpdateBacking(this, tex, ref _backAlphaMask, ref _ownedBackMaterial);
 			return;
 		}
+		// Vanilla PictureFrameImages are pre-squashed into 1024x1024 squares to unsquash 1:1 on the 4:3 / 3:4 canvas.
+		if (SourceKind == PictureSourceKind.Builtin
+			&& _frame != null
+			&& BuiltinPictureRegistry.IsVanillaFramePicture(_frame, _frame.CurrentPictureIndex)) {
+			mat.mainTextureScale = Vector2.one;
+			mat.mainTextureOffset = Vector2.zero;
+			return;
+		}
 		TextureUtility.ApplyCoverTiling(mat, tex, GetFrameAspect());
 	}
 
 	private float GetFrameAspect() {
-		if (_frame != null && _frame.Renderers != null && _frame.Renderers.Count > 0) {
-			Renderer r = _frame.Renderers[0].GetRenderer();
-			MeshFilter mf = r != null ? r.GetComponent<MeshFilter>() : null;
-			if (mf != null && mf.sharedMesh != null) {
-				Vector3 size = mf.sharedMesh.bounds.size;
-				if (size.x > 0.05f && size.y > 0.05f) {
-					float ratio = size.x / size.y;
-					bool matchesOrientation = _frame.Orientation switch {
-						FrameOrientation.Portrait => ratio < 1f,
-						FrameOrientation.Landscape => ratio > 1f,
-						_ => true
-					};
-					if (matchesOrientation) {
-						return ratio;
-					}
-				}
-			}
-		}
-
 		if (_frame != null) {
+			// All 16 vanilla PictureFrame variants have an exact 4:3 (Landscape) or 3:4 (Portrait) inner canvas (submesh 1).
 			return _frame.Orientation switch {
-				FrameOrientation.Portrait => 0.75f,
-				FrameOrientation.Landscape => 1.3333f,
+				FrameOrientation.Portrait => 3f / 4f,
+				FrameOrientation.Landscape => 4f / 3f,
 				_ => 1f
 			};
 		}

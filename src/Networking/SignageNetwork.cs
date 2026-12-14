@@ -6,16 +6,19 @@ using System.Collections.Generic;
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Structures;
 using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using LaunchPadBooster;
 using LaunchPadBooster.Networking;
 using Signage.Circuitboards;
 using Signage.Config;
+using Signage.Doors;
 using Signage.Networking.Messages;
 using Signage.Paint;
 using Signage.Pictures;
 using Signage.Signs;
+using Stationeers.ModKit;
 using Stationeers.ModKit.Networking;
 
 namespace Signage.Networking;
@@ -33,31 +36,77 @@ public static class SignageNetwork {
 	/// </summary>
 	public static void Register(Mod mod) {
 		mod.Networking.Required = true;
-		mod.Networking.VersionValidator = new MajorMinorVersionValidator(SignagePlugin.PluginVersion);
+		mod.Networking.VersionValidator = VersionValidators.SameMinor(mod);
 		mod.Networking.JoinPrefixSerializer = new JoinPolicySerializer();
+		mod.Networking.JoinSuffixSerializer = new SignageJoinStateSerializer();
 
 		mod.Networking.RegisterMessage<SignConfigMessage>();
+		mod.Networking.RegisterMessage<DoorLabelsMessage>();
 		mod.Networking.RegisterMessage<PictureSetMessage>();
+		mod.Networking.RegisterMessage<PicturePolicyMessage>();
 		mod.Networking.RegisterMessage<TapeColorMessage>();
 		mod.Networking.RegisterMessage<CircuitboardConfigMessage>();
 
 		mod.Networking.RegisterRPC<PictureBlobUploadRpc>();
 		mod.Networking.RegisterRPC<PictureBlobFetchRpc>();
+
+		if (SignageConfig.CustomUploadMode != null) {
+			SignageConfig.CustomUploadMode.SettingChanged += OnServerPolicyConfigChanged;
+		}
+		if (SignageConfig.MaxUploadBytes != null) {
+			SignageConfig.MaxUploadBytes.SettingChanged += OnServerPolicyConfigChanged;
+		}
+		if (SignageConfig.MaxTextureDimension != null) {
+			SignageConfig.MaxTextureDimension.SettingChanged += OnServerPolicyConfigChanged;
+		}
+	}
+
+	private static void OnServerPolicyConfigChanged(object sender, EventArgs e) {
+		BroadcastClientPolicies();
 	}
 
 	private sealed class JoinPolicySerializer : IJoinPrefixSerializer {
+		/// <inheritdoc />
 		public void SerializeJoinPrefix(RocketBinaryWriter writer) {
-			writer.WriteBoolean(SignageConfig.AllowCustomUploads.Value);
+			bool allowUploads = NetworkServer.JoiningClients.Count > 0
+				? SignageConfig.IsClientAllowedToUpload(NetworkServer.JoiningClients.Peek())
+				: SignageConfig.CustomUploadMode.Value != CustomUploadMode.Disabled;
+			writer.WriteBoolean(allowUploads);
 			writer.WriteInt32(SignageConfig.MaxUploadBytes.Value);
 			writer.WriteInt32(SignageConfig.MaxTextureDimension.Value);
 		}
 
+		/// <inheritdoc />
 		public void DeserializeJoinPrefix(RocketBinaryReader reader) {
 			bool allowUploads = reader.ReadBoolean();
 			int maxBytes = reader.ReadInt32();
 			int maxDim = reader.ReadInt32();
 			SignageConfig.ApplyServerPicturePolicy(allowUploads, maxBytes, maxDim);
 		}
+	}
+
+	/// <summary>
+	/// Sends each connected remote client its current effective upload policy so UI updates live
+	/// whenever the server's mode, limits, or access lists change.
+	/// </summary>
+	public static void BroadcastClientPolicies() {
+		if (!NetworkManager.IsServer) return;
+		foreach (Client client in NetworkBase.Clients) {
+			if (client == null || client.IsHost || client.state == ClientState.Disconnected) continue;
+			SendPolicyToClient(client);
+		}
+	}
+
+	/// <summary>
+	/// Sends a single remote client its current effective upload policy.
+	/// </summary>
+	public static void SendPolicyToClient(Client client) {
+		if (!NetworkManager.IsServer || client == null || client.IsHost) return;
+		new PicturePolicyMessage {
+			AllowCustomUploads = SignageConfig.IsClientAllowedToUpload(client),
+			MaxUploadBytes = SignageConfig.MaxUploadBytes.Value,
+			MaxTextureDimension = SignageConfig.MaxTextureDimension.Value
+		}.SendToClient(client);
 	}
 
 	/// <summary>
@@ -69,7 +118,7 @@ public static class SignageNetwork {
 	}
 
 	/// <summary>
-	/// Broadcasts a Signage Console Circuitboard's serialized payload to connected peers.
+	/// Broadcasts a Signage Console Circuitboard's serialised payload to connected peers.
 	/// </summary>
 	public static void SendCircuitboardConfig(CircuitboardBase board) {
 		if (board == null || board.Board == null) return;
@@ -77,6 +126,27 @@ public static class SignageNetwork {
 			ThingId = board.Board.ReferenceId,
 			Payload = board.SerializePayload() ?? string.Empty
 		});
+	}
+
+	/// <summary>
+	/// Broadcasts a two-sided door's label state to connected peers, skipping <paramref name="exceptHostId"/> (the sender).
+	/// </summary>
+	public static void SendDoorLabels(Door door, long exceptHostId = -1) {
+		if (door == null || (!NetworkManager.IsClient && !NetworkManager.IsServer)) return;
+		DoorLabelState state = DoorSideLabels.Get(door);
+		DoorLabelsMessage message = new() {
+			ThingId = door.ReferenceId,
+			Back = state.Back ?? string.Empty,
+			FrontKind = (byte)state.FrontKind,
+			BackKind = (byte)state.BackKind,
+			FrontIconKey = state.FrontIconKey ?? string.Empty,
+			BackIconKey = state.BackIconKey ?? string.Empty
+		};
+		if (NetworkManager.IsServer) {
+			message.SendAll(exceptHostId);
+		} else {
+			message.SendToHost();
+		}
 	}
 
 	/// <summary>
@@ -130,7 +200,7 @@ public static class SignageNetwork {
 
 		if (NetworkManager.IsClient && !NetworkManager.IsServer) {
 			if (!SignageConfig.EffectiveAllowCustomUploads) {
-				return (false, "Custom image uploads are disabled on this server.");
+				return (false, "Custom uploads disabled on this server.");
 			}
 
 			PictureBlobUploadRpc rpc = new() {
@@ -158,10 +228,10 @@ public static class SignageNetwork {
 	/// Uploads/stores a custom picture blob and applies it to a Picture Frame or Decal once accepted.
 	/// </summary>
 	public static async UniTask<(bool ok, string error)> UploadAndApplyCustomPictureAsync(PictureFrame frame, string sha256Hex, byte[] sanitizedBytes) {
-		if (frame == null || frame.BeingDestroyed) return (false, "Target no longer exists.");
+		if (!frame.IsAlive()) return (false, "Target no longer exists.");
 		var (ok, error) = await StoreAndUploadBlobAsync(sha256Hex, sanitizedBytes);
 		if (!ok) return (false, error);
-		if (frame == null || frame.BeingDestroyed) return (false, "Target no longer exists.");
+		if (!frame.IsAlive()) return (false, "Target no longer exists.");
 		frame.GetComponent<PictureFrameController>()?.SetCustomBlob(sha256Hex, broadcast: true);
 		return (true, null);
 	}
@@ -170,10 +240,10 @@ public static class SignageNetwork {
 	/// Uploads/stores a custom picture blob and applies it to a Picture Sign face once accepted.
 	/// </summary>
 	public static async UniTask<(bool ok, string error)> UploadAndApplyCustomPictureAsync(SignController sign, bool backFace, string sha256Hex, byte[] sanitizedBytes) {
-		if (sign == null || sign.OwnerStructure == null || sign.OwnerStructure.BeingDestroyed) return (false, "Target no longer exists.");
+		if (sign == null || !sign.OwnerStructure.IsAlive()) return (false, "Target no longer exists.");
 		var (ok, error) = await StoreAndUploadBlobAsync(sha256Hex, sanitizedBytes);
 		if (!ok) return (false, error);
-		if (sign == null || sign.OwnerStructure == null || sign.OwnerStructure.BeingDestroyed) return (false, "Target no longer exists.");
+		if (sign == null || !sign.OwnerStructure.IsAlive()) return (false, "Target no longer exists.");
 		sign.SetPictureFace(backFace, PictureSourceKind.CustomBlob, 0, sha256Hex, broadcast: true);
 		return (true, null);
 	}
@@ -213,15 +283,9 @@ public static class SignageNetwork {
 		}
 	}
 
-	private static void SendToPeers<T>(T message) where T : INetworkMessage {
-		if (!NetworkManager.IsClient && !NetworkManager.IsServer) return;
-		if (NetworkManager.IsServer) {
-			message.SendAll(-1);
-		} else {
-			message.SendToHost();
-		}
-	}
+	private static void SendToPeers<T>(T message) where T : INetworkMessage => message.SendToPeers();
 
+	/// <summary>Checks and records a per-client custom picture upload against the rolling 1-minute rate limit.</summary>
 	internal static bool CheckUploadRateLimit(long hostId) {
 		DateTime now = DateTime.UtcNow;
 		if (!UploadTimestampsByHost.TryGetValue(hostId, out Queue<DateTime> queue)) {
@@ -241,36 +305,11 @@ public static class SignageNetwork {
 		return true;
 	}
 
-	internal static void WriteByteArray(RocketBinaryWriter writer, byte[] data) {
-		if (data == null) {
-			writer.WriteInt32(0);
-			return;
-		}
-		writer.WriteInt32(data.Length);
-		for (int i = 0; i < data.Length; i++) {
-			writer.WriteByte(data[i]);
-		}
-	}
+	/// <summary>Writes a length-prefixed byte array to <paramref name="writer"/>.</summary>
+	internal static void WriteByteArray(RocketBinaryWriter writer, byte[] data) =>
+		BinaryIoHelper.WriteByteArray(writer, data);
 
-	internal static byte[] ReadByteArray(RocketBinaryReader reader, int maxAllowed) {
-		int len = reader.ReadInt32();
-		if (len <= 0 || len > maxAllowed) {
-			return Array.Empty<byte>();
-		}
-		byte[] buf = new byte[len];
-		for (int i = 0; i < len; i++) {
-			buf[i] = reader.ReadByte();
-		}
-		return buf;
-	}
-}
-
-/// <summary>
-/// Resets all Signage per-session registries, caches, and network overrides on <see cref="WorldManager.ClearWorld"/>.
-/// </summary>
-[HarmonyPatch(typeof(WorldManager), nameof(WorldManager.ClearWorld))]
-internal static class SignageNetworkClearWorldPatch {
-	[HarmonyPostfix]
-	private static void Postfix() =>
-		SignagePlugin.Lifecycle.RunClearWorld(ex => SignagePlugin.Log?.LogError($"Error during ClearWorld: {ex}"));
+	/// <summary>Reads a length-prefixed byte array from <paramref name="reader"/>, capped at <paramref name="maxAllowed"/> bytes.</summary>
+	internal static byte[] ReadByteArray(RocketBinaryReader reader, int maxAllowed) =>
+		BinaryIoHelper.ReadByteArray(reader, maxAllowed);
 }

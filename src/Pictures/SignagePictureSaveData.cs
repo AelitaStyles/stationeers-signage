@@ -11,7 +11,8 @@ namespace Signage.Pictures;
 /// </summary>
 public enum PictureSourceKind : byte {
 	Builtin = 0,
-	CustomBlob = 1
+	CustomBlob = 1,
+	ModArtwork = 2
 }
 
 /// <summary>

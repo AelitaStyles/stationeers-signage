@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using Signage.Circuitboards;
+using Stationeers.ModKit;
 using Xunit;
 
 namespace Signage.Tests;
@@ -11,7 +11,7 @@ public sealed class PayloadEncodingTests {
 	[InlineData("Hello, Stationeers!")]
 	[InlineData("Line A|Line B|Line C")]
 	[InlineData("Multi\nLine\r\nText\tWith\0Control")]
-	[InlineData("Café — 東京 — 🚀⚠️")]
+	[InlineData("Café · 東京 · 🚀⚠️")]
 	[InlineData("====/+/+====")]
 	[InlineData("   ")]
 	public void EncodeDecode_RoundTripsArbitraryStrings(string input) {

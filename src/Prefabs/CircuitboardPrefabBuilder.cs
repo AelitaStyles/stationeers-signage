@@ -6,17 +6,19 @@ using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Motherboards;
 using Signage.Circuitboards;
 using Signage.Compat;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Prefabs;
 
 /// <summary>
 /// Clones the vanilla Gas Display circuitboard (<c>CircuitboardGasDisplay</c>) to register
-/// Signage's Console circuitboards: Sign, Local Map, Infopoint, and (when Mon-O-Rail is installed)
-/// Transit Map and Train Timetable.
+/// Signage's Console circuitboards: Sign, Picture, Local Map, Infopoint, and (when Mon-O-Rail
+/// is installed) Transit Map and Train Timetable.
 /// </summary>
 internal static class CircuitboardPrefabBuilder {
 	public const string SignName = "ItemCircuitboardSignageSign";
+	public const string PictureName = "ItemCircuitboardSignagePicture";
 	public const string LocalMapName = "ItemCircuitboardSignageLocalMap";
 	public const string InfopointName = "ItemCircuitboardSignageInfopoint";
 	public const string TransitMapName = "ItemCircuitboardSignageTransitMap";
@@ -33,6 +35,7 @@ internal static class CircuitboardPrefabBuilder {
 		}
 
 		BuildBoard<SignCircuitboard>(baseBoard, SignName, "Circuitboard (Sign)", MachineTier.TierOne);
+		BuildBoard<PictureCircuitboard>(baseBoard, PictureName, "Circuitboard (Picture)", MachineTier.TierOne);
 		BuildBoard<LocalMapCircuitboard>(baseBoard, LocalMapName, "Circuitboard (Local Map)", MachineTier.TierTwo);
 		BuildBoard<InfopointCircuitboard>(baseBoard, InfopointName, "Circuitboard (Infopoint)", MachineTier.TierOne);
 
@@ -44,24 +47,18 @@ internal static class CircuitboardPrefabBuilder {
 
 	private static void BuildBoard<TBoard>(Circuitboard source, string prefabName, string displayName, MachineTier tier)
 		where TBoard : CircuitboardBase {
+		StandaloneCircuitboardHelper.Register(prefabName, blockConfigMode: false);
 		if (Prefab.Find<Circuitboard>(prefabName) != null) return;
-
-		GameObject go = Object.Instantiate(source.gameObject, Prefab.PrefabsGameObject.transform);
-		go.name = prefabName;
 
 		// Keep the cloned GasDisplay component (which inherits Circuitboard) so vanilla Console slot and
 		// Blueprint references remain valid; CircuitboardBase strips and replaces the screens on Awake.
-		Circuitboard cb = go.GetComponent<Circuitboard>();
-		if (cb == null) {
-			Object.DestroyImmediate(go);
-			return;
-		}
+		Circuitboard cb = PrefabCloneHelper.CloneDormant(source, prefabName, clone => {
+			clone.CustomName = displayName;
+			clone.gameObject.AddComponent<TBoard>();
+		});
+		if (cb == null) return;
 
-		cb.PrefabName = prefabName;
-		cb.PrefabHash = Animator.StringToHash(prefabName);
-		cb.CustomName = displayName;
-
-		go.AddComponent<TBoard>();
-		PrefabUtility.RegisterCraftableDynamicThing(cb, tier);
+		PrefabLocalization.RegisterThing(cb.PrefabHash, displayName);
+		PrefabRegistryHelper.RegisterCraftableDynamicThing(cb, tier);
 	}
 }

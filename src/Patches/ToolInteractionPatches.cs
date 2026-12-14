@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 using Assets.Scripts;
+using Assets.Scripts.Localization2;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
-using Assets.Scripts.Objects.Pipes;
+using Assets.Scripts.Objects.Structures;
 using HarmonyLib;
+using Signage.Doors;
 using Signage.Signs;
 using Signage.UI;
 using Stationeers.UiKit;
@@ -20,6 +22,43 @@ namespace Signage.Patches;
 /// </summary>
 [HarmonyPatch]
 public static class ToolInteractionPatches {
+	[HarmonyPrefix]
+	[HarmonyPatch(typeof(Structure), nameof(Structure.AttackWith))]
+	private static bool PictureFrameAttackWithPrefix(
+		Structure __instance,
+		Attack attack,
+		bool doAction,
+		ref Thing.DelayedActionInstance __result
+	) {
+		if (__instance is not PictureFrame frame) {
+			return true;
+		}
+#pragma warning disable Harmony003
+		DynamicThing sourceItem = attack.SourceItem;
+#pragma warning restore Harmony003
+		if (sourceItem is not Labeller labeller) {
+			return true;
+		}
+
+		Thing.DelayedActionInstance action = new() {
+			Duration = 0f,
+			ActionMessage = "Edit Picture"
+		};
+		if (!labeller.OnOff) {
+			__result = action.Fail(GameStrings.DeviceNotOn);
+			return false;
+		}
+		if (!labeller.IsOperable) {
+			__result = action.Fail(GameStrings.DeviceNoPower);
+			return false;
+		}
+		if (doAction) {
+			labeller.Rename(frame);
+		}
+		__result = action;
+		return false;
+	}
+
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Labeller), nameof(Labeller.Rename))]
 	private static bool LabellerRenamePrefix(Labeller __instance, Thing thing) {
@@ -66,6 +105,14 @@ public static class ToolInteractionPatches {
 					owner: structure);
 				return false;
 			}
+		}
+
+		if (thing is Door door && DoorLabelText.IsTwoSided(door)) {
+			if (!hasAuthority || GameManager.IsBatchMode) {
+				return false;
+			}
+			DoorLabelUI.Open(door, __instance);
+			return false;
 		}
 
 		if (thing is PictureFrame frame) {

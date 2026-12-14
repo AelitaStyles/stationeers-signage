@@ -65,7 +65,7 @@ public static class PictureCache {
 	}
 
 	/// <summary>
-	/// Ensures the user CustomPictures directory, README, and cache folder exist on disk.
+	/// Creates the user CustomPictures directory, README, and cache folder on disk if missing.
 	/// </summary>
 	public static void EnsureFoldersExist() {
 		try {
@@ -75,8 +75,7 @@ public static class PictureCache {
 			if (!File.Exists(readmePath)) {
 				File.WriteAllText(
 					readmePath,
-					"Drop .png or .jpg files here for Picture Frames, Picture Signs, and Decals.\n"
-					+ "Images are resized automatically and synced in multiplayer.\n"
+					"Place .png or .jpg files here for Picture Frames, Picture Signs, Decals, and Picture Circuitboards.\n"
 				);
 			}
 			SignageConfig.GetCacheDirectory();

@@ -8,6 +8,7 @@ using System.Text;
 using Assets.Scripts;
 using Signage.Compat;
 using Signage.Signs;
+using Stationeers.ModKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -152,7 +153,7 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 
 		// Sub-page for editing a single platform/station (name, platform label, watched toggle, line colour)
 		_editStopPage = ScreenBuilder.CreatePage(viewport, "EditStopPage");
-		CircuitboardUi.CreateSubPageHeader(_editStopPage.transform, "EDIT PLATFORM", () => ShowConfigPage(editStop: false), "EditStopHeader");
+		ScreenLayoutBuilder.CreateSubPageHeader(_editStopPage.transform, "EDIT PLATFORM", () => ShowConfigPage(editStop: false), "EditStopHeader");
 
 		var (stationBtn, _) = ScreenInputBuilder.CreatePrompt(
 			_editStopPage.transform, "Station Name", "Enter station name...", string.Empty, submitted => {
@@ -285,7 +286,7 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 			string rowLabel = string.IsNullOrWhiteSpace(stop.PlatformLabel)
 				? stop.StationName
 				: $"{stop.StationName}  ({stop.PlatformLabel})";
-			CircuitboardUi.CreateColoredToggleRow(
+			ScreenLayoutBuilder.CreateColoredToggleRow(
 				_configListContent,
 				$"Stop_{stop.ReferenceId}",
 				isOn: stop.Watched,

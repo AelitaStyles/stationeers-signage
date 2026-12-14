@@ -7,6 +7,7 @@ using Signage.Icons;
 using Signage.Networking.Messages;
 using Signage.Paint;
 using Signage.Pictures;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Signs;
@@ -26,7 +27,8 @@ public static class SignSerialization {
 		if (sign == null || data == null) return;
 
 		data.FrontEnabled = sign.FrontFace.Enabled;
-		data.FrontIconId = (int)sign.FrontFace.Icon;
+		data.FrontIconId = 0;
+		data.FrontIconKey = sign.FrontFace.IconKey ?? string.Empty;
 		data.FrontArrow = (int)sign.FrontFace.Arrow;
 		data.FrontText = sign.FrontFace.Text ?? string.Empty;
 		data.FrontBadgeColor = sign.FrontFace.BadgeColorIndex;
@@ -34,7 +36,8 @@ public static class SignSerialization {
 		data.FrontBorderStyle = (int)sign.FrontFace.BorderStyle;
 
 		data.BackEnabled = sign.BackFace.Enabled;
-		data.BackIconId = (int)sign.BackFace.Icon;
+		data.BackIconId = 0;
+		data.BackIconKey = sign.BackFace.IconKey ?? string.Empty;
 		data.BackArrow = (int)sign.BackFace.Arrow;
 		data.BackText = sign.BackFace.Text ?? string.Empty;
 		data.BackBadgeColor = sign.BackFace.BadgeColorIndex;
@@ -68,9 +71,16 @@ public static class SignSerialization {
 			? TransitPalette.MigrateLegacyIndex(data.BackBadgeColor)
 			: data.BackBadgeColor;
 
+		string frontIconKey = !string.IsNullOrEmpty(data.FrontIconKey)
+			? data.FrontIconKey
+			: IconRegistry.FromLegacyId(data.FrontIconId);
+		string backIconKey = !string.IsNullOrEmpty(data.BackIconKey)
+			? data.BackIconKey
+			: IconRegistry.FromLegacyId(data.BackIconId);
+
 		sign.FrontFace = SanitizeFace(
 			!sign.IsFlagSign || data.FrontEnabled,
-			data.FrontIconId,
+			frontIconKey,
 			data.FrontArrow,
 			data.FrontText,
 			frontBadgeColor,
@@ -79,7 +89,7 @@ public static class SignSerialization {
 		);
 		sign.BackFace = SanitizeFace(
 			data.BackEnabled,
-			data.BackIconId,
+			backIconKey,
 			data.BackArrow,
 			data.BackText,
 			backBadgeColor,
@@ -173,14 +183,14 @@ public static class SignSerialization {
 	public static SignConfigMessage CreateMessage(SignController sign) => new() {
 		ThingId = sign.OwnerStructure.ReferenceId,
 		FrontEnabled = sign.FrontFace.Enabled,
-		FrontIconId = (int)sign.FrontFace.Icon,
+		FrontIconKey = sign.FrontFace.IconKey ?? string.Empty,
 		FrontArrow = (int)sign.FrontFace.Arrow,
 		FrontText = sign.FrontFace.Text ?? string.Empty,
 		FrontBadgeColor = sign.FrontFace.BadgeColorIndex,
 		FrontBadgeCode = sign.FrontFace.BadgeCode ?? string.Empty,
 		FrontBorderStyle = (byte)sign.FrontFace.BorderStyle,
 		BackEnabled = sign.BackFace.Enabled,
-		BackIconId = (int)sign.BackFace.Icon,
+		BackIconKey = sign.BackFace.IconKey ?? string.Empty,
 		BackArrow = (int)sign.BackFace.Arrow,
 		BackText = sign.BackFace.Text ?? string.Empty,
 		BackBadgeColor = sign.BackFace.BadgeColorIndex,
@@ -203,7 +213,7 @@ public static class SignSerialization {
 	public static void ApplyMessage(SignController sign, SignConfigMessage msg) {
 		SignFaceState front = SanitizeFace(
 			!sign.IsFlagSign || msg.FrontEnabled,
-			msg.FrontIconId,
+			msg.FrontIconKey,
 			msg.FrontArrow,
 			msg.FrontText,
 			msg.FrontBadgeColor,
@@ -212,7 +222,7 @@ public static class SignSerialization {
 		);
 		SignFaceState back = SanitizeFace(
 			msg.BackEnabled,
-			msg.BackIconId,
+			msg.BackIconKey,
 			msg.BackArrow,
 			msg.BackText,
 			msg.BackBadgeColor,
@@ -240,7 +250,7 @@ public static class SignSerialization {
 
 	private static void WriteFace(RocketBinaryWriter writer, SignFaceState face) {
 		writer.WriteBoolean(face.Enabled);
-		writer.WriteInt32((int)face.Icon);
+		writer.WriteString(face.IconKey ?? string.Empty);
 		writer.WriteInt32((int)face.Arrow);
 		writer.WriteString(face.Text ?? string.Empty);
 		writer.WriteInt32(face.BadgeColorIndex);
@@ -250,7 +260,7 @@ public static class SignSerialization {
 
 	private static SignFaceState ReadFace(RocketBinaryReader reader) => SanitizeFace(
 		reader.ReadBoolean(),
-		reader.ReadInt32(),
+		reader.ReadString(),
 		reader.ReadInt32(),
 		reader.ReadString(),
 		reader.ReadInt32(),
@@ -258,9 +268,9 @@ public static class SignSerialization {
 		reader.ReadByte()
 	);
 
-	private static SignFaceState SanitizeFace(bool enabled, int iconId, int arrow, string text, int badgeColor, string badgeCode, int borderStyleRaw) => new() {
+	private static SignFaceState SanitizeFace(bool enabled, string iconKey, int arrow, string text, int badgeColor, string badgeCode, int borderStyleRaw) => new() {
 		Enabled = enabled,
-		Icon = Enum.IsDefined(typeof(SignIconId), iconId) ? (SignIconId)iconId : SignIconId.None,
+		IconKey = IconRegistry.SanitizeKey(iconKey),
 		Arrow = Enum.IsDefined(typeof(ArrowDirection), arrow) ? (ArrowDirection)arrow : ArrowDirection.None,
 		Text = ClampString(text, MaxTextLength),
 		BadgeColorIndex = badgeColor,
@@ -271,7 +281,7 @@ public static class SignSerialization {
 	};
 
 	private static float ClampBatteryCharge(float raw, float max) =>
-		(float.IsNaN(raw) || float.IsInfinity(raw)) ? 0f : Mathf.Clamp(raw, 0f, max);
+		ThingLifetime.SanitizeFloat(raw, 0f, 0f, max);
 
 	private static string ClampString(string value, int maxLen) {
 		if (string.IsNullOrEmpty(value)) return string.Empty;

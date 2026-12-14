@@ -9,12 +9,13 @@ using Assets.Scripts.GridSystem;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Structures;
 using Signage.Signs;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Circuitboards;
 
 /// <summary>
-/// Serializable floor-plan snapshot of connected rooms on a single Y level.
+/// Serialisable floor-plan snapshot of connected rooms on a single Y level.
 /// Populated only on explicit user refresh from the Local Map Console config screen.
 /// </summary>
 public sealed class LocalMapSnapshot {
@@ -34,13 +35,13 @@ public sealed class LocalMapSnapshot {
 		public long RoomId;
 		public string Name = string.Empty;
 		public bool Hidden;
-		/// <summary>Vanilla <c>ColorType</c> palette index (0–11), or <c>-1</c> for the default blueprint shade.</summary>
+		/// <summary>Vanilla <c>ColorType</c> palette index (0-11), or <c>-1</c> for the default blueprint shade.</summary>
 		public int ColorIndex = -1;
 		public readonly List<(int X, int Z)> Cells = new();
 	}
 
 	/// <summary>
-	/// Serializes the floor-plan snapshot into a compact string for save data and network sync.
+	/// Serialises the floor-plan snapshot into a compact string for save data and network sync.
 	/// </summary>
 	public string Serialize() {
 		StringBuilder sb = new();
@@ -374,5 +375,5 @@ public static class LocalMapScanner {
 	}
 
 	private static bool IsDoorStructure(Structure structure) =>
-		structure != null && !structure.BeingDestroyed && (structure.IsDoor || structure is Door);
+		structure.IsAlive() && (structure.IsDoor || structure is Door);
 }

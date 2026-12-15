@@ -6,7 +6,7 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>2.0.0</Version>
+	<Version>2.0.1</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
@@ -49,6 +49,10 @@
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 2.0.1:[/h3]
+		[list]
+		[*]Fixed backlit signs flickering off and on when running on their built-in backup battery
+		[/list]
 		[h3]Version 2.0.0:[/h3]
 		[list]
 		[*]Added the Picture Console circuitboard (single-image and multi-slide billboards with up to 16 slides, Crossfade/Cut transitions, Auto/Hold/Shuffle playback, and IC10 control)

@@ -23,6 +23,7 @@ internal interface IPicturePickerTarget {
 	bool HasMultipleFaces { get; }
 	bool EditingBackFace { get; set; }
 	bool IsDecal { get; }
+	bool AllowAnimatedImages { get; }
 	float DecalScale { get; }
 	string BuiltinGroupKey { get; }
 
@@ -59,6 +60,7 @@ internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 	public bool HasMultipleFaces => false;
 	public bool EditingBackFace { get => false; set { } }
 	public bool IsDecal => _controller.IsDecal;
+	public bool AllowAnimatedImages => false;
 	public float DecalScale => _controller.DecalScale > 0f ? _controller.DecalScale : 1f;
 	public string BuiltinGroupKey => _frame.Orientation.ToString();
 
@@ -123,6 +125,7 @@ internal sealed class PictureSignPickerTarget : IPicturePickerTarget {
 	public bool HasMultipleFaces => _sign.IsFlagSign;
 	public bool EditingBackFace { get; set; }
 	public bool IsDecal => false;
+	public bool AllowAnimatedImages => false;
 	public float DecalScale => 1f;
 	public string BuiltinGroupKey => "Sign";
 
@@ -179,6 +182,7 @@ internal sealed class PictureSlidePickerTarget : IPicturePickerTarget {
 	public bool HasMultipleFaces => false;
 	public bool EditingBackFace { get => false; set { } }
 	public bool IsDecal => false;
+	public bool AllowAnimatedImages => true;
 	public float DecalScale => 1f;
 	public string BuiltinGroupKey => "PictureBoard";
 

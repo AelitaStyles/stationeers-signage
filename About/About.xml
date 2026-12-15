@@ -6,7 +6,7 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>2.0.1</Version>
+	<Version>2.1.0</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
@@ -14,12 +14,12 @@
 		[h2]Features[/h2]
 		[list]
 		[*][b]Expanded Sign Kits:[/b] Kit (Sign) in the Autolathe and Kit (Backlit Sign) in the Electronics Printer add Icon, Navigation, Picture, and double-sided Flag signs. Backlit signs draw 5 W with a built-in backup battery. Edit any sign with a Labeller.
-		[*][b]Upgraded Pipe Labels &amp; Doors:[/b] Adds gas, liquid, element, and alloy icons, directional arrows, and painting to pipe labels, plus independent front/back text and icons on doors.
+		[*][b]Upgraded Pipe Labels, Tank Labels &amp; Doors:[/b] Adds gas, liquid, element, and alloy icons, directional arrows, and painting to pipe labels, standalone curved Tank Labels in the Hydraulic Pipe Bender that hug Small and Big cylindrical tanks, and independent front/back text and icons on doors.
 		[*][b]Tape Borders:[/b] Apply Hazard Tape (striped) or Marking Tape (solid) to any sign or label for a border in its foreground colour. Remove with a Crowbar or the same tape.
 		[*][b]Console Circuitboards:[/b] Craftable in the Electronics Printer:
 			[list]
 			[*][b]Sign (Tier 1):[/b] Pulse, Icon, Text, Banner, and Navigation (with arrow) modes, custom colours, optional animated hazard border, and IC10 control (Mode, Setting, Color).
-			[*][b]Picture (Tier 1):[/b] Single-image or multi-slide billboard (up to 16 slides) using built-in, local, or URL artwork, with Crossfade or Cut transitions, Auto/Hold/Shuffle playback, and IC10 control.
+			[*][b]Picture (Tier 1):[/b] Single-image or multi-slide billboard (up to 16 slides) using built-in, local, or URL artwork (including animated GIF and WebP), with Crossfade or Cut transitions, Auto/Hold/Shuffle playback, and IC10 control.
 			[*][b]Infopoint (Tier 1):[/b] Multi-page Markdown kiosk opened by tapping or via a linked Occupancy Sensor, with split layout on wide consoles and IC10 control.
 			[*][b]Local Map (Tier 2):[/b] Floor plan of connected rooms on the console's level with door markers, room names and colours, rotation, and a "You Are Here" pin.
 			[/list]
@@ -49,6 +49,13 @@
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 2.1.0:[/h3]
+		[list]
+		[*]Added curved Tank Labels (craftable in the Hydraulic Pipe Bender) that automatically fit Small and Big cylindrical gas, liquid, insulated, and inline tanks with full strip-label icons, arrows, badges, tape borders, painting, and phosphor glow
+		[*]Added animated GIF and animated WebP support on the Picture Console circuitboard (local files and URLs, with live URL previews, format badges, and finite loop count support)
+		[*]Added static WebP support across Picture Frames, Wall Decals, Picture Signs, and Picture Circuitboards
+		[*]Fixed Picture Circuitboard config menu slide items flashing when custom artwork is loaded
+		[/list]
 		[h3]Version 2.0.1:[/h3]
 		[list]
 		[*]Fixed backlit signs flickering off and on when running on their built-in backup battery

@@ -127,6 +127,8 @@ public sealed class SignConfigMessage : INetworkMessage {
 		if (!SignageConfig.IsConnectionAllowedToUpload(hostId)) {
 			return false;
 		}
-		return PictureSanitizer.IsValidHash(hash) && PictureCache.HasCachedBlob(hash);
+		return PictureSanitizer.IsValidHash(hash)
+			&& PictureCache.HasCachedBlob(hash)
+			&& !PictureCache.IsCachedBlobGif(hash);
 	}
 }

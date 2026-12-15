@@ -89,12 +89,15 @@ public sealed class PictureSanitizerTests {
 	}
 
 	[Fact]
-	public void DetectFormat_IdentifiesPngJpegAndRejectsOthers() {
+	public void DetectFormat_IdentifiesPngJpegGifAndRejectsOthers() {
 		Assert.Equal(DetectedImageFormat.Png, PictureSanitizer.DetectFormat(MakePngHeader(64, 64)));
 		Assert.Equal(DetectedImageFormat.Jpeg, PictureSanitizer.DetectFormat(MakeJpegHeader(64, 64)));
+		Assert.Equal(DetectedImageFormat.Gif, PictureSanitizer.DetectFormat(Encoding.ASCII.GetBytes("GIF87a1234567890")));
+		Assert.Equal(DetectedImageFormat.Gif, PictureSanitizer.DetectFormat(Encoding.ASCII.GetBytes("GIF89a1234567890")));
+		Assert.Equal(DetectedImageFormat.WebP, PictureSanitizer.DetectFormat(Encoding.ASCII.GetBytes("RIFF1234WEBP5678")));
 		Assert.Equal(DetectedImageFormat.Unknown, PictureSanitizer.DetectFormat(null));
 		Assert.Equal(DetectedImageFormat.Unknown, PictureSanitizer.DetectFormat(new byte[11]));
-		Assert.Equal(DetectedImageFormat.Unknown, PictureSanitizer.DetectFormat(Encoding.ASCII.GetBytes("GIF89a1234567890")));
+		Assert.Equal(DetectedImageFormat.Unknown, PictureSanitizer.DetectFormat(Encoding.ASCII.GetBytes("BM12345678901234")));
 	}
 
 	[Fact]
@@ -116,6 +119,12 @@ public sealed class PictureSanitizerTests {
 		Assert.Equal(DetectedImageFormat.Jpeg, progFmt);
 		Assert.Equal(320, prw);
 		Assert.Equal(240, prh);
+
+		byte[] gif = GifDecoderTests.BuildMinimalGif(480, 270);
+		Assert.True(PictureSanitizer.TryReadHeaderDimensions(gif, out DetectedImageFormat gifFmt, out int gw, out int gh));
+		Assert.Equal(DetectedImageFormat.Gif, gifFmt);
+		Assert.Equal(480, gw);
+		Assert.Equal(270, gh);
 	}
 
 	[Fact]
@@ -164,6 +173,17 @@ public sealed class PictureSanitizerTests {
 		Array.Copy(png, huge, png.Length);
 		string hugeHash = PictureSanitizer.ComputeSha256Hex(huge);
 		Assert.False(PictureSanitizer.ValidateUploadedBlob(huge, hugeHash, out _, useProtocolCaps: true));
+
+		// Valid GIF passes ValidateUploadedBlob
+		byte[] validGif = GifDecoderTests.BuildMinimalGif(2, 2);
+		string validGifHash = PictureSanitizer.ComputeSha256Hex(validGif);
+		Assert.True(PictureSanitizer.ValidateUploadedBlob(validGif, validGifHash, out string gifErr, useProtocolCaps: true));
+		Assert.Null(gifErr);
+
+		// Oversized GIF (> MaxGifDimension) is rejected
+		byte[] hugeGif = GifDecoderTests.BuildMinimalGif(PictureSanitizer.MaxGifDimension + 1, 2);
+		string hugeGifHash = PictureSanitizer.ComputeSha256Hex(hugeGif);
+		Assert.False(PictureSanitizer.ValidateUploadedBlob(hugeGif, hugeGifHash, out _, useProtocolCaps: true));
 	}
 
 	[Theory]

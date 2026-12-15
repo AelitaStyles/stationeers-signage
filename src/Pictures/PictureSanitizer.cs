@@ -17,7 +17,9 @@ namespace Signage.Pictures;
 public enum DetectedImageFormat {
 	Unknown = 0,
 	Png = 1,
-	Jpeg = 2
+	Jpeg = 2,
+	Gif = 3,
+	WebP = 4
 }
 
 /// <summary>
@@ -30,6 +32,9 @@ public static class PictureSanitizer {
 	public const int MaxRawSourceBytes = 4 * 1024 * 1024; // 4 MB
 	public const int MaxProtocolUploadBytes = 960 * 1024; // Hard ceiling matching LaunchPadBooster's 1 MB message buffer
 	public const int MaxProtocolTextureDimension = 2048;
+	public const int MaxGifDimension = 1024;
+	public const int MaxGifFrames = 120;
+	public const long MaxGifTotalPixels = 12_582_912L; // ~48 MB worst-case decoded RGBA32 frames in RAM
 
 	/// <summary>
 	/// Clamps a raw serialised or network picture source value to a valid <see cref="PictureSourceKind"/>.
@@ -70,7 +75,7 @@ public static class PictureSanitizer {
 	}
 
 	/// <summary>
-	/// Sniffs PNG or JPEG magic headers from the first bytes of <paramref name="data"/>.
+	/// Sniffs PNG, JPEG, or GIF magic headers from the first bytes of <paramref name="data"/>.
 	/// </summary>
 	public static DetectedImageFormat DetectFormat(byte[] data) {
 		if (data == null || data.Length < 12) {
@@ -86,6 +91,16 @@ public static class PictureSanitizer {
 		// JPEG SOI marker: FF D8 FF
 		if (data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) {
 			return DetectedImageFormat.Jpeg;
+		}
+
+		// GIF87a / GIF89a signature
+		if (GifDecoder.HasGifSignature(data)) {
+			return DetectedImageFormat.Gif;
+		}
+
+		// RIFF....WEBP signature
+		if (WebPContainer.HasWebPSignature(data)) {
+			return DetectedImageFormat.WebP;
 		}
 
 		return DetectedImageFormat.Unknown;
@@ -139,6 +154,14 @@ public static class PictureSanitizer {
 			return false;
 		}
 
+		if (format == DetectedImageFormat.Gif) {
+			return GifDecoder.TryReadHeader(data, out width, out height);
+		}
+
+		if (format == DetectedImageFormat.WebP) {
+			return WebPContainer.TryReadHeader(data, out width, out height, out _);
+		}
+
 		return false;
 	}
 
@@ -164,7 +187,7 @@ public static class PictureSanitizer {
 		}
 		if (!TryReadHeaderDimensions(bytes, out DetectedImageFormat fmt, out int w, out int h)
 			|| fmt == DetectedImageFormat.Unknown) {
-			error = "PNG or JPEG only.";
+			error = "PNG, JPEG, GIF, or WebP only.";
 			return false;
 		}
 
@@ -172,6 +195,20 @@ public static class PictureSanitizer {
 		if (w <= 0 || h <= 0 || w > maxDim || h > maxDim || (long)w * h > (long)maxDim * maxDim) {
 			error = $"Too large ({w}x{h}, max {maxDim}px).";
 			return false;
+		}
+
+		if (fmt == DetectedImageFormat.Gif) {
+			int maxGifDim = Math.Min(maxDim, MaxGifDimension);
+			if (!GifDecoder.TrySanitizeAndValidate(bytes, maxGifDim, MaxGifFrames, MaxGifTotalPixels, out _, out string gifErr)) {
+				error = gifErr ?? "Invalid GIF.";
+				return false;
+			}
+		} else if (fmt == DetectedImageFormat.WebP) {
+			int maxAnimDim = Math.Min(maxDim, MaxGifDimension);
+			if (!WebPContainer.TrySanitizeAndValidate(bytes, maxAnimDim, MaxGifFrames, MaxGifTotalPixels, out _, out _, out string webpErr)) {
+				error = webpErr ?? "Invalid WebP.";
+				return false;
+			}
 		}
 
 		string actualHash = ComputeSha256Hex(bytes);
@@ -191,7 +228,8 @@ public static class PictureSanitizer {
 		bool preferAlpha,
 		out byte[] sanitizedBytes,
 		out string sha256Hex,
-		out string error
+		out string error,
+		bool allowGif = false
 	) {
 		sanitizedBytes = null;
 		sha256Hex = null;
@@ -206,25 +244,87 @@ public static class PictureSanitizer {
 			return false;
 		}
 		if (!TryReadHeaderDimensions(rawBytes, out DetectedImageFormat fmt, out int srcW, out int srcH)) {
-			error = "PNG or JPEG only.";
+			error = allowGif ? "PNG, JPEG, GIF, or WebP only." : "PNG, JPEG, or WebP only.";
 			return false;
 		}
+
+		if (fmt == DetectedImageFormat.Gif) {
+			if (!allowGif) {
+				error = "Animated images are only supported on Picture Circuitboards.";
+				return false;
+			}
+
+			int maxGifDim = Math.Min(SignageConfig.EffectiveMaxTextureDimension, MaxGifDimension);
+			if (!GifDecoder.TrySanitizeAndValidate(rawBytes, maxGifDim, MaxGifFrames, MaxGifTotalPixels, out byte[] cleanGif, out string gifErr)) {
+				error = gifErr ?? "Invalid GIF.";
+				return false;
+			}
+
+			int maxGifBytes = SignageConfig.EffectiveMaxUploadBytes;
+			if (cleanGif.Length > maxGifBytes) {
+				error = $"GIF too large (max {maxGifBytes / 1024} KB).";
+				return false;
+			}
+
+			sanitizedBytes = cleanGif;
+			sha256Hex = ComputeSha256Hex(cleanGif);
+			return true;
+		}
+
+		if (fmt == DetectedImageFormat.WebP) {
+			WebPContainer.TryReadHeader(rawBytes, out _, out _, out bool headerAnimated);
+			if (headerAnimated) {
+				if (!allowGif) {
+					error = "Animated WebP is only supported on Picture Circuitboards.";
+					return false;
+				}
+				int maxAnimDim = Math.Min(SignageConfig.EffectiveMaxTextureDimension, MaxGifDimension);
+				if (!WebPContainer.TrySanitizeAndValidate(rawBytes, maxAnimDim, MaxGifFrames, MaxGifTotalPixels, out byte[] cleanWebP, out bool isAnimated, out string webpErr)) {
+					error = webpErr ?? "Invalid WebP.";
+					return false;
+				}
+				if (isAnimated) {
+					int maxAnimBytes = SignageConfig.EffectiveMaxUploadBytes;
+					if (cleanWebP.Length > maxAnimBytes) {
+						error = $"WebP too large (max {maxAnimBytes / 1024} KB).";
+						return false;
+					}
+					sanitizedBytes = cleanWebP;
+					sha256Hex = ComputeSha256Hex(cleanWebP);
+					return true;
+				}
+			}
+		}
+
 		if (srcW > MaxRawSourceDimension || srcH > MaxRawSourceDimension || (long)srcW * srcH > MaxRawSourcePixels) {
 			error = $"Image too large (max {MaxRawSourceDimension}px).";
 			return false;
 		}
 
-		Texture2D decoded = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-		try {
+		Texture2D decoded;
+		if (fmt == DetectedImageFormat.WebP) {
+			if (!WebPDecoder.TryDecodeFirstFrame(rawBytes, MaxRawSourceDimension, out int dw, out int dh, out byte[] rgba)) {
+				error = WebPDecoder.IsAvailable ? "Invalid WebP image." : "WebP decoder unavailable on this platform.";
+				return false;
+			}
+			decoded = new Texture2D(dw, dh, TextureFormat.RGBA32, false);
+			decoded.LoadRawTextureData(rgba);
+			decoded.Apply(false, false);
+		} else {
+			decoded = new Texture2D(2, 2, TextureFormat.RGBA32, false);
 			if (!ImageConversion.LoadImage(decoded, rawBytes, false)) {
+				UnityEngine.Object.Destroy(decoded);
 				error = "Invalid image.";
 				return false;
 			}
+		}
 
+		try {
 			int maxDim = SignageConfig.EffectiveMaxTextureDimension;
 			Texture2D working = TextureUtility.ResizeIfLarger(decoded, maxDim);
 			try {
-				bool hasTransparency = fmt == DetectedImageFormat.Png && (preferAlpha || HasAnyTransparency(working));
+				bool hasTransparency = (fmt == DetectedImageFormat.Png || fmt == DetectedImageFormat.WebP)
+					&& (preferAlpha || HasAnyTransparency(working));
 				int maxBytes = SignageConfig.EffectiveMaxUploadBytes;
 
 				byte[] encoded = null;

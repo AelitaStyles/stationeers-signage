@@ -198,6 +198,9 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			Close(force: true);
 			return;
 		}
+		if (IsModalInputAcquired && _tab == PickerTab.ImportUrl) {
+			_urlPreview?.Tick(Time.unscaledDeltaTime);
+		}
 		base.Update();
 	}
 
@@ -289,7 +292,8 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			msg => _statusLabel.text = msg,
 			UpdateConfirmInteractable,
 			() => _target != null,
-			() => _target != null && _target.IsDecal
+			() => _target != null && _target.IsDecal,
+			() => _target != null && _target.AllowAnimatedImages
 		);
 
 		_urlInput.onValueChanged.AddListener(val => _urlPreview.Trigger(val, immediate: false));
@@ -469,7 +473,8 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_localTiles.Clear();
 
 		_localFolderHeader.text = SignageConfig.CustomPicturesFolder.Value;
-		List<FileInfo> files = PictureCache.ListUserArtworkFiles();
+		bool allowGifs = _target != null && _target.AllowAnimatedImages;
+		List<FileInfo> files = PictureCache.ListUserArtworkFiles(includeGifs: allowGifs);
 		_localEmptyOverlay.gameObject.SetActive(files.Count == 0);
 		if (files.Count == 0) {
 			_selectedLocalFile = null;
@@ -488,6 +493,11 @@ public sealed class PicturePickerUI : ModalWindowBase {
 				SyncLocalTileHighlights();
 				UpdateConfirmInteractable();
 			});
+			if (string.Equals(captured.Extension, ".gif", StringComparison.OrdinalIgnoreCase)) {
+				AttachFormatBadge(tile.transform, "GIF");
+			} else if (string.Equals(captured.Extension, ".webp", StringComparison.OrdinalIgnoreCase)) {
+				AttachFormatBadge(tile.transform, "WEBP");
+			}
 			_localTiles.Add((captured, tile));
 			bool selected = _selectedLocalFile != null && string.Equals(_selectedLocalFile.FullName, captured.FullName, StringComparison.OrdinalIgnoreCase);
 			TileBuilder.SetSelected(tile, selected);
@@ -511,32 +521,85 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		}
 	}
 
+	private static void AttachFormatBadge(Transform tileTransform, string text) {
+		if (tileTransform == null) return;
+		GameObject badgeGo = UiPrimitives.CreateChild(tileTransform, "FormatBadge", typeof(RectTransform), typeof(Image));
+		RectTransform rt = badgeGo.GetComponent<RectTransform>();
+		rt.anchorMin = new Vector2(1f, 1f);
+		rt.anchorMax = new Vector2(1f, 1f);
+		rt.pivot = new Vector2(1f, 1f);
+		rt.anchoredPosition = new Vector2(-6f, -6f);
+		rt.sizeDelta = new Vector2(text.Length > 3 ? 42f : 34f, 18f);
+
+		Image bg = badgeGo.GetComponent<Image>();
+		bg.color = new Color(0.06f, 0.08f, 0.11f, 0.86f);
+		bg.raycastTarget = false;
+
+		TextMeshProUGUI lbl = UiPrimitives.CreateLabel(badgeGo.transform, text, 10f, UiTheme.AccentOrange, FontStyles.Bold);
+		lbl.alignment = TextAlignmentOptions.Center;
+		lbl.raycastTarget = false;
+		UiPrimitives.StretchFull(lbl.rectTransform);
+	}
+
 	private async UniTaskVoid StreamLocalThumbnailsAsync(int gen, List<(FileInfo file, string key, RawImage img)> pending) {
 		foreach (var item in pending) {
 			if (gen != _thumbnailLoadGeneration || _target == null) return;
 
-			byte[] raw = await UniTask.RunOnThreadPool(() => {
+			var (raw, rawW, rawH, rawRgba) = await UniTask.RunOnThreadPool(() => {
 				try {
-					if (!item.file.Exists || item.file.Length > PictureSanitizer.MaxRawSourceBytes) return null;
+					if (!item.file.Exists || item.file.Length > PictureSanitizer.MaxRawSourceBytes) {
+						return ((byte[])null, 0, 0, (byte[])null);
+					}
 					byte[] data = File.ReadAllBytes(item.file.FullName);
-					if (!PictureSanitizer.TryReadHeaderDimensions(data, out _, out int w, out int h)
+					if (!PictureSanitizer.TryReadHeaderDimensions(data, out DetectedImageFormat fmt, out int w, out int h)
 						|| w > PictureSanitizer.MaxRawSourceDimension
 						|| h > PictureSanitizer.MaxRawSourceDimension) {
-						return null;
+						return ((byte[])null, 0, 0, (byte[])null);
 					}
-					return data;
+					if (fmt == DetectedImageFormat.Gif) {
+						if (GifDecoder.TryDecodeFirstFrame(data, PictureSanitizer.MaxGifDimension, out int gw, out int gh, out byte[] rgba)) {
+							return ((byte[])null, gw, gh, rgba);
+						}
+						return ((byte[])null, 0, 0, (byte[])null);
+					}
+					if (fmt == DetectedImageFormat.WebP) {
+						if (WebPDecoder.TryDecodeFirstFrame(data, PictureSanitizer.MaxRawSourceDimension, out int ww, out int wh, out byte[] rgba)) {
+							return ((byte[])null, ww, wh, rgba);
+						}
+						return ((byte[])null, 0, 0, (byte[])null);
+					}
+					return (data, 0, 0, (byte[])null);
 				} catch {
-					return null;
+					return ((byte[])null, 0, 0, (byte[])null);
 				}
 			});
 
 			if (gen != _thumbnailLoadGeneration || _target == null) return;
-			if (raw != null) {
+			if (rawRgba != null && rawW > 0 && rawH > 0) {
+				Texture2D thumb = GetOrCreateRawThumbnail(item.key, rawW, rawH, rawRgba);
+				ApplyPreviewToTile(item.img, thumb);
+			} else if (raw != null) {
 				Texture2D thumb = GetOrDecodeThumbnail(item.key, raw);
 				ApplyPreviewToTile(item.img, thumb);
 			}
 			await UniTask.Yield();
 		}
+	}
+
+	private static Texture2D GetOrCreateRawThumbnail(string key, int width, int height, byte[] rgba32BottomUp) {
+		if (ThumbnailCache.TryGetValue(key, out Texture2D cached) && cached != null) return cached;
+		if (rgba32BottomUp == null || width <= 0 || height <= 0) return null;
+
+		Texture2D full = new(width, height, TextureFormat.RGBA32, mipChain: false);
+		full.LoadRawTextureData(rgba32BottomUp);
+		full.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+
+		Texture2D thumb = TextureUtility.ResizeIfLarger(full, 256, destroySource: true);
+		thumb.wrapMode = TextureWrapMode.Clamp;
+		thumb.filterMode = FilterMode.Bilinear;
+		thumb.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+		ThumbnailCache[key] = thumb;
+		return thumb;
 	}
 
 	private static Texture2D GetCachedOrPlaceholder(string cacheKey) =>
@@ -620,7 +683,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		string hash;
 		try {
 			byte[] raw = File.ReadAllBytes(_selectedLocalFile.FullName);
-			if (!PictureSanitizer.TrySanitizeForUpload(raw, _target.IsDecal, out sanitized, out hash, out string err)) {
+			if (!PictureSanitizer.TrySanitizeForUpload(raw, _target.IsDecal, out sanitized, out hash, out string err, allowGif: _target.AllowAnimatedImages)) {
 				_statusLabel.text = err;
 				return;
 			}
@@ -656,7 +719,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		UpdateConfirmInteractable();
 		_statusLabel.text = "Downloading...";
 		try {
-			var (ok, bytes, hash, error) = await PictureCache.DownloadAndSanitizeUrlAsync(url, _target.IsDecal);
+			var (ok, bytes, hash, error) = await PictureCache.DownloadAndSanitizeUrlAsync(url, _target.IsDecal, allowGif: _target.AllowAnimatedImages);
 			if (_target == null) return;
 			if (!ok || bytes == null) {
 				_statusLabel.text = error;

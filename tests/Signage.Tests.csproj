@@ -27,8 +27,11 @@
 		<Compile Include="../src/Signs/SignSerialization.cs" Link="Production/Signs/SignSerialization.cs" />
 		<Compile Include="../src/Signs/SignLayoutCalculator.cs" Link="Production/Signs/SignLayoutCalculator.cs" />
 		<Compile Include="../src/Pictures/SignagePictureSaveData.cs" Link="Production/Pictures/SignagePictureSaveData.cs" />
+		<Compile Include="../src/Pictures/GifDecoder.cs" Link="Production/Pictures/GifDecoder.cs" />
+		<Compile Include="../src/Pictures/WebPContainer.cs" Link="Production/Pictures/WebPContainer.cs" />
 		<Compile Include="../src/Pictures/PictureSanitizer.cs" Link="Production/Pictures/PictureSanitizer.cs" />
 		<Compile Include="../src/Paint/PhosphorPaint.cs" Link="Production/Paint/PhosphorPaint.cs" />
 		<Compile Include="../src/Paint/PhosphorPhysics.cs" Link="Production/Paint/PhosphorPhysics.cs" />
+		<Compile Include="../src/TankLabels/TankLabelGeometry.cs" Link="Production/TankLabels/TankLabelGeometry.cs" />
 	</ItemGroup>
 </Project>

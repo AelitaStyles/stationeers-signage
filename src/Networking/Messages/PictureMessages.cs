@@ -50,8 +50,11 @@ public sealed class PictureSetMessage : INetworkMessage {
 		SourceKind = (byte)kind;
 		if (kind == PictureSourceKind.CustomBlob) {
 			if (!PictureSanitizer.IsValidHash(ImageHash)) return;
-			if (NetworkManager.IsServer && (!SignageConfig.IsConnectionAllowedToUpload(hostId) || !PictureCache.HasCachedBlob(ImageHash))) {
-				SignagePlugin.Log?.LogWarning($"Rejected PictureSetMessage from {hostId}: not permitted or blob {ImageHash} not present on server.");
+			if (NetworkManager.IsServer
+				&& (!SignageConfig.IsConnectionAllowedToUpload(hostId)
+					|| !PictureCache.HasCachedBlob(ImageHash)
+					|| PictureCache.IsCachedBlobGif(ImageHash))) {
+				SignagePlugin.Log?.LogWarning($"Rejected PictureSetMessage from {hostId}: not permitted, unsupported format, or blob {ImageHash} not present on server.");
 				Client sender = Client.Find(hostId);
 				if (sender != null) {
 					new PictureSetMessage {

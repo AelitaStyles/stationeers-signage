@@ -28,7 +28,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	private static readonly List<PictureFrameController> ActiveFrames = new();
 	private static readonly List<SignController> ActivePictureSigns = new();
 	private static readonly List<PictureCircuitboard> ActivePictureBoards = new();
-	private static readonly Queue<(string hash, byte[] bytes)> ReadyToDecode = new();
+	private static readonly Queue<(string hash, byte[] bytes, DecodedGif decodedGif)> ReadyToDecode = new();
 	private static readonly HashSet<string> InFlightReads = new();
 	private static readonly HashSet<string> NearbyHashes = new();
 
@@ -149,12 +149,38 @@ public sealed class PictureStreamManager : MonoBehaviour {
 
 	private static async UniTaskVoid ReadBlobAsync(string sha256Hex) {
 		try {
-			byte[] bytes = await UniTask.RunOnThreadPool(() =>
-				PictureCache.TryReadCachedBlob(sha256Hex, out byte[] data) ? data : null
-			);
+			var (bytes, decodedGif) = await UniTask.RunOnThreadPool(() => {
+				if (!PictureCache.TryReadCachedBlob(sha256Hex, out byte[] data) || data == null || data.Length == 0) {
+					return ((byte[])null, (DecodedGif)null);
+				}
+				DetectedImageFormat fmt = PictureSanitizer.DetectFormat(data);
+				if (fmt == DetectedImageFormat.Gif) {
+					bool ok = GifDecoder.TryDecode(
+						data,
+						PictureSanitizer.MaxGifDimension,
+						PictureSanitizer.MaxGifFrames,
+						PictureSanitizer.MaxGifTotalPixels,
+						out DecodedGif gif,
+						out _
+					);
+					return ok ? ((byte[])null, gif) : ((byte[])null, (DecodedGif)null);
+				}
+				if (fmt == DetectedImageFormat.WebP) {
+					bool ok = WebPDecoder.TryDecodeAnimation(
+						data,
+						PictureSanitizer.MaxGifDimension,
+						PictureSanitizer.MaxGifFrames,
+						PictureSanitizer.MaxGifTotalPixels,
+						out DecodedGif webp,
+						out _
+					);
+					return ok ? ((byte[])null, webp) : ((byte[])null, (DecodedGif)null);
+				}
+				return (data, (DecodedGif)null);
+			});
 			await UniTask.SwitchToMainThread();
-			if (bytes != null && bytes.Length > 0 && NearbyHashes.Contains(sha256Hex)) {
-				ReadyToDecode.Enqueue((sha256Hex, bytes));
+			if ((bytes != null || decodedGif != null) && NearbyHashes.Contains(sha256Hex)) {
+				ReadyToDecode.Enqueue((sha256Hex, bytes, decodedGif));
 			} else {
 				InFlightReads.Remove(sha256Hex);
 			}
@@ -170,14 +196,22 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		if (_decodeCooldownFrames > 0) {
 			_decodeCooldownFrames--;
 		} else if (ReadyToDecode.Count > 0) {
-			var (hash, bytes) = ReadyToDecode.Dequeue();
+			var (hash, bytes, decodedGif) = ReadyToDecode.Dequeue();
 			InFlightReads.Remove(hash);
 
 			if (NearbyHashes.Contains(hash)) {
-				Texture2D tex = PictureCache.DecodeAndCacheTexture(hash, bytes);
-				if (tex != null) {
-					BindTextureToNearbyTargets(hash, tex);
-					_decodeCooldownFrames = FramesBetweenDecodes;
+				if (decodedGif != null) {
+					AnimatedPicture anim = PictureCache.CacheDecodedAnimation(hash, decodedGif);
+					if (anim != null && anim.Texture != null) {
+						BindTextureToNearbyBoards(hash, anim.Texture);
+						_decodeCooldownFrames = FramesBetweenDecodes;
+					}
+				} else if (bytes != null) {
+					Texture2D tex = PictureCache.DecodeAndCacheTexture(hash, bytes);
+					if (tex != null) {
+						BindTextureToNearbyTargets(hash, tex);
+						_decodeCooldownFrames = FramesBetweenDecodes;
+					}
 				}
 			}
 		}
@@ -272,7 +306,8 @@ public sealed class PictureStreamManager : MonoBehaviour {
 				string h = slide.Key;
 				EnsureHashLoaded(
 					h,
-					tex => board.OnStreamedTextureAvailable(h, tex)
+					tex => board.OnStreamedTextureAvailable(h, tex),
+					allowAnimated: true
 				);
 			}
 		}
@@ -291,17 +326,30 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		return isStreamedIn;
 	}
 
-	private static void EnsureHashLoaded(string hash, Action<Texture2D> bindTexture, Action bindPlaceholder = null) {
+	private static void EnsureHashLoaded(string hash, Action<Texture2D> bindTexture, Action bindPlaceholder = null, bool allowAnimated = false) {
 		NearbyHashes.Add(hash);
-		Texture2D loaded = PictureCache.TryGetLoadedTexture(hash);
+		Texture2D loaded = allowAnimated
+			? (PictureCache.TryGetLoadedAnimation(hash)?.Texture ?? PictureCache.TryGetLoadedTexture(hash))
+			: PictureCache.TryGetLoadedTexture(hash);
 		if (loaded != null) {
 			bindTexture(loaded);
 		} else {
 			bindPlaceholder?.Invoke();
 			if (PictureCache.HasCachedBlob(hash)) {
-				StartAsyncDiskRead(hash);
+				if (allowAnimated || !PictureCache.IsCachedBlobGif(hash)) {
+					StartAsyncDiskRead(hash);
+				}
 			} else if (NetworkManager.IsClient && !NetworkManager.IsServer) {
 				SignageNetwork.RequestPictureBlob(hash);
+			}
+		}
+	}
+
+	private static void BindTextureToNearbyBoards(string hash, Texture2D tex) {
+		for (int i = 0; i < ActivePictureBoards.Count; i++) {
+			PictureCircuitboard board = ActivePictureBoards[i];
+			if (board != null && board.IsStreamedIn) {
+				board.OnStreamedTextureAvailable(hash, tex);
 			}
 		}
 	}

@@ -6,6 +6,7 @@ using Assets.Scripts.Inventory;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Util;
 using HarmonyLib;
+using Signage.TankLabels;
 using Signage.Tape;
 using UnityEngine;
 
@@ -36,11 +37,34 @@ public static class PlacementPatches {
 	private static bool IsUprightSignOrPicture(Structure structure) {
 		if (structure == null) return false;
 		if (structure is PictureFrame) return true;
-		return structure is Sign && structure.GetComponent<TapeStrip>() == null;
+		return structure is Sign
+			&& structure.GetComponent<TapeStrip>() == null
+			&& structure.GetComponent<TankLabel>() == null;
 	}
 
 	private static bool IsTapeStrip(Structure structure) =>
 		structure != null && structure.GetComponent<TapeStrip>() != null;
+
+	private static bool IsTankLabel(Structure structure) =>
+		structure != null && structure.GetComponent<TankLabel>() != null;
+
+	private static void AlignTankLabelCursor(Structure cursor) {
+		TankLabel tankLabel = cursor != null ? cursor.GetComponent<TankLabel>() : null;
+		if (tankLabel == null || cursor.ThingTransform == null) return;
+
+		RaycastHit hit = CursorManager.CursorHit;
+		Structure aimedTank = hit.collider != null ? hit.collider.GetComponentInParent<Structure>() : null;
+		if (TankLabel.IsSupportedTank(aimedTank)) {
+			Transform tankTf = aimedTank.ThingTransform != null ? aimedTank.ThingTransform : aimedTank.transform;
+			Vector3 outward = TankLabel.SnapCardinalOutward(tankTf, hit.point);
+			Quaternion rot = Quaternion.LookRotation(outward, tankTf.up);
+			cursor.ThingTransform.rotation = rot;
+			InventoryManager.CurrentRotation = rot;
+			tankLabel.FitToTank(aimedTank);
+		} else {
+			tankLabel.FitToTank(null);
+		}
+	}
 
 	private static Vector3 SnapToCardinalAxis(float x, float y, float z) {
 		float ax = Mathf.Abs(x);
@@ -131,6 +155,10 @@ public static class PlacementPatches {
 	[HarmonyPostfix]
 	private static void UpdatePlacementPostfix(Structure __state) {
 		Structure cursor = InventoryManager.ConstructionCursor;
+		if (IsTankLabel(cursor)) {
+			AlignTankLabelCursor(cursor);
+			return;
+		}
 		if (IsTapeStrip(cursor)) {
 			if (!IsTapeStrip(__state)) {
 				_tapeManualOverride = false;
@@ -159,6 +187,10 @@ public static class PlacementPatches {
 	[HarmonyPostfix]
 	private static void PlacementModePostfix() {
 		Structure cursor = InventoryManager.ConstructionCursor;
+		if (IsTankLabel(cursor)) {
+			AlignTankLabelCursor(cursor);
+			return;
+		}
 		if (IsTapeStrip(cursor)) {
 			bool holdingSmartRotate = KeyManager.GetButton(KeyMap.QuantityModifier);
 			if (!holdingSmartRotate && (

@@ -26,6 +26,12 @@ public static class RecipeInjector {
 				Time = 5f,
 				Energy = 100f
 			});
+		} else if (target == HydraulicPipeBender.RecipeComparable) {
+			EnsureRecipe(target, PrefabRegistry.KitTankLabel, MachineTier.TierOne, new Recipe {
+				Iron = 1,
+				Time = 5f,
+				Energy = 100f
+			});
 		} else if (target == ToolManufactory.RecipeComparable) {
 			EnsureRecipe(target, PrefabRegistry.KitTape, MachineTier.TierOne, new Recipe {
 				Iron = 2,

@@ -127,12 +127,26 @@ namespace UnityEngine {
 		}
 
 		public Color32[] GetPixels32() => Array.Empty<Color32>();
+		public void LoadRawTextureData(byte[] data) { }
+		public void Apply(bool updateMipmaps, bool makeNoLongerReadable) { }
 	}
 
 	public static class ImageConversion {
 		public static bool LoadImage(Texture2D tex, byte[] data, bool markNonReadable) => false;
 		public static byte[] EncodeToPNG(Texture2D tex) => Array.Empty<byte>();
 		public static byte[] EncodeToJPG(Texture2D tex, int quality) => Array.Empty<byte>();
+	}
+}
+
+namespace Signage.Pictures {
+	public static class WebPDecoder {
+		public static bool IsAvailable => false;
+		public static bool TryDecodeFirstFrame(byte[] data, int maxDimension, out int width, out int height, out byte[] rgba32BottomUp) {
+			width = 0;
+			height = 0;
+			rgba32BottomUp = null;
+			return false;
+		}
 	}
 }
 

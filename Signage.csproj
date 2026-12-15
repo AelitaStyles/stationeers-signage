@@ -44,4 +44,8 @@
 	<ItemGroup Condition="Exists('Assets/signage.assets')">
 		<EmbeddedResource Include="Assets/signage.assets" LogicalName="Signage.Assets.signage.assets" />
 	</ItemGroup>
+	<ItemGroup Condition="Exists('Assets/Native/win-x64/webp.dll')">
+		<EmbeddedResource Include="Assets/Native/win-x64/webp.dll" LogicalName="Signage.Native.win-x64.webp.dll" />
+		<EmbeddedResource Include="Assets/Native/win-x64/webpdemux.dll" LogicalName="Signage.Native.win-x64.webpdemux.dll" />
+	</ItemGroup>
 </Project>

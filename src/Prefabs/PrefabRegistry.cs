@@ -5,6 +5,7 @@ using System;
 using Assets.Scripts.Objects;
 using Signage.Compat;
 using Signage.Pictures;
+using Signage.TankLabels;
 using Signage.Tape;
 using Stationeers.PrefabKit;
 
@@ -21,6 +22,7 @@ public static class PrefabRegistry {
 	public const string KitTape = "ItemKitTape";
 	public const string KitHazardTape = "ItemKitHazardTape";
 	public const string KitChevronTape = "ItemKitChevronTape";
+	public const string KitTankLabel = "ItemTankLabel";
 
 	private static bool _registered;
 
@@ -36,6 +38,7 @@ public static class PrefabRegistry {
 			CableLabelsCompat.TryInstall(SignagePlugin.HarmonyInstance);
 			ModularConsoleCompat.TryInstall(SignagePlugin.HarmonyInstance);
 			SignPrefabBuilder.BuildAll();
+			TankLabelPrefabBuilder.BuildAll();
 			TapePrefabBuilder.BuildAll();
 			PhosphorCanPrefabBuilder.BuildAll();
 			PictureDecalPrefabBuilder.BuildAll();
@@ -57,6 +60,8 @@ public static class PrefabRegistry {
 		SignModelLoader.Reset();
 		TapeStrip.ResetStaticCaches();
 		TapeRoll.ResetThumbnailCache();
+		TankLabelMeshBuilder.ResetCache();
+		TankLabelPrefabBuilder.Reset();
 		BuiltinPictureRegistry.ClearDecodedTextures();
 	}
 }

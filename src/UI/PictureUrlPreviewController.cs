@@ -25,9 +25,11 @@ internal sealed class PictureUrlPreviewController {
 	private readonly Action _onStateChanged;
 	private readonly Func<bool> _isActive;
 	private readonly Func<bool> _preferAlpha;
+	private readonly Func<bool> _allowGif;
 
 	private int _generation;
 	private Texture2D _previewTexture;
+	private AnimatedPicture _previewAnimation;
 
 	public string PreviewedUrl { get; private set; }
 	public string PreviewedHash { get; private set; }
@@ -39,7 +41,8 @@ internal sealed class PictureUrlPreviewController {
 		Action<string> setFooterStatus,
 		Action onStateChanged,
 		Func<bool> isActive,
-		Func<bool> preferAlpha
+		Func<bool> preferAlpha,
+		Func<bool> allowGif
 	) {
 		_previewImage = previewImage;
 		_previewStatus = previewStatus;
@@ -47,6 +50,7 @@ internal sealed class PictureUrlPreviewController {
 		_onStateChanged = onStateChanged;
 		_isActive = isActive;
 		_preferAlpha = preferAlpha;
+		_allowGif = allowGif;
 	}
 
 	/// <summary>
@@ -101,10 +105,21 @@ internal sealed class PictureUrlPreviewController {
 		FetchPreviewAsync(gen, trimmed, immediate).Forget();
 	}
 
+	/// <summary>
+	/// Advances live animated GIF preview playback while the URL tab is visible.
+	/// </summary>
+	public void Tick(float deltaTime) {
+		_previewAnimation?.Advance(deltaTime);
+	}
+
 	private void ClearPreviewVisuals() {
 		PreviewedUrl = null;
 		PreviewedHash = null;
 		PreviewedBytes = null;
+		if (_previewAnimation != null) {
+			_previewAnimation.Dispose();
+			_previewAnimation = null;
+		}
 		if (_previewTexture != null) {
 			Object.Destroy(_previewTexture);
 			_previewTexture = null;
@@ -129,7 +144,7 @@ internal sealed class PictureUrlPreviewController {
 		_previewStatus.gameObject.SetActive(true);
 		_previewImage.enabled = false;
 
-		var (ok, bytes, hash, error) = await PictureCache.DownloadAndSanitizeUrlAsync(url, _preferAlpha());
+		var (ok, bytes, hash, error) = await PictureCache.DownloadAndSanitizeUrlAsync(url, _preferAlpha(), _allowGif());
 		if (gen != _generation || !_isActive()) return;
 
 		if (!ok || bytes == null) {
@@ -138,18 +153,51 @@ internal sealed class PictureUrlPreviewController {
 			return;
 		}
 
-		Texture2D preview = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-		if (!ImageConversion.LoadImage(preview, bytes, false)) {
-			Object.Destroy(preview);
-			_previewStatus.text = "Invalid image.";
-			_onStateChanged();
-			return;
+		Texture2D preview;
+		DetectedImageFormat fmt = PictureSanitizer.DetectFormat(bytes);
+		if (fmt == DetectedImageFormat.Gif || fmt == DetectedImageFormat.WebP) {
+			DecodedGif decoded = await UniTask.RunOnThreadPool(() => {
+				bool decodedOk = fmt == DetectedImageFormat.Gif
+					? GifDecoder.TryDecode(
+						bytes,
+						PictureSanitizer.MaxGifDimension,
+						PictureSanitizer.MaxGifFrames,
+						PictureSanitizer.MaxGifTotalPixels,
+						out DecodedGif gif,
+						out _
+					)
+					: WebPDecoder.TryDecodeAnimation(
+						bytes,
+						PictureSanitizer.MaxGifDimension,
+						PictureSanitizer.MaxGifFrames,
+						PictureSanitizer.MaxGifTotalPixels,
+						out gif,
+						out _
+					);
+				return decodedOk ? gif : null;
+			});
+			if (gen != _generation || !_isActive()) return;
+			if (decoded == null) {
+				_previewStatus.text = fmt == DetectedImageFormat.WebP ? "Invalid WebP." : "Invalid GIF.";
+				_onStateChanged();
+				return;
+			}
+			_previewAnimation = new AnimatedPicture(decoded);
+			preview = _previewAnimation.Texture;
+		} else {
+			preview = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+			if (!ImageConversion.LoadImage(preview, bytes, false)) {
+				Object.Destroy(preview);
+				_previewStatus.text = "Invalid image.";
+				_onStateChanged();
+				return;
+			}
+			preview.wrapMode = TextureWrapMode.Clamp;
+			preview.filterMode = FilterMode.Bilinear;
+			preview.Apply(false, true);
+			_previewTexture = preview;
 		}
-		preview.wrapMode = TextureWrapMode.Clamp;
-		preview.filterMode = FilterMode.Bilinear;
-		preview.Apply(false, true);
 
-		_previewTexture = preview;
 		PreviewedUrl = url;
 		PreviewedHash = hash;
 		PreviewedBytes = bytes;

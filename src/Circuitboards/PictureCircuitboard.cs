@@ -62,6 +62,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	private Button _deleteBtn;
 	private RectTransform _slideListContent;
 	private readonly List<Button> _slideButtons = new();
+	private readonly List<Texture2D> _slideThumbTextures = new();
 	private int _selectedSlideIndex = -1;
 	private TMP_Dropdown _intervalDropdown;
 	private TMP_Dropdown _transitionDropdown;
@@ -278,6 +279,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		if (_slideListContent == null) return;
 		UiPrimitives.ClearChildren(_slideListContent);
 		_slideButtons.Clear();
+		_slideThumbTextures.Clear();
 
 		if (_selectedSlideIndex >= Slides.Count) {
 			_selectedSlideIndex = Slides.Count - 1;
@@ -297,6 +299,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 				SyncSlideSelection();
 			}, selected: captured == _selectedSlideIndex, height: 34f);
 			_slideButtons.Add(btn);
+			_slideThumbTextures.Add(thumb);
 		}
 
 		if (IsConfigWide) {
@@ -360,7 +363,9 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 			return;
 		}
 
+		AdvanceSlideAnimation(_baseSlideIndex, Time.deltaTime);
 		if (_fading) {
+			AdvanceSlideAnimation(_fadeSlideIndex, Time.deltaTime);
 			_fadeElapsed += Time.deltaTime;
 			float t = Mathf.Clamp01(_fadeElapsed / PictureBoardState.CrossfadeDurationSeconds);
 			float smooth = t * t * (3f - 2f * t);
@@ -500,9 +505,23 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 
 	private void BindSlideToImage(RawImage img, PictureSlide slide, float alpha) {
 		if (img == null) return;
+		if (slide.Source == PictureSourceKind.CustomBlob) {
+			AnimatedPicture anim = PictureCache.TryGetLoadedAnimation(slide.Key);
+			if (anim != null && anim.IsFiniteLoop && anim.HasFinished) {
+				anim.ResetToFirstFrame();
+			}
+		}
 		img.texture = ResolveSlideTexture(slide);
 		img.color = new Color(1f, 1f, 1f, alpha);
 		ApplyCoverUv(img);
+	}
+
+	private void AdvanceSlideAnimation(int slideIndex, float deltaTime) {
+		if (slideIndex < 0 || slideIndex >= Slides.Count) return;
+		PictureSlide slide = Slides[slideIndex];
+		if (slide.Source != PictureSourceKind.CustomBlob) return;
+		AnimatedPicture anim = PictureCache.TryGetLoadedAnimation(slide.Key);
+		anim?.Advance(deltaTime);
 	}
 
 	private void ApplyCoverUv(RawImage img) => UiPrimitives.ApplyCoverUv(img, _viewportAspect);
@@ -510,6 +529,8 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	private static Texture2D ResolveSlideTexture(PictureSlide slide) {
 		switch (slide.Source) {
 			case PictureSourceKind.CustomBlob: {
+				AnimatedPicture anim = PictureCache.TryGetLoadedAnimation(slide.Key);
+				if (anim != null && anim.Texture != null) return anim.Texture;
 				Texture2D loaded = PictureCache.TryGetLoadedTexture(slide.Key);
 				return loaded != null ? loaded : PictureCache.GetPlaceholderTexture();
 			}
@@ -530,11 +551,9 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	internal void OnStreamedTextureAvailable(string hash, Texture2D tex) {
 		if (!ScreensBuilt || tex == null || string.IsNullOrEmpty(hash)) return;
 
-		bool referencesHash = false;
 		if (_baseImage != null && _baseSlideIndex >= 0 && _baseSlideIndex < Slides.Count) {
 			PictureSlide s = Slides[_baseSlideIndex];
 			if (s.Source == PictureSourceKind.CustomBlob && s.Key == hash) {
-				referencesHash = true;
 				if (_baseImage.texture != tex) {
 					_baseImage.texture = tex;
 					ApplyCoverUv(_baseImage);
@@ -544,7 +563,6 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		if (_fadeImage != null && _fading && _fadeSlideIndex >= 0 && _fadeSlideIndex < Slides.Count) {
 			PictureSlide s = Slides[_fadeSlideIndex];
 			if (s.Source == PictureSourceKind.CustomBlob && s.Key == hash) {
-				referencesHash = true;
 				if (_fadeImage.texture != tex) {
 					_fadeImage.texture = tex;
 					ApplyCoverUv(_fadeImage);
@@ -552,15 +570,16 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 			}
 		}
 		if (!IsNormalMode) {
-			if (!referencesHash) {
-				for (int i = 0; i < Slides.Count; i++) {
-					if (Slides[i].Source == PictureSourceKind.CustomBlob && Slides[i].Key == hash) {
-						referencesHash = true;
+			bool thumbNeedsUpdate = false;
+			for (int i = 0; i < Slides.Count; i++) {
+				if (Slides[i].Source == PictureSourceKind.CustomBlob && Slides[i].Key == hash) {
+					if (i >= _slideThumbTextures.Count || _slideThumbTextures[i] != tex) {
+						thumbNeedsUpdate = true;
 						break;
 					}
 				}
 			}
-			if (referencesHash) {
+			if (thumbNeedsUpdate) {
 				RebuildSlideList();
 			}
 		}

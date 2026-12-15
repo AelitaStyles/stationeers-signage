@@ -22,6 +22,11 @@ public static class PictureCache {
 	/// </summary>
 	public const int MaxLoadedVramTextures = 48;
 
+	/// <summary>
+	/// Maximum number of decoded animated GIFs retained in memory before LRU eviction.
+	/// </summary>
+	public const int MaxLoadedAnimatedPictures = 8;
+
 	private const float RequestTimeoutSeconds = 15f;
 
 	private sealed class CachedTextureEntry {
@@ -29,7 +34,13 @@ public static class PictureCache {
 		public float LastUsedTime;
 	}
 
+	private sealed class CachedAnimationEntry {
+		public AnimatedPicture Animation;
+		public float LastUsedTime;
+	}
+
 	private static readonly Dictionary<string, CachedTextureEntry> LoadedTextures = new();
+	private static readonly Dictionary<string, CachedAnimationEntry> LoadedAnimations = new();
 	private static readonly Dictionary<string, float> PendingRequests = new();
 	private static readonly object DiskLock = new();
 	private static Texture2D _placeholderTexture;
@@ -75,7 +86,8 @@ public static class PictureCache {
 			if (!File.Exists(readmePath)) {
 				File.WriteAllText(
 					readmePath,
-					"Place .png or .jpg files here for Picture Frames, Picture Signs, Decals, and Picture Circuitboards.\n"
+					"Place .png, .jpg, or .webp files here for Picture Frames, Picture Signs, Decals, and Picture Circuitboards.\n"
+					+ "Animated .gif and animated .webp files placed here are also supported on Picture Circuitboards.\n"
 				);
 			}
 			SignageConfig.GetCacheDirectory();
@@ -85,9 +97,10 @@ public static class PictureCache {
 	}
 
 	/// <summary>
-	/// Lists PNG and JPEG files in the user's CustomPictures folder sorted alphabetically.
+	/// Lists PNG, JPEG, and WebP files (and optionally GIF files for Picture Circuitboards)
+	/// in the user's CustomPictures folder sorted alphabetically.
 	/// </summary>
-	public static List<FileInfo> ListUserArtworkFiles() {
+	public static List<FileInfo> ListUserArtworkFiles(bool includeGifs = false) {
 		EnsureFoldersExist();
 		try {
 			DirectoryInfo dir = new DirectoryInfo(SignageConfig.CustomPicturesFolder.Value);
@@ -95,7 +108,7 @@ public static class PictureCache {
 			return dir.GetFiles()
 				.Where(f => {
 					string ext = f.Extension.ToLowerInvariant();
-					return ext == ".png" || ext == ".jpg" || ext == ".jpeg";
+					return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" || (includeGifs && ext == ".gif");
 				})
 				.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
 				.ToList();
@@ -169,6 +182,31 @@ public static class PictureCache {
 	}
 
 	/// <summary>
+	/// Returns true when the cached blob for <paramref name="sha256Hex"/> is a GIF or WebP container
+	/// (restricted to Picture Circuitboards for animated playback).
+	/// Checks loaded animations first, then peeks only the first 12 bytes on disk.
+	/// </summary>
+	public static bool IsCachedBlobGif(string sha256Hex) {
+		if (!PictureSanitizer.IsValidHash(sha256Hex)) return false;
+		if (LoadedAnimations.ContainsKey(sha256Hex)) return true;
+
+		string path = GetBlobPath(sha256Hex);
+		lock (DiskLock) {
+			if (!File.Exists(path)) return false;
+			try {
+				byte[] header = new byte[12];
+				using FileStream fs = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+				int read = fs.Read(header, 0, header.Length);
+				if (read < 6) return false;
+				if (GifDecoder.HasGifSignature(header)) return true;
+				return read == 12 && WebPContainer.HasWebPSignature(header);
+			} catch {
+				return false;
+			}
+		}
+	}
+
+	/// <summary>
 	/// Returns a previously decoded VRAM texture if cached and touches its LRU timestamp.
 	/// </summary>
 	public static Texture2D TryGetLoadedTexture(string sha256Hex) {
@@ -181,6 +219,40 @@ public static class PictureCache {
 	}
 
 	/// <summary>
+	/// Returns a previously decoded animated GIF handle if cached and touches its LRU timestamp.
+	/// </summary>
+	public static AnimatedPicture TryGetLoadedAnimation(string sha256Hex) {
+		if (!PictureSanitizer.IsValidHash(sha256Hex)) return null;
+		if (LoadedAnimations.TryGetValue(sha256Hex, out CachedAnimationEntry entry)
+			&& entry.Animation != null
+			&& entry.Animation.Texture != null) {
+			entry.LastUsedTime = Time.unscaledTime;
+			return entry.Animation;
+		}
+		return null;
+	}
+
+	/// <summary>
+	/// Uploads a pre-decoded GIF into a single-texture <see cref="AnimatedPicture"/> and caches it.
+	/// Must be called on the Unity main thread.
+	/// </summary>
+	public static AnimatedPicture CacheDecodedAnimation(string sha256Hex, DecodedGif decoded) {
+		AnimatedPicture existing = TryGetLoadedAnimation(sha256Hex);
+		if (existing != null) return existing;
+
+		if (!PictureSanitizer.IsValidHash(sha256Hex) || decoded == null || decoded.FrameCount == 0) {
+			return null;
+		}
+
+		AnimatedPicture anim = new(decoded);
+		LoadedAnimations[sha256Hex] = new CachedAnimationEntry {
+			Animation = anim,
+			LastUsedTime = Time.unscaledTime
+		};
+		return anim;
+	}
+
+	/// <summary>
 	/// Decodes pre-read blob bytes into a DXT-compressed, non-CPU-readable Texture2D (minimal RAM/VRAM footprint).
 	/// </summary>
 	public static Texture2D DecodeAndCacheTexture(string sha256Hex, byte[] bytes) {
@@ -188,7 +260,9 @@ public static class PictureCache {
 		if (existing != null) return existing;
 
 		if (bytes == null || bytes.Length == 0) return null;
-		if (!PictureSanitizer.TryReadHeaderDimensions(bytes, out _, out int w, out int h)
+		if (!PictureSanitizer.TryReadHeaderDimensions(bytes, out DetectedImageFormat fmt, out int w, out int h)
+			|| fmt == DetectedImageFormat.Gif
+			|| fmt == DetectedImageFormat.WebP
 			|| w > PictureSanitizer.MaxProtocolTextureDimension
 			|| h > PictureSanitizer.MaxProtocolTextureDimension) {
 			return null;
@@ -218,23 +292,39 @@ public static class PictureCache {
 	}
 
 	/// <summary>
-	/// Evicts least-recently-used VRAM textures not referenced by any currently nearby frame or sign.
+	/// Evicts least-recently-used VRAM textures and animated GIFs not referenced by any currently nearby target.
 	/// </summary>
 	public static void EvictUnusedTextures(HashSet<string> activeHashes) {
-		if (LoadedTextures.Count <= MaxLoadedVramTextures) return;
+		if (LoadedTextures.Count > MaxLoadedVramTextures) {
+			var candidates = LoadedTextures
+				.Where(kv => activeHashes == null || !activeHashes.Contains(kv.Key))
+				.OrderBy(kv => kv.Value.LastUsedTime)
+				.ToList();
 
-		var candidates = LoadedTextures
-			.Where(kv => activeHashes == null || !activeHashes.Contains(kv.Key))
-			.OrderBy(kv => kv.Value.LastUsedTime)
-			.ToList();
+			int toRemove = LoadedTextures.Count - MaxLoadedVramTextures;
+			for (int i = 0; i < candidates.Count && toRemove > 0; i++) {
+				string key = candidates[i].Key;
+				Texture2D tex = candidates[i].Value.Texture;
+				LoadedTextures.Remove(key);
+				if (tex != null) UnityEngine.Object.Destroy(tex);
+				toRemove--;
+			}
+		}
 
-		int toRemove = LoadedTextures.Count - MaxLoadedVramTextures;
-		for (int i = 0; i < candidates.Count && toRemove > 0; i++) {
-			string key = candidates[i].Key;
-			Texture2D tex = candidates[i].Value.Texture;
-			LoadedTextures.Remove(key);
-			if (tex != null) UnityEngine.Object.Destroy(tex);
-			toRemove--;
+		if (LoadedAnimations.Count > MaxLoadedAnimatedPictures) {
+			var animCandidates = LoadedAnimations
+				.Where(kv => activeHashes == null || !activeHashes.Contains(kv.Key))
+				.OrderBy(kv => kv.Value.LastUsedTime)
+				.ToList();
+
+			int toRemove = LoadedAnimations.Count - MaxLoadedAnimatedPictures;
+			for (int i = 0; i < animCandidates.Count && toRemove > 0; i++) {
+				string key = animCandidates[i].Key;
+				AnimatedPicture anim = animCandidates[i].Value.Animation;
+				LoadedAnimations.Remove(key);
+				anim?.Dispose();
+				toRemove--;
+			}
 		}
 	}
 
@@ -265,6 +355,12 @@ public static class PictureCache {
 			}
 		}
 		LoadedTextures.Clear();
+
+		foreach (CachedAnimationEntry entry in LoadedAnimations.Values) {
+			entry?.Animation?.Dispose();
+		}
+		LoadedAnimations.Clear();
+
 		PendingRequests.Clear();
 	}
 
@@ -286,7 +382,8 @@ public static class PictureCache {
 	/// </summary>
 	public static async UniTask<(bool ok, byte[] bytes, string hash, string error)> DownloadAndSanitizeUrlAsync(
 		string url,
-		bool preferAlpha
+		bool preferAlpha,
+		bool allowGif = false
 	) {
 		var (urlValid, uri, err) = await UniTask.RunOnThreadPool(() => {
 			bool valid = PictureSanitizer.TryValidateImportUrl(url, out Uri parsed, out string validationErr);
@@ -319,7 +416,7 @@ public static class PictureCache {
 			return (false, null, null, "Empty response.");
 		}
 
-		if (!PictureSanitizer.TrySanitizeForUpload(raw, preferAlpha, out byte[] sanitized, out string hash, out string sanErr)) {
+		if (!PictureSanitizer.TrySanitizeForUpload(raw, preferAlpha, out byte[] sanitized, out string hash, out string sanErr, allowGif: allowGif)) {
 			return (false, null, null, sanErr);
 		}
 

@@ -14,6 +14,7 @@ using Signage.Networking;
 using Signage.Paint;
 using Signage.Pictures;
 using Signage.Prefabs;
+using Signage.TankLabels;
 using Signage.Utilities;
 using Stationeers.ModKit;
 using TMPro;
@@ -251,9 +252,11 @@ public partial class SignController : MonoBehaviour, IPhosphorSurface {
 		} else if (IsStripLabel) {
 			FrontFace.Text = owner is Label pipeLabel
 				? pipeLabel.DefaultString
-				: (CableLabelsCompat.IsCableLabel(owner)
-					? "Cable Label"
-					: (owner != null ? (owner.CustomName ?? owner.DisplayName ?? string.Empty) : string.Empty));
+				: (owner != null && owner.GetComponent<TankLabel>() != null
+					? "Tank Label"
+					: (CableLabelsCompat.IsCableLabel(owner)
+						? "Cable Label"
+						: (owner != null ? (owner.CustomName ?? owner.DisplayName ?? string.Empty) : string.Empty)));
 		}
 	}
 

@@ -47,9 +47,6 @@ public static class SignModelLoader {
 		SignMountMode mount,
 		SignLightingMode lighting
 	) {
-		AssetBundle bundle = SignageAssetBundle.Load();
-		if (bundle == null) return false;
-
 		bool isWide = layout is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.Picture2x1 or SignLayoutMode.Station2x1;
 		bool isFlag = mount == SignMountMode.Flag;
 		bool isBacklit = lighting == SignLightingMode.Backlit;
@@ -64,7 +61,7 @@ public static class SignModelLoader {
 			_                     => Array.Empty<string>()
 		};
 
-		GameObject prefabAsset = EmbeddedBundleLoader.FindAssetByNames(bundle, candidates);
+		GameObject prefabAsset = SignageAssetBundle.LoadModel(candidates);
 		if (prefabAsset == null) return false;
 
 		if (sign.MeshRenderer != null) {
@@ -82,7 +79,7 @@ public static class SignModelLoader {
 		}
 		PrefabRegistryHelper.SetLayerRecursively(modelRoot, sign.gameObject.layer);
 
-		Texture2D casingAtlasTex = EmbeddedBundleLoader.FindAssetByNames<Texture2D>(bundle, "colours");
+		Texture2D casingAtlasTex = SignageAssetBundle.LoadTexture("colours");
 		MeshRenderer[] allRenderers = modelRoot.GetComponentsInChildren<MeshRenderer>(true);
 		MeshRenderer frontMr = FindRendererByChildNames(modelRoot.transform, "FrontFace", "SignFront", "FrontLabel", "LabelFront", "FaceFront");
 		MeshRenderer backMr = FindRendererByChildNames(modelRoot.transform, "BackFace", "SignBack", "BackLabel", "LabelBack", "FaceBack");

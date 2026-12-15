@@ -41,8 +41,9 @@
 		<EmbeddedResource Include="Assets/Images/Builtins/*.jpg" />
 		<EmbeddedResource Include="Assets/Images/Builtins/*.jpeg" />
 	</ItemGroup>
-	<ItemGroup Condition="Exists('Assets/signage.assets')">
-		<EmbeddedResource Include="Assets/signage.assets" LogicalName="Signage.Assets.signage.assets" />
+	<ItemGroup>
+		<EmbeddedResource Include="Assets/Build/**/*.glb.gz;Assets/Build/**/*.glb;Assets/Build/**/*.dds.gz;Assets/Build/**/*.dds;Assets/Build/**/*.png;Assets/Build/**/*.wav"
+		                  LogicalName="$(AssemblyName).Assets.%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
 	<ItemGroup Condition="Exists('Assets/Native/win-x64/webp.dll')">
 		<EmbeddedResource Include="Assets/Native/win-x64/webp.dll" LogicalName="Signage.Native.win-x64.webp.dll" />

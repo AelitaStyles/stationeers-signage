@@ -232,9 +232,6 @@ internal static class PictureDecalPrefabBuilder {
 	private static void StripCornerArrowMeshes(PictureFrame pf) {
 		if (pf == null || GameManager.IsBatchMode) return;
 
-		AssetBundle bundle = SignageAssetBundle.Load();
-		if (bundle == null) return;
-
 		MeshFilter[] filters = pf.GetComponentsInChildren<MeshFilter>(includeInactive: true);
 		for (int i = 0; i < filters.Length; i++) {
 			MeshFilter mf = filters[i];
@@ -244,9 +241,10 @@ internal static class PictureDecalPrefabBuilder {
 			string baseName = !string.IsNullOrEmpty(src.name) ? src.name : pf.PrefabName;
 			if (string.IsNullOrEmpty(baseName)) continue;
 
-			string assetPath = $"assets/pictureframes/{baseName.ToLowerInvariant()}_noarrows.obj";
-			Mesh replacement = bundle.LoadAsset<Mesh>(assetPath)
-				?? bundle.LoadAsset<Mesh>($"{baseName}_NoArrows");
+			Mesh replacement = SignageAssetBundle.LoadMesh(
+				$"pictureframes/{baseName}_NoArrows",
+				$"{baseName}_NoArrows"
+			);
 			if (replacement == null || replacement.subMeshCount < 2) continue;
 
 			mf.sharedMesh = replacement;

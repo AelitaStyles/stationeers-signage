@@ -8,27 +8,26 @@ using UnityEngine;
 namespace Signage.Prefabs;
 
 /// <summary>
-/// Loads and caches the embedded Signage AssetBundle (<c>Signage.Assets.signage.assets</c>)
-/// via <see cref="EmbeddedBundleLoader"/>.
+/// Loads and caches the embedded Signage <c>.glb</c> models and <c>.dds.gz</c>/<c>.png</c> textures
+/// via <see cref="EmbeddedAssetPack"/>.
 /// </summary>
 internal static class SignageAssetBundle {
 	public const string BundleRootName = "Signage_BundleModel";
-	private const string BundleFileName = "signage.assets";
-	private const string EmbeddedBundleResource = "Signage.Assets." + BundleFileName;
 
-	private static readonly EmbeddedBundleHandle Handle = new(
+	private static readonly EmbeddedAssetPack AssetPack = new(
 		Assembly.GetExecutingAssembly(),
-		BundleFileName,
-		EmbeddedBundleResource
+		"Signage.Assets."
 	);
 
-	/// <summary>
-	/// Returns the loaded Signage AssetBundle, loading from the embedded assembly resource once.
-	/// </summary>
-	public static AssetBundle Load() => Handle.Load();
+	/// <summary>Resolves and caches a dormant template <see cref="GameObject"/> from an embedded <c>.glb</c> model.</summary>
+	public static GameObject LoadModel(params string[] candidates) => AssetPack.LoadModel(candidates);
 
-	/// <summary>
-	/// Unloads the cached AssetBundle on plugin teardown.
-	/// </summary>
-	internal static void Shutdown() => Handle.Unload(unloadAllLoadedObjects: false);
+	/// <summary>Resolves an embedded <c>.glb</c> model and returns its first <see cref="Mesh"/>.</summary>
+	public static Mesh LoadMesh(params string[] candidates) => AssetPack.LoadMesh(candidates);
+
+	/// <summary>Loads and caches an embedded texture (<c>.dds.gz</c>, <c>.dds</c>, or <c>.png</c>).</summary>
+	public static Texture2D LoadTexture(params string[] candidates) => AssetPack.LoadTexture(candidates);
+
+	/// <summary>Unloads cached embedded assets on plugin teardown.</summary>
+	internal static void Shutdown() => AssetPack.Unload();
 }

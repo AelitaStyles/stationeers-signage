@@ -25,8 +25,7 @@ public static class TapeRollModelLoader {
 	public static bool TryApplyModel(MultiConstructor tapeKit, TapeStyle rollStyle) {
 		if (tapeKit == null) return false;
 
-		AssetBundle bundle = SignageAssetBundle.Load();
-		GameObject prefabAsset = EmbeddedBundleLoader.FindAssetByNames(bundle, "TapeRoll", "ItemTapeRoll", "DuctTapeRoll", "Tape");
+		GameObject prefabAsset = SignageAssetBundle.LoadModel("TapeRoll", "ItemTapeRoll", "DuctTapeRoll", "Tape");
 		if (prefabAsset == null) return false;
 
 		PrefabRegistryHelper.StripMeshComponents(tapeKit.gameObject);
@@ -36,7 +35,7 @@ public static class TapeRollModelLoader {
 		PrefabRegistryHelper.SetLayerRecursively(modelRoot, tapeKit.gameObject.layer);
 
 		Shader playerStandard = Shader.Find("Standard");
-		Texture2D cardboardTex = EmbeddedBundleLoader.FindAssetByNames<Texture2D>(bundle, "Cardboard");
+		Texture2D cardboardTex = SignageAssetBundle.LoadTexture("Cardboard");
 		bool isPatterned = rollStyle != TapeStyle.Solid;
 		(Texture2D patternTex, _) = isPatterned
 			? TapeStrip.GetOrCreatePatternTextures(rollStyle, -1, null, -1, null, PhosphorColorId.None, PhosphorColorId.None)

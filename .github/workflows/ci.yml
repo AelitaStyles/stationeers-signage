@@ -12,8 +12,22 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
+      - name: Checkout Signage
         uses: actions/checkout@v4
+        with:
+          path: signage
+
+      - name: Checkout stationeers-modkit
+        uses: actions/checkout@v4
+        with:
+          repository: AelitaStyles/stationeers-modkit
+          path: stationeers-modkit
+
+      - name: Checkout stationeers-uikit
+        uses: actions/checkout@v4
+        with:
+          repository: AelitaStyles/stationeers-uikit
+          path: stationeers-uikit
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -21,4 +35,4 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Run unit tests
-        run: dotnet test tests/Signage.Tests.csproj -c Release --verbosity normal
+        run: dotnet test signage/tests/Signage.Tests.csproj -c Release --verbosity normal

@@ -240,6 +240,19 @@ public static class SignPatches {
 		}
 	}
 
+	[HarmonyPrefix]
+	[HarmonyPatch(typeof(Device), nameof(Device.SetPower))]
+	private static bool SetPowerPrefix(Device __instance, ref bool hasPower) {
+		if (!hasPower
+			&& __instance is Sign
+			&& SignController.TryGetForDevice(__instance, out SignController controller)
+			&& controller.IsBacklit
+			&& controller.BacklitPower.HasPower(__instance)) {
+			hasPower = true;
+		}
+		return true;
+	}
+
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Device), nameof(Device.AssessPower))]
 	private static void AssessPowerPostfix(Device __instance) {

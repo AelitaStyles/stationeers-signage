@@ -11,89 +11,113 @@ namespace Signage.Signs;
 /// </summary>
 [XmlInclude(typeof(StructureSaveData))]
 public class SignSaveData : StructureSaveData {
+	/// <summary>Whether the front sign face is enabled.</summary>
 	[XmlElement]
-	public bool FrontEnabled = true;
+	public bool FrontEnabled { get; set; } = true;
 
 	/// <summary>Legacy v1.x numeric icon ID; migrated to <see cref="FrontIconKey"/> on load.</summary>
 	[XmlElement]
-	public int FrontIconId;
+	public int FrontIconId { get; set; }
 
+	/// <summary>Icon key displayed on the front face.</summary>
 	[XmlElement]
-	public string FrontIconKey = string.Empty;
+	public string FrontIconKey { get; set; } = string.Empty;
 
+	/// <summary>Arrow direction enum value on the front face.</summary>
 	[XmlElement]
-	public int FrontArrow;
+	public int FrontArrow { get; set; }
 
+	/// <summary>Text string displayed on the front face.</summary>
 	[XmlElement]
-	public string FrontText = string.Empty;
+	public string FrontText { get; set; } = string.Empty;
 
+	/// <summary>Palette colour index for the front badge.</summary>
 	[XmlElement]
-	public int FrontBadgeColor = -1;
+	public int FrontBadgeColor { get; set; } = -1;
 
+	/// <summary>Short badge code or station line label on the front face.</summary>
 	[XmlElement]
-	public string FrontBadgeCode = string.Empty;
+	public string FrontBadgeCode { get; set; } = string.Empty;
 
+	/// <summary>Border style enum value on the front face.</summary>
 	[XmlElement]
-	public int FrontBorderStyle;
+	public int FrontBorderStyle { get; set; }
 
+	/// <summary>Whether the back sign face is enabled.</summary>
 	[XmlElement]
-	public bool BackEnabled = true;
+	public bool BackEnabled { get; set; } = true;
 
 	/// <summary>Legacy v1.x numeric icon ID; migrated to <see cref="BackIconKey"/> on load.</summary>
 	[XmlElement]
-	public int BackIconId;
+	public int BackIconId { get; set; }
 
+	/// <summary>Icon key displayed on the back face.</summary>
 	[XmlElement]
-	public string BackIconKey = string.Empty;
+	public string BackIconKey { get; set; } = string.Empty;
 
+	/// <summary>Arrow direction enum value on the back face.</summary>
 	[XmlElement]
-	public int BackArrow;
+	public int BackArrow { get; set; }
 
+	/// <summary>Text string displayed on the back face.</summary>
 	[XmlElement]
-	public string BackText = string.Empty;
+	public string BackText { get; set; } = string.Empty;
 
+	/// <summary>Palette colour index for the back badge.</summary>
 	[XmlElement]
-	public int BackBadgeColor = -1;
+	public int BackBadgeColor { get; set; } = -1;
 
+	/// <summary>Short badge code or station line label on the back face.</summary>
 	[XmlElement]
-	public string BackBadgeCode = string.Empty;
+	public string BackBadgeCode { get; set; } = string.Empty;
 
+	/// <summary>Border style enum value on the back face.</summary>
 	[XmlElement]
-	public int BackBorderStyle;
+	public int BackBorderStyle { get; set; }
 
+	/// <summary>Stored internal backup battery charge for backlit signs.</summary>
 	[XmlElement]
-	public float InternalBatteryCharge;
+	public float InternalBatteryCharge { get; set; }
 
+	/// <summary>Secondary paint colour index (-1 for default).</summary>
 	[XmlElement]
-	public int SecondaryColorIndex = -1;
+	public int SecondaryColorIndex { get; set; } = -1;
 
+	/// <summary>Primary photoluminescent paint variant.</summary>
 	[XmlElement]
-	public int PrimaryPhosphor;
+	public int PrimaryPhosphor { get; set; }
 
+	/// <summary>Secondary photoluminescent paint variant.</summary>
 	[XmlElement]
-	public int SecondaryPhosphor;
+	public int SecondaryPhosphor { get; set; }
 
+	/// <summary>Picture source kind for the front face of a picture sign.</summary>
 	[XmlElement]
-	public int FrontPictureSource;
+	public int FrontPictureSource { get; set; }
 
+	/// <summary>Built-in picture index for the front face.</summary>
 	[XmlElement]
-	public int FrontPictureIndex;
+	public int FrontPictureIndex { get; set; }
 
+	/// <summary>Custom blob SHA-256 hash or artwork key for the front face.</summary>
 	[XmlElement]
-	public string FrontPictureHash = string.Empty;
+	public string FrontPictureHash { get; set; } = string.Empty;
 
+	/// <summary>Picture source kind for the back face of a picture sign.</summary>
 	[XmlElement]
-	public int BackPictureSource;
+	public int BackPictureSource { get; set; }
 
+	/// <summary>Built-in picture index for the back face.</summary>
 	[XmlElement]
-	public int BackPictureIndex;
+	public int BackPictureIndex { get; set; }
 
+	/// <summary>Custom blob SHA-256 hash or artwork key for the back face.</summary>
 	[XmlElement]
-	public string BackPictureHash = string.Empty;
+	public string BackPictureHash { get; set; } = string.Empty;
 
 	/// <summary>
 	/// 0 = v1.0.0 custom TransitPalette indices; 1 = vanilla Stationeers ColorType indices.
 	/// </summary>
 	[XmlElement]
-	public int BadgePaletteVersion;
+	public int BadgePaletteVersion { get; set; }
 }

@@ -23,7 +23,9 @@ public static class TankLabelPatches {
 			return true;
 		}
 
-		SmallCell cell = __instance.GridController?.GetSmallCell(__instance.ThingTransformPosition);
+		SmallCell cell = __instance.GridController != null
+			? __instance.GridController.GetSmallCell(__instance.ThingTransformPosition)
+			: null;
 		if (cell?.Device != null && cell.Device != __instance) {
 			__result = CanConstructInfo.InvalidPlacement(GameStrings.PlacementBlockedBySmallGrid.AsString(cell.Device.DisplayName));
 			return false;

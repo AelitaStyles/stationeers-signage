@@ -13,5 +13,5 @@ namespace Signage.Circuitboards;
 [XmlInclude(typeof(CircuitboardSaveData))]
 public class SignageCircuitboardSaveData : CircuitboardSaveData {
 	[XmlElement]
-	public string SignagePayload = string.Empty;
+	public string SignagePayload { get; set; } = string.Empty;
 }

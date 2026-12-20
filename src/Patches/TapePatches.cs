@@ -39,19 +39,22 @@ public static class TapePatches {
 	}
 
 	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), new[] { typeof(int), typeof(bool) })]
-	private static void TapeSetCustomColorIntPostfix(Thing __instance) =>
-		__instance.GetComponent<ITapeColorChannels>()?.RefreshColors();
+	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(int), typeof(bool))]
+	private static void TapeSetCustomColorIntPostfix(Thing __instance) => RefreshTapeColors(__instance);
 
 	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), new[] { typeof(bool) })]
-	private static void TapeSetCustomColorBoolPostfix(Thing __instance) =>
-		__instance.GetComponent<ITapeColorChannels>()?.RefreshColors();
+	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(bool))]
+	private static void TapeSetCustomColorBoolPostfix(Thing __instance) => RefreshTapeColors(__instance);
 
 	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), new[] { typeof(ColorSwatch) })]
-	private static void TapeSetCustomColorSwatchPostfix(Thing __instance) =>
-		__instance.GetComponent<ITapeColorChannels>()?.RefreshColors();
+	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(ColorSwatch))]
+	private static void TapeSetCustomColorSwatchPostfix(Thing __instance) => RefreshTapeColors(__instance);
+
+	private static void RefreshTapeColors(Thing thing) {
+		if (thing != null && thing.TryGetComponent(out ITapeColorChannels target)) {
+			target.RefreshColors();
+		}
+	}
 
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Thing), nameof(Thing.GetThumbnail), new Type[0])]
@@ -70,9 +73,8 @@ public static class TapePatches {
 	// --- Propagate TapeRoll colours & phosphor channels to newly placed TapeStrip pieces ---
 
 	[HarmonyPrefix]
-	[HarmonyPatch(typeof(MultiConstructor), nameof(MultiConstructor.Construct), new[] {
-		typeof(Grid3), typeof(Quaternion), typeof(int), typeof(Item), typeof(bool), typeof(ulong), typeof(int)
-	})]
+	[HarmonyPatch(typeof(MultiConstructor), nameof(MultiConstructor.Construct),
+		typeof(Grid3), typeof(Quaternion), typeof(int), typeof(Item), typeof(bool), typeof(ulong), typeof(int))]
 	private static void MultiConstructorConstructPrefix(MultiConstructor __instance) {
 		TapeRoll roll = __instance.GetComponent<TapeRoll>();
 		if (roll != null) {
@@ -86,9 +88,8 @@ public static class TapePatches {
 	}
 
 	[HarmonyFinalizer]
-	[HarmonyPatch(typeof(MultiConstructor), nameof(MultiConstructor.Construct), new[] {
-		typeof(Grid3), typeof(Quaternion), typeof(int), typeof(Item), typeof(bool), typeof(ulong), typeof(int)
-	})]
+	[HarmonyPatch(typeof(MultiConstructor), nameof(MultiConstructor.Construct),
+		typeof(Grid3), typeof(Quaternion), typeof(int), typeof(Item), typeof(bool), typeof(ulong), typeof(int))]
 	private static void MultiConstructorConstructFinalizer() => ClearPendingRollState();
 
 	private static void ClearPendingRollState() {
@@ -101,12 +102,7 @@ public static class TapePatches {
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Constructor), nameof(Constructor.SpawnConstruct))]
 	private static void ConstructorSpawnConstructPostfix(Structure __result) {
-		if (__result == null || !GameManager.RunSimulation) return;
-		bool hasExtra = _pendingRollPrimaryColor >= 0
-			|| _pendingRollSecondaryColor >= 0
-			|| _pendingRollPrimaryPhosphor != PhosphorColorId.None
-			|| _pendingRollSecondaryPhosphor != PhosphorColorId.None;
-		if (!hasExtra) return;
+		if (__result == null || !GameManager.RunSimulation || !HasPendingRollState()) return;
 
 		TapeStrip strip = __result.GetComponent<TapeStrip>();
 		if (strip == null) return;
@@ -118,10 +114,21 @@ public static class TapePatches {
 		strip.PrimaryPhosphor = _pendingRollPrimaryPhosphor;
 		strip.SecondaryPhosphor = strip.SupportsSecondary ? _pendingRollSecondaryPhosphor : PhosphorColorId.None;
 		strip.RefreshColors();
-		if (strip.SecondaryColorIndex >= 0 || strip.PrimaryPhosphor != PhosphorColorId.None || strip.SecondaryPhosphor != PhosphorColorId.None) {
+		if (HasNonDefaultChannels(strip)) {
 			SignageNetwork.SendTapeColor(__result, strip.SecondaryColorIndex, strip.PrimaryPhosphor, strip.SecondaryPhosphor);
 		}
 	}
+
+	private static bool HasPendingRollState() =>
+		_pendingRollPrimaryColor >= 0
+		|| _pendingRollSecondaryColor >= 0
+		|| _pendingRollPrimaryPhosphor != PhosphorColorId.None
+		|| _pendingRollSecondaryPhosphor != PhosphorColorId.None;
+
+	private static bool HasNonDefaultChannels(TapeStrip strip) =>
+		strip.SecondaryColorIndex >= 0
+		|| strip.PrimaryPhosphor != PhosphorColorId.None
+		|| strip.SecondaryPhosphor != PhosphorColorId.None;
 
 	// --- Save / Load & Multiplayer Join Sync ---
 

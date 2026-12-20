@@ -29,19 +29,19 @@ public enum DoorLabelKind : byte {
 /// </summary>
 public struct DoorLabelState {
 	/// <summary>Back text. Empty means the back repeats the front.</summary>
-	public string Back;
+	public string Back { get; set; }
 
 	/// <summary>What the front shows.</summary>
-	public DoorLabelKind FrontKind;
+	public DoorLabelKind FrontKind { get; set; }
 
 	/// <summary>What the back shows.</summary>
-	public DoorLabelKind BackKind;
+	public DoorLabelKind BackKind { get; set; }
 
 	/// <summary>Icon key shown on the front when <see cref="FrontKind"/> is <see cref="DoorLabelKind.Icon"/>.</summary>
-	public string FrontIconKey;
+	public string FrontIconKey { get; set; }
 
 	/// <summary>Icon key shown on the back when <see cref="BackKind"/> is <see cref="DoorLabelKind.Icon"/>.</summary>
-	public string BackIconKey;
+	public string BackIconKey { get; set; }
 
 	/// <summary>Returns <c>true</c> if every field is at its default.</summary>
 	public readonly bool IsDefault =>

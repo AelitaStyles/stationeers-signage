@@ -30,18 +30,21 @@ public static class CircuitboardPatches {
 	// --- Signage Circuitboard lifecycle ---
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Circuitboard), nameof(Circuitboard.Awake))]
-	private static void CircuitboardAwakePostfix(Circuitboard __instance) =>
-		__instance.GetComponent<CircuitboardBase>()?.OnCircuitboardAwake(__instance);
+	private static void CircuitboardAwakePostfix(Circuitboard __instance) {
+		if (__instance.TryGetComponent(out CircuitboardBase board)) board.OnCircuitboardAwake(__instance);
+	}
 
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Motherboard), nameof(Motherboard.OnInsertedToComputer))]
-	private static void MotherboardOnInsertedToComputerPostfix(Motherboard __instance) =>
-		__instance.GetComponent<CircuitboardBase>()?.ClearStaleConsoleError();
+	private static void MotherboardOnInsertedToComputerPostfix(Motherboard __instance) {
+		if (__instance.TryGetComponent(out CircuitboardBase board)) board.ClearStaleConsoleError();
+	}
 
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Circuitboard), nameof(Circuitboard.SetMode))]
-	private static void CircuitboardSetModePostfix(Circuitboard __instance, bool isNormal) =>
-		__instance.GetComponent<CircuitboardBase>()?.HandleModeChanged(isNormal);
+	private static void CircuitboardSetModePostfix(Circuitboard __instance, bool isNormal) {
+		if (__instance.TryGetComponent(out CircuitboardBase board)) board.HandleModeChanged(isNormal);
+	}
 
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Circuitboard), nameof(Circuitboard.SerializeSave))]
@@ -87,12 +90,12 @@ public static class CircuitboardPatches {
 	// instead of Unity's main-thread-only GetComponent<T>().
 
 	private static CircuitboardBase GetHostedBoard(Computer computer) =>
-		computer?.CurrentMotherboard != null && CircuitboardBase.TryGetForMotherboard(computer.CurrentMotherboard, out CircuitboardBase board)
+		computer != null && computer.CurrentMotherboard != null && CircuitboardBase.TryGetForMotherboard(computer.CurrentMotherboard, out CircuitboardBase board)
 			? board
 			: null;
 
 	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Console), nameof(Console.CanLogicRead), new[] { typeof(LogicType) })]
+	[HarmonyPatch(typeof(Console), nameof(Console.CanLogicRead), typeof(LogicType))]
 	private static bool ConsoleCanLogicReadPrefix(Console __instance, LogicType logicType, ref bool __result) {
 		CircuitboardBase board = GetHostedBoard(__instance);
 		if (board != null && board.CanLogicRead(logicType)) {
@@ -103,7 +106,7 @@ public static class CircuitboardPatches {
 	}
 
 	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Device), nameof(Device.CanLogicWrite), new[] { typeof(LogicType) })]
+	[HarmonyPatch(typeof(Device), nameof(Device.CanLogicWrite), typeof(LogicType))]
 	private static bool DeviceCanLogicWritePrefix(Device __instance, LogicType logicType, ref bool __result) {
 		if (__instance is Console console) {
 			CircuitboardBase board = GetHostedBoard(console);
@@ -116,7 +119,7 @@ public static class CircuitboardPatches {
 	}
 
 	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Console), nameof(Console.GetLogicValue), new[] { typeof(LogicType) })]
+	[HarmonyPatch(typeof(Console), nameof(Console.GetLogicValue), typeof(LogicType))]
 	private static bool ConsoleGetLogicValuePrefix(Console __instance, LogicType logicType, ref double __result) {
 		CircuitboardBase board = GetHostedBoard(__instance);
 		if (board != null && board.CanLogicRead(logicType)) {
@@ -127,7 +130,7 @@ public static class CircuitboardPatches {
 	}
 
 	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Device), nameof(Device.SetLogicValue), new[] { typeof(LogicType), typeof(double) })]
+	[HarmonyPatch(typeof(Device), nameof(Device.SetLogicValue), typeof(LogicType), typeof(double))]
 	private static bool DeviceSetLogicValuePrefix(Device __instance, LogicType logicType, double value) {
 		if (__instance is Console console) {
 			CircuitboardBase board = GetHostedBoard(console);
@@ -143,7 +146,8 @@ public static class CircuitboardPatches {
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(OccupancySensor), nameof(OccupancySensor.SetMotherboards))]
 	private static void OccupancySensorSetMotherboardsPostfix(OccupancySensor __instance, bool isTriggered) {
-		var devices = __instance?.DataCable?.CableNetwork?.DataDeviceList;
+		if (__instance == null || __instance.DataCable == null || __instance.DataCable.CableNetwork == null) return;
+		var devices = __instance.DataCable.CableNetwork.DataDeviceList;
 		if (devices == null) return;
 		foreach (Device dev in devices) {
 			if (dev is Console console

@@ -7,6 +7,7 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
 using LaunchPadBooster.Networking;
 using Signage.Circuitboards;
+using Stationeers.ModKit;
 
 namespace Signage.Networking.Messages;
 
@@ -16,8 +17,11 @@ namespace Signage.Networking.Messages;
 public sealed class CircuitboardConfigMessage : INetworkMessage {
 	private const int MaxPayloadLength = 128 * 1024;
 
-	public long ThingId;
-	public string Payload;
+	/// <summary>Reference ID of the target circuitboard.</summary>
+	public long ThingId { get; set; }
+
+	/// <summary>Serialised board configuration payload.</summary>
+	public string Payload { get; set; }
 
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
@@ -33,14 +37,15 @@ public sealed class CircuitboardConfigMessage : INetworkMessage {
 	}
 
 	/// <inheritdoc />
-	public void Process(long hostId) {
-		Circuitboard cb = Thing.Find<Circuitboard>(ThingId);
-		CircuitboardBase board = cb != null ? cb.GetComponent<CircuitboardBase>() : null;
-		if (board == null) return;
+	public void Process(long clientId) {
+		if (!ThingLifetime.TryFindAlive(ThingId, out Circuitboard cb)
+			|| !cb.TryGetComponent(out CircuitboardBase board)) {
+			return;
+		}
 
 		string incoming = Payload ?? string.Empty;
 		if (NetworkManager.IsServer) {
-			board.DeserializeClientPayload(incoming, hostId);
+			board.DeserializeClientPayload(incoming, clientId);
 		} else {
 			board.DeserializePayload(incoming);
 		}
@@ -54,7 +59,7 @@ public sealed class CircuitboardConfigMessage : INetworkMessage {
 			Payload = authoritative;
 			// If server-authoritative fields (e.g. IC10 overrides) differed from the client's payload,
 			// echo back to the sender as well so all peers stay in lockstep.
-			this.SendAll(authoritative == incoming ? hostId : -1);
+			this.SendAll(authoritative == incoming ? clientId : -1);
 		}
 	}
 }

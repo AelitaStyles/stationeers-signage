@@ -24,7 +24,7 @@ public sealed class DecodedGif {
 
 	public int FrameCount => Frames.Length;
 
-	public DecodedGif(int width, int height, byte[][] frames, float[] frameDelaysSeconds, int loopCount) {
+	internal DecodedGif(int width, int height, byte[][] frames, float[] frameDelaysSeconds, int loopCount) {
 		Width = width;
 		Height = height;
 		Frames = frames;
@@ -72,6 +72,184 @@ public static class GifDecoder {
 		return width > 0 && height > 0;
 	}
 
+	private readonly struct GifHeaderInfo {
+		public readonly int Width;
+		public readonly int Height;
+		public readonly long FramePixels;
+		public readonly bool HasGct;
+		public readonly int GctEntries;
+		public readonly int GctOffset;
+		public readonly int DataStart;
+
+		public GifHeaderInfo(int width, int height, bool hasGct, int gctEntries, int gctOffset, int dataStart) {
+			Width = width;
+			Height = height;
+			FramePixels = (long)width * height;
+			HasGct = hasGct;
+			GctEntries = gctEntries;
+			GctOffset = gctOffset;
+			DataStart = dataStart;
+		}
+	}
+
+	private readonly struct FrameDescriptor {
+		public readonly int Left;
+		public readonly int Top;
+		public readonly int Width;
+		public readonly int Height;
+		public readonly bool HasLct;
+		public readonly bool Interlaced;
+		public readonly int LctEntries;
+		public readonly int LctOffset;
+
+		public FrameDescriptor(int left, int top, int width, int height, bool hasLct, bool interlaced, int lctEntries, int lctOffset) {
+			Left = left;
+			Top = top;
+			Width = width;
+			Height = height;
+			HasLct = hasLct;
+			Interlaced = interlaced;
+			LctEntries = lctEntries;
+			LctOffset = lctOffset;
+		}
+	}
+
+	private struct SanitizeState {
+		public int FrameCount;
+		public byte[] IndexScratch;
+		public bool HasPendingGce;
+		public int PendingGceStart;
+		public int PendingGceLength;
+	}
+
+	private struct DecodeState {
+		public byte[] Canvas;
+		public byte[] PrevCanvas;
+		public byte[] IndexScratch;
+		public List<byte[]> Frames;
+		public List<float> Delays;
+		public int LoopCount;
+		public int Disposal;
+		public bool HasTransparent;
+		public int TransparentIndex;
+		public float FrameDelay;
+
+		public void ResetGce() {
+			Disposal = 0;
+			HasTransparent = false;
+			TransparentIndex = 0;
+			FrameDelay = DefaultFrameDelaySeconds;
+		}
+	}
+
+	private static bool TryParseHeaderAndGct(
+		byte[] data,
+		int maxDimension,
+		long maxTotalPixels,
+		out GifHeaderInfo header,
+		out string error
+	) {
+		header = default;
+		error = null;
+		if (!TryReadHeader(data, out int width, out int height)) {
+			error = "Invalid GIF header.";
+			return false;
+		}
+		if (width > maxDimension || height > maxDimension) {
+			error = $"GIF too large ({width}x{height}, max {maxDimension}px).";
+			return false;
+		}
+		long framePixels = (long)width * height;
+		if (framePixels <= 0 || framePixels > maxTotalPixels) {
+			error = $"GIF exceeds decoded pixel budget ({width}x{height}).";
+			return false;
+		}
+
+		byte lsdPacked = data[10];
+		bool hasGct = (lsdPacked & 0x80) != 0;
+		int gctEntries = hasGct ? 1 << ((lsdPacked & 0x07) + 1) : 0;
+		int gctBytes = gctEntries * 3;
+		if (13 + gctBytes > data.Length) {
+			error = "Truncated GIF colour table.";
+			return false;
+		}
+
+		header = new GifHeaderInfo(width, height, hasGct, gctEntries, 13, 13 + gctBytes);
+		return true;
+	}
+
+	private static bool TryParseFrameDescriptor(
+		byte[] data,
+		ref int pos,
+		GifHeaderInfo header,
+		out FrameDescriptor desc,
+		out string error
+	) {
+		desc = default;
+		error = null;
+		if (pos + 9 > data.Length) {
+			error = "Truncated GIF image descriptor.";
+			return false;
+		}
+
+		int left = data[pos] | (data[pos + 1] << 8);
+		int top = data[pos + 2] | (data[pos + 3] << 8);
+		int fw = data[pos + 4] | (data[pos + 5] << 8);
+		int fh = data[pos + 6] | (data[pos + 7] << 8);
+		byte imgPacked = data[pos + 8];
+		pos += 9;
+
+		if (fw <= 0 || fh <= 0 || left + fw > header.Width || top + fh > header.Height) {
+			error = "GIF frame bounds exceed logical screen.";
+			return false;
+		}
+
+		bool hasLct = (imgPacked & 0x80) != 0;
+		bool interlaced = (imgPacked & 0x40) != 0;
+		int lctEntries = hasLct ? 1 << ((imgPacked & 0x07) + 1) : 0;
+		int lctOffset = pos;
+		int lctBytes = lctEntries * 3;
+		if (pos + lctBytes + 1 > data.Length) {
+			error = "Truncated GIF local colour table.";
+			return false;
+		}
+		pos += lctBytes;
+
+		desc = new FrameDescriptor(left, top, fw, fh, hasLct, interlaced, lctEntries, lctOffset);
+		return true;
+	}
+
+	private static bool TryDecompressFramePixels(
+		byte[] data,
+		ref int pos,
+		int pixelCount,
+		ref byte[] indexScratch,
+		out string error
+	) {
+		error = null;
+		int lzwMinCodeSize = data[pos++];
+		if (lzwMinCodeSize < 2 || lzwMinCodeSize > 8) {
+			error = "Invalid GIF LZW code size.";
+			return false;
+		}
+
+		if (indexScratch == null || indexScratch.Length < pixelCount) {
+			indexScratch = new byte[pixelCount];
+		}
+
+		int lzwStart = pos;
+		if (!SkipSubBlocks(data, ref pos)) {
+			error = "Truncated GIF image data.";
+			return false;
+		}
+
+		if (!TryDecompressLzw(data, lzwStart, pos, lzwMinCodeSize, indexScratch, pixelCount)) {
+			error = "Corrupt GIF LZW image data.";
+			return false;
+		}
+		return true;
+	}
+
 	/// <summary>
 	/// Structurally validates a GIF stream, enforces dimension, frame-count, and decoded pixel-budget limits,
 	/// and strips comments, unknown extensions, and trailing polyglot bytes without re-quantising image data.
@@ -85,170 +263,137 @@ public static class GifDecoder {
 		out string error
 	) {
 		sanitized = null;
-		error = null;
-
-		if (!TryReadHeader(data, out int width, out int height)) {
-			error = "Invalid GIF header.";
-			return false;
-		}
-		if (width > maxDimension || height > maxDimension) {
-			error = $"GIF too large ({width}x{height}, max {maxDimension}px).";
-			return false;
-		}
-
-		long framePixels = (long)width * height;
-		if (framePixels <= 0 || framePixels > maxTotalPixels) {
-			error = $"GIF exceeds decoded pixel budget ({width}x{height}).";
-			return false;
-		}
-
-		int pos = 13;
-		byte lsdPacked = data[10];
-		bool hasGct = (lsdPacked & 0x80) != 0;
-		int gctBytes = hasGct ? (1 << ((lsdPacked & 0x07) + 1)) * 3 : 0;
-		if (pos + gctBytes > data.Length) {
-			error = "Truncated GIF colour table.";
+		if (!TryParseHeaderAndGct(data, maxDimension, maxTotalPixels, out GifHeaderInfo header, out error)) {
 			return false;
 		}
 
 		using MemoryStream output = new(Math.Min(data.Length, 256 * 1024));
-		// Copy 6-byte header + 7-byte Logical Screen Descriptor + Global Colour Table
-		output.Write(data, 0, 13 + gctBytes);
-		pos += gctBytes;
+		output.Write(data, 0, header.DataStart);
 
-		int frameCount = 0;
-		byte[] indexScratch = null;
-		bool hasPendingGce = false;
-		int pendingGceStart = 0;
-		int pendingGceLength = 0;
+		int pos = header.DataStart;
+		SanitizeState state = default;
 
 		while (pos < data.Length) {
 			byte introducer = data[pos++];
-			if (introducer == 0x3B) {
-				break;
+			if (introducer == 0x3B) break;
+
+			if (!TrySanitizeBlock(data, introducer, ref pos, header, maxFrames, maxTotalPixels, output, ref state, out error)) {
+				return false;
 			}
-
-			if (introducer == 0x21) {
-				if (pos >= data.Length) {
-					error = "Truncated GIF extension.";
-					return false;
-				}
-				byte label = data[pos++];
-				int extStart = pos - 2;
-
-				if (label == 0xF9) {
-					// Graphic Control Extension: must be a 4-byte sub-block followed by 0x00
-					if (pos + 6 > data.Length || data[pos] != 4 || data[pos + 5] != 0) {
-						error = "Malformed GIF graphic control extension.";
-						return false;
-					}
-					pos += 6;
-					hasPendingGce = true;
-					pendingGceStart = extStart;
-					pendingGceLength = pos - extStart;
-				} else if (label == 0xFF) {
-					// Application Extension: keep only NETSCAPE2.0 / ANIMEXTS1.0 loop blocks
-					bool isLoopExt = IsNetscapeLoopAppExtension(data, pos);
-					if (!SkipSubBlocks(data, ref pos)) {
-						error = "Truncated GIF application extension.";
-						return false;
-					}
-					if (isLoopExt) {
-						output.Write(data, extStart, pos - extStart);
-					}
-				} else {
-					// Strip comments (0xFE), plain text (0x01), and unknown extensions
-					if (!SkipSubBlocks(data, ref pos)) {
-						error = "Truncated GIF extension block.";
-						return false;
-					}
-				}
-				continue;
-			}
-
-			if (introducer == 0x2C) {
-				int imgStart = pos - 1;
-				if (pos + 9 > data.Length) {
-					error = "Truncated GIF image descriptor.";
-					return false;
-				}
-
-				int left = data[pos] | (data[pos + 1] << 8);
-				int top = data[pos + 2] | (data[pos + 3] << 8);
-				int fw = data[pos + 4] | (data[pos + 5] << 8);
-				int fh = data[pos + 6] | (data[pos + 7] << 8);
-				byte imgPacked = data[pos + 8];
-				pos += 9;
-
-				if (fw <= 0 || fh <= 0 || left + fw > width || top + fh > height) {
-					error = "GIF frame bounds exceed logical screen.";
-					return false;
-				}
-
-				frameCount++;
-				if (frameCount > maxFrames) {
-					error = $"GIF has too many frames (max {maxFrames}).";
-					return false;
-				}
-				if ((long)frameCount * framePixels > maxTotalPixels) {
-					error = "GIF exceeds decoded memory budget.";
-					return false;
-				}
-
-				bool hasLct = (imgPacked & 0x80) != 0;
-				int lctBytes = hasLct ? (1 << ((imgPacked & 0x07) + 1)) * 3 : 0;
-				if (pos + lctBytes + 1 > data.Length) {
-					error = "Truncated GIF local colour table.";
-					return false;
-				}
-				pos += lctBytes;
-
-				if (!hasGct && !hasLct) {
-					error = "GIF frame has no colour table.";
-					return false;
-				}
-
-				int lzwMinCodeSize = data[pos++];
-				if (lzwMinCodeSize < 2 || lzwMinCodeSize > 8) {
-					error = "Invalid GIF LZW code size.";
-					return false;
-				}
-
-				int pixelCount = fw * fh;
-				if (indexScratch == null || indexScratch.Length < pixelCount) {
-					indexScratch = new byte[pixelCount];
-				}
-
-				int lzwStart = pos;
-				if (!SkipSubBlocks(data, ref pos)) {
-					error = "Truncated GIF image data.";
-					return false;
-				}
-
-				if (!TryDecompressLzw(data, lzwStart, pos, lzwMinCodeSize, indexScratch, pixelCount)) {
-					error = "Corrupt GIF LZW image data.";
-					return false;
-				}
-
-				if (hasPendingGce) {
-					output.Write(data, pendingGceStart, pendingGceLength);
-					hasPendingGce = false;
-				}
-				output.Write(data, imgStart, pos - imgStart);
-				continue;
-			}
-
-			error = "Malformed GIF block stream.";
-			return false;
 		}
 
-		if (frameCount == 0) {
+		if (state.FrameCount == 0) {
 			error = "GIF contains no image frames.";
 			return false;
 		}
 
 		output.WriteByte(0x3B);
 		sanitized = output.ToArray();
+		return true;
+	}
+
+	private static bool TrySanitizeBlock(
+		byte[] data,
+		byte introducer,
+		ref int pos,
+		GifHeaderInfo header,
+		int maxFrames,
+		long maxTotalPixels,
+		MemoryStream output,
+		ref SanitizeState state,
+		out string error
+	) {
+		if (introducer == 0x21) {
+			return TrySanitizeExtension(data, ref pos, output, ref state, out error);
+		}
+		if (introducer == 0x2C) {
+			return TrySanitizeFrame(data, ref pos, header, maxFrames, maxTotalPixels, output, ref state, out error);
+		}
+		error = "Malformed GIF block stream.";
+		return false;
+	}
+
+	private static bool TrySanitizeExtension(
+		byte[] data,
+		ref int pos,
+		MemoryStream output,
+		ref SanitizeState state,
+		out string error
+	) {
+		error = null;
+		if (pos >= data.Length) {
+			error = "Truncated GIF extension.";
+			return false;
+		}
+		byte label = data[pos++];
+		int extStart = pos - 2;
+
+		if (label == 0xF9) {
+			if (pos + 6 > data.Length || data[pos] != 4 || data[pos + 5] != 0) {
+				error = "Malformed GIF graphic control extension.";
+				return false;
+			}
+			pos += 6;
+			state.HasPendingGce = true;
+			state.PendingGceStart = extStart;
+			state.PendingGceLength = pos - extStart;
+			return true;
+		}
+
+		if (label == 0xFF) {
+			bool isLoopExt = IsNetscapeLoopAppExtension(data, pos);
+			if (!SkipSubBlocks(data, ref pos)) {
+				error = "Truncated GIF application extension.";
+				return false;
+			}
+			if (isLoopExt) output.Write(data, extStart, pos - extStart);
+			return true;
+		}
+
+		if (!SkipSubBlocks(data, ref pos)) {
+			error = "Truncated GIF extension block.";
+			return false;
+		}
+		return true;
+	}
+
+	private static bool TrySanitizeFrame(
+		byte[] data,
+		ref int pos,
+		GifHeaderInfo header,
+		int maxFrames,
+		long maxTotalPixels,
+		MemoryStream output,
+		ref SanitizeState state,
+		out string error
+	) {
+		int imgStart = pos - 1;
+		if (!TryParseFrameDescriptor(data, ref pos, header, out FrameDescriptor desc, out error)) {
+			return false;
+		}
+
+		state.FrameCount++;
+		if (state.FrameCount > maxFrames) {
+			error = $"GIF has too many frames (max {maxFrames}).";
+			return false;
+		}
+		if ((long)state.FrameCount * header.FramePixels > maxTotalPixels) {
+			error = "GIF exceeds decoded memory budget.";
+			return false;
+		}
+		if (!header.HasGct && !desc.HasLct) {
+			error = "GIF frame has no colour table.";
+			return false;
+		}
+		if (!TryDecompressFramePixels(data, ref pos, desc.Width * desc.Height, ref state.IndexScratch, out error)) {
+			return false;
+		}
+
+		if (state.HasPendingGce) {
+			output.Write(data, state.PendingGceStart, state.PendingGceLength);
+			state.HasPendingGce = false;
+		}
+		output.Write(data, imgStart, pos - imgStart);
 		return true;
 	}
 
@@ -299,221 +444,198 @@ public static class GifDecoder {
 		out string error
 	) {
 		result = null;
-		error = null;
-
-		if (!TryReadHeader(data, out int width, out int height)) {
-			error = "Invalid GIF header.";
-			return false;
-		}
-		if (width > maxDimension || height > maxDimension) {
-			error = $"GIF too large ({width}x{height}, max {maxDimension}px).";
+		if (!TryParseHeaderAndGct(data, maxDimension, maxTotalPixels, out GifHeaderInfo header, out error)) {
 			return false;
 		}
 
-		long framePixels = (long)width * height;
-		if (framePixels <= 0 || framePixels > maxTotalPixels) {
-			error = "GIF exceeds decoded memory budget.";
-			return false;
-		}
-
-		int pos = 13;
-		byte lsdPacked = data[10];
-		bool hasGct = (lsdPacked & 0x80) != 0;
-		int gctEntries = hasGct ? 1 << ((lsdPacked & 0x07) + 1) : 0;
-		int gctOffset = pos;
-		int gctBytes = gctEntries * 3;
-		if (pos + gctBytes > data.Length) {
-			error = "Truncated GIF colour table.";
-			return false;
-		}
-		pos += gctBytes;
-
-		int canvasByteCount = width * height * 4;
-		byte[] canvas = new byte[canvasByteCount];
-		byte[] prevCanvas = null;
-		byte[] indexScratch = null;
-
-		List<byte[]> frames = new();
-		List<float> delays = new();
-
-		// Default: -1 means no NETSCAPE2.0 / ANIMEXTS1.0 extension was present (play once per GIF89a spec)
-		int loopCount = -1;
-
-		// Per-frame Graphic Control Extension state
-		int disposal = 0;
-		bool hasTransparent = false;
-		int transparentIndex = 0;
-		float frameDelay = DefaultFrameDelaySeconds;
+		int pos = header.DataStart;
+		DecodeState state = new() {
+			Canvas = new byte[header.Width * header.Height * 4],
+			Frames = new List<byte[]>(),
+			Delays = new List<float>(),
+			LoopCount = -1,
+			FrameDelay = DefaultFrameDelaySeconds
+		};
 
 		while (pos < data.Length) {
 			byte introducer = data[pos++];
-			if (introducer == 0x3B) {
-				break;
+			if (introducer == 0x3B) break;
+
+			if (!TryDecodeBlock(data, introducer, ref pos, header, maxFrames, maxTotalPixels, firstFrameOnly, ref state, out bool stopEarly, out error)) {
+				return false;
 			}
-
-			if (introducer == 0x21) {
-				if (pos >= data.Length) {
-					error = "Truncated GIF extension.";
-					return false;
-				}
-				byte label = data[pos++];
-
-				if (label == 0xF9) {
-					if (pos + 6 > data.Length || data[pos] != 4 || data[pos + 5] != 0) {
-						error = "Malformed GIF graphic control extension.";
-						return false;
-					}
-					byte gcePacked = data[pos + 1];
-					disposal = (gcePacked >> 2) & 0x07;
-					hasTransparent = (gcePacked & 0x01) != 0;
-					int delayCs = data[pos + 2] | (data[pos + 3] << 8);
-					transparentIndex = data[pos + 4];
-					frameDelay = NormalizeDelaySeconds(delayCs);
-					pos += 6;
-				} else if (label == 0xFF) {
-					if (TryParseNetscapeLoopCount(data, pos, out int parsedLoop)) {
-						loopCount = parsedLoop;
-					}
-					if (!SkipSubBlocks(data, ref pos)) {
-						error = "Truncated GIF application extension.";
-						return false;
-					}
-				} else {
-					if (!SkipSubBlocks(data, ref pos)) {
-						error = "Truncated GIF extension block.";
-						return false;
-					}
-				}
-				continue;
-			}
-
-			if (introducer == 0x2C) {
-				if (pos + 9 > data.Length) {
-					error = "Truncated GIF image descriptor.";
-					return false;
-				}
-
-				int left = data[pos] | (data[pos + 1] << 8);
-				int top = data[pos + 2] | (data[pos + 3] << 8);
-				int fw = data[pos + 4] | (data[pos + 5] << 8);
-				int fh = data[pos + 6] | (data[pos + 7] << 8);
-				byte imgPacked = data[pos + 8];
-				pos += 9;
-
-				if (fw <= 0 || fh <= 0 || left + fw > width || top + fh > height) {
-					error = "GIF frame bounds exceed logical screen.";
-					return false;
-				}
-
-				int nextFrameNumber = frames.Count + 1;
-				if (!firstFrameOnly) {
-					if (nextFrameNumber > maxFrames) {
-						error = $"GIF has too many frames (max {maxFrames}).";
-						return false;
-					}
-					if ((long)nextFrameNumber * framePixels > maxTotalPixels) {
-						error = "GIF exceeds decoded memory budget.";
-						return false;
-					}
-				}
-
-				bool hasLct = (imgPacked & 0x80) != 0;
-				bool interlaced = (imgPacked & 0x40) != 0;
-				int lctEntries = hasLct ? 1 << ((imgPacked & 0x07) + 1) : 0;
-				int lctOffset = pos;
-				int lctBytes = lctEntries * 3;
-				if (pos + lctBytes + 1 > data.Length) {
-					error = "Truncated GIF local colour table.";
-					return false;
-				}
-				pos += lctBytes;
-
-				int paletteOffset = hasLct ? lctOffset : gctOffset;
-				int paletteEntries = hasLct ? lctEntries : gctEntries;
-				if (paletteEntries <= 0) {
-					error = "GIF frame has no colour table.";
-					return false;
-				}
-
-				int lzwMinCodeSize = data[pos++];
-				if (lzwMinCodeSize < 2 || lzwMinCodeSize > 8) {
-					error = "Invalid GIF LZW code size.";
-					return false;
-				}
-
-				int pixelCount = fw * fh;
-				if (indexScratch == null || indexScratch.Length < pixelCount) {
-					indexScratch = new byte[pixelCount];
-				}
-
-				int lzwStart = pos;
-				if (!SkipSubBlocks(data, ref pos)) {
-					error = "Truncated GIF image data.";
-					return false;
-				}
-
-				if (!TryDecompressLzw(data, lzwStart, pos, lzwMinCodeSize, indexScratch, pixelCount)) {
-					error = "Corrupt GIF LZW image data.";
-					return false;
-				}
-
-				if (!firstFrameOnly && disposal == 3) {
-					prevCanvas ??= new byte[canvasByteCount];
-					Buffer.BlockCopy(canvas, 0, prevCanvas, 0, canvasByteCount);
-				}
-
-				BlitFrameToBottomUpCanvas(
-					canvas,
-					width,
-					height,
-					indexScratch,
-					left,
-					top,
-					fw,
-					fh,
-					interlaced,
-					data,
-					paletteOffset,
-					paletteEntries,
-					hasTransparent,
-					transparentIndex
-				);
-
-				byte[] frameCopy = new byte[canvasByteCount];
-				Buffer.BlockCopy(canvas, 0, frameCopy, 0, canvasByteCount);
-				frames.Add(frameCopy);
-				delays.Add(frameDelay);
-
-				if (firstFrameOnly) {
-					result = new DecodedGif(width, height, frames.ToArray(), delays.ToArray(), loopCount);
-					return true;
-				}
-
-				if (disposal == 2) {
-					ClearRectBottomUp(canvas, width, height, left, top, fw, fh);
-				} else if (disposal == 3 && prevCanvas != null) {
-					Buffer.BlockCopy(prevCanvas, 0, canvas, 0, canvasByteCount);
-				}
-
-				// Reset GCE state for next frame
-				disposal = 0;
-				hasTransparent = false;
-				transparentIndex = 0;
-				frameDelay = DefaultFrameDelaySeconds;
-				continue;
-			}
-
-			error = "Malformed GIF block stream.";
-			return false;
+			if (stopEarly) break;
 		}
 
-		if (frames.Count == 0) {
+		if (state.Frames.Count == 0) {
 			error = "GIF contains no image frames.";
 			return false;
 		}
 
-		result = new DecodedGif(width, height, frames.ToArray(), delays.ToArray(), loopCount);
+		result = new DecodedGif(header.Width, header.Height, state.Frames.ToArray(), state.Delays.ToArray(), state.LoopCount);
 		return true;
+	}
+
+	private static bool TryDecodeBlock(
+		byte[] data,
+		byte introducer,
+		ref int pos,
+		GifHeaderInfo header,
+		int maxFrames,
+		long maxTotalPixels,
+		bool firstFrameOnly,
+		ref DecodeState state,
+		out bool stopEarly,
+		out string error
+	) {
+		stopEarly = false;
+		if (introducer == 0x21) {
+			return TryDecodeExtension(data, ref pos, ref state, out error);
+		}
+		if (introducer == 0x2C) {
+			return TryDecodeFrame(data, ref pos, header, maxFrames, maxTotalPixels, firstFrameOnly, ref state, out stopEarly, out error);
+		}
+		error = "Malformed GIF block stream.";
+		return false;
+	}
+
+	private static bool TryDecodeExtension(byte[] data, ref int pos, ref DecodeState state, out string error) {
+		error = null;
+		if (pos >= data.Length) {
+			error = "Truncated GIF extension.";
+			return false;
+		}
+		byte label = data[pos++];
+
+		if (label == 0xF9) {
+			if (pos + 6 > data.Length || data[pos] != 4 || data[pos + 5] != 0) {
+				error = "Malformed GIF graphic control extension.";
+				return false;
+			}
+			byte gcePacked = data[pos + 1];
+			state.Disposal = (gcePacked >> 2) & 0x07;
+			state.HasTransparent = (gcePacked & 0x01) != 0;
+			state.FrameDelay = NormalizeDelaySeconds(data[pos + 2] | (data[pos + 3] << 8));
+			state.TransparentIndex = data[pos + 4];
+			pos += 6;
+			return true;
+		}
+
+		if (label == 0xFF) {
+			if (TryParseNetscapeLoopCount(data, pos, out int parsedLoop)) {
+				state.LoopCount = parsedLoop;
+			}
+			if (!SkipSubBlocks(data, ref pos)) {
+				error = "Truncated GIF application extension.";
+				return false;
+			}
+			return true;
+		}
+
+		if (!SkipSubBlocks(data, ref pos)) {
+			error = "Truncated GIF extension block.";
+			return false;
+		}
+		return true;
+	}
+
+	private static bool TryDecodeFrame(
+		byte[] data,
+		ref int pos,
+		GifHeaderInfo header,
+		int maxFrames,
+		long maxTotalPixels,
+		bool firstFrameOnly,
+		ref DecodeState state,
+		out bool stopEarly,
+		out string error
+	) {
+		stopEarly = false;
+		if (!TryParseFrameDescriptor(data, ref pos, header, out FrameDescriptor desc, out error)) {
+			return false;
+		}
+		if (!firstFrameOnly && !CheckFrameBudget(state.Frames.Count + 1, maxFrames, header.FramePixels, maxTotalPixels, out error)) {
+			return false;
+		}
+
+		int paletteOffset = desc.HasLct ? desc.LctOffset : header.GctOffset;
+		int paletteEntries = desc.HasLct ? desc.LctEntries : header.GctEntries;
+		if (paletteEntries <= 0) {
+			error = "GIF frame has no colour table.";
+			return false;
+		}
+		if (!TryDecompressFramePixels(data, ref pos, desc.Width * desc.Height, ref state.IndexScratch, out error)) {
+			return false;
+		}
+
+		CompositeAndCommitFrame(data, header, desc, paletteOffset, paletteEntries, firstFrameOnly, ref state);
+		if (firstFrameOnly) {
+			stopEarly = true;
+			return true;
+		}
+
+		ApplyFrameDisposal(header, desc, ref state);
+		state.ResetGce();
+		return true;
+	}
+
+	private static bool CheckFrameBudget(int nextFrameNumber, int maxFrames, long framePixels, long maxTotalPixels, out string error) {
+		error = null;
+		if (nextFrameNumber > maxFrames) {
+			error = $"GIF has too many frames (max {maxFrames}).";
+			return false;
+		}
+		if ((long)nextFrameNumber * framePixels > maxTotalPixels) {
+			error = "GIF exceeds decoded memory budget.";
+			return false;
+		}
+		return true;
+	}
+
+	private static void CompositeAndCommitFrame(
+		byte[] data,
+		GifHeaderInfo header,
+		FrameDescriptor desc,
+		int paletteOffset,
+		int paletteEntries,
+		bool firstFrameOnly,
+		ref DecodeState state
+	) {
+		int canvasByteCount = state.Canvas.Length;
+		if (!firstFrameOnly && state.Disposal == 3) {
+			state.PrevCanvas ??= new byte[canvasByteCount];
+			Buffer.BlockCopy(state.Canvas, 0, state.PrevCanvas, 0, canvasByteCount);
+		}
+
+		BlitFrameToBottomUpCanvas(
+			state.Canvas,
+			header.Width,
+			header.Height,
+			state.IndexScratch,
+			desc.Left,
+			desc.Top,
+			desc.Width,
+			desc.Height,
+			desc.Interlaced,
+			data,
+			paletteOffset,
+			paletteEntries,
+			state.HasTransparent,
+			state.TransparentIndex
+		);
+
+		byte[] frameCopy = new byte[canvasByteCount];
+		Buffer.BlockCopy(state.Canvas, 0, frameCopy, 0, canvasByteCount);
+		state.Frames.Add(frameCopy);
+		state.Delays.Add(state.FrameDelay);
+	}
+
+	private static void ApplyFrameDisposal(GifHeaderInfo header, FrameDescriptor desc, ref DecodeState state) {
+		if (state.Disposal == 2) {
+			ClearRectBottomUp(state.Canvas, header.Width, header.Height, desc.Left, desc.Top, desc.Width, desc.Height);
+		} else if (state.Disposal == 3 && state.PrevCanvas != null) {
+			Buffer.BlockCopy(state.PrevCanvas, 0, state.Canvas, 0, state.Canvas.Length);
+		}
 	}
 
 	private static float NormalizeDelaySeconds(int delayCentiseconds) {
@@ -637,6 +759,140 @@ public static class GifDecoder {
 		}
 	}
 
+	private struct LzwBitReader {
+		private readonly byte[] _data;
+		private readonly int _end;
+		private int _blockPos;
+		private int _blockRemaining;
+		private int _bitBuffer;
+		private int _bitCount;
+
+		public LzwBitReader(byte[] data, int start, int end) {
+			_data = data;
+			_end = end;
+			_blockPos = start;
+			_blockRemaining = 0;
+			_bitBuffer = 0;
+			_bitCount = 0;
+		}
+
+		/// <summary>Returns 1 on success, 0 on clean end-of-sub-blocks, -1 on truncated/corrupt sub-block.</summary>
+		public int ReadCode(int codeSize, int codeMask, out int code) {
+			code = 0;
+			while (_bitCount < codeSize) {
+				int status = EnsureBlockByte();
+				if (status <= 0) return status;
+				_bitBuffer |= _data[_blockPos++] << _bitCount;
+				_bitCount += 8;
+				_blockRemaining--;
+			}
+
+			code = _bitBuffer & codeMask;
+			_bitBuffer >>= codeSize;
+			_bitCount -= codeSize;
+			return 1;
+		}
+
+		private int EnsureBlockByte() {
+			if (_blockRemaining > 0) return 1;
+			if (_blockPos >= _end) return 0;
+			_blockRemaining = _data[_blockPos++];
+			if (_blockRemaining == 0) return 0;
+			return _blockPos + _blockRemaining > _end ? -1 : 1;
+		}
+	}
+
+	private struct LzwState {
+		public readonly int MinCodeSize;
+		public readonly int ClearCode;
+		public readonly int EoiCode;
+		public readonly short[] Prefix;
+		public readonly byte[] Suffix;
+		public readonly byte[] Stack;
+		public int CodeSize;
+		public int CodeMask;
+		public int NextCode;
+		public int PrevCode;
+		public byte FirstChar;
+
+		public LzwState(int minCodeSize) {
+			MinCodeSize = minCodeSize;
+			ClearCode = 1 << minCodeSize;
+			EoiCode = ClearCode + 1;
+			Prefix = new short[MaxLzwTableSize];
+			Suffix = new byte[MaxLzwTableSize];
+			Stack = new byte[MaxLzwTableSize + 1];
+			for (int i = 0; i < ClearCode; i++) {
+				Prefix[i] = -1;
+				Suffix[i] = (byte)i;
+			}
+			CodeSize = minCodeSize + 1;
+			CodeMask = (1 << CodeSize) - 1;
+			NextCode = EoiCode + 1;
+			PrevCode = -1;
+			FirstChar = 0;
+		}
+
+		public void Reset() {
+			CodeSize = MinCodeSize + 1;
+			CodeMask = (1 << CodeSize) - 1;
+			NextCode = EoiCode + 1;
+			PrevCode = -1;
+		}
+
+		public bool TryExpandAndAppend(int inCode, byte[] output, int expectedPixels, ref int outPos) {
+			if (PrevCode == -1) {
+				if (inCode >= ClearCode) return false;
+				output[outPos++] = (byte)inCode;
+				PrevCode = inCode;
+				FirstChar = (byte)inCode;
+				return true;
+			}
+
+			if (!TryWalkChain(inCode, out int stackTop)) return false;
+			RegisterNewCode(inCode);
+
+			while (stackTop > 0 && outPos < expectedPixels) {
+				output[outPos++] = Stack[--stackTop];
+			}
+			return true;
+		}
+
+		private bool TryWalkChain(int inCode, out int stackTop) {
+			stackTop = 0;
+			int code = inCode;
+			if (code >= NextCode) {
+				if (code > NextCode) return false;
+				Stack[stackTop++] = FirstChar;
+				code = PrevCode;
+			}
+
+			while (code >= ClearCode) {
+				if (code >= MaxLzwTableSize || stackTop >= MaxLzwTableSize) return false;
+				Stack[stackTop++] = Suffix[code];
+				code = Prefix[code];
+				if (code < 0) return false;
+			}
+
+			FirstChar = Suffix[code];
+			Stack[stackTop++] = FirstChar;
+			return true;
+		}
+
+		private void RegisterNewCode(int inCode) {
+			if (NextCode < MaxLzwTableSize) {
+				Prefix[NextCode] = (short)PrevCode;
+				Suffix[NextCode] = FirstChar;
+				NextCode++;
+				if (NextCode == (1 << CodeSize) && CodeSize < 12) {
+					CodeSize++;
+					CodeMask = (1 << CodeSize) - 1;
+				}
+			}
+			PrevCode = inCode;
+		}
+	}
+
 	private static bool TryDecompressLzw(
 		byte[] data,
 		int subBlocksStart,
@@ -645,113 +901,22 @@ public static class GifDecoder {
 		byte[] output,
 		int expectedPixels
 	) {
-		int clearCode = 1 << minCodeSize;
-		int eoiCode = clearCode + 1;
-		int codeSize = minCodeSize + 1;
-		int codeMask = (1 << codeSize) - 1;
-		int nextCode = eoiCode + 1;
-
-		short[] prefix = new short[MaxLzwTableSize];
-		byte[] suffix = new byte[MaxLzwTableSize];
-		byte[] stack = new byte[MaxLzwTableSize + 1];
-
-		for (int i = 0; i < clearCode; i++) {
-			prefix[i] = -1;
-			suffix[i] = (byte)i;
-		}
-
+		LzwState lzw = new(minCodeSize);
+		LzwBitReader reader = new(data, subBlocksStart, subBlocksEnd);
 		int outPos = 0;
-		int prevCode = -1;
-		byte firstChar = 0;
-
-		int blockPos = subBlocksStart;
-		int blockRemaining = 0;
-		int bitBuffer = 0;
-		int bitCount = 0;
 
 		while (outPos < expectedPixels) {
-			while (bitCount < codeSize) {
-				if (blockRemaining == 0) {
-					if (blockPos >= subBlocksEnd) {
-						// End of sub-blocks before filling expectedPixels
-						if (outPos < expectedPixels) {
-			Array.Clear(output, outPos, expectedPixels - outPos);
-		}
-		return outPos > 0;
-					}
-					blockRemaining = data[blockPos++];
-					if (blockRemaining == 0) {
-						if (outPos < expectedPixels) {
-			Array.Clear(output, outPos, expectedPixels - outPos);
-		}
-		return outPos > 0;
-					}
-					if (blockPos + blockRemaining > subBlocksEnd) {
-						return false;
-					}
-				}
-				bitBuffer |= data[blockPos++] << bitCount;
-				bitCount += 8;
-				blockRemaining--;
-			}
+			int status = reader.ReadCode(lzw.CodeSize, lzw.CodeMask, out int code);
+			if (status < 0) return false;
+			if (status == 0 || code == lzw.EoiCode) break;
 
-			int code = bitBuffer & codeMask;
-			bitBuffer >>= codeSize;
-			bitCount -= codeSize;
-
-			if (code == clearCode) {
-				codeSize = minCodeSize + 1;
-				codeMask = (1 << codeSize) - 1;
-				nextCode = eoiCode + 1;
-				prevCode = -1;
+			if (code == lzw.ClearCode) {
+				lzw.Reset();
 				continue;
 			}
 
-			if (code == eoiCode) {
-				break;
-			}
-
-			if (prevCode == -1) {
-				if (code >= clearCode) return false;
-				output[outPos++] = (byte)code;
-				prevCode = code;
-				firstChar = (byte)code;
-				continue;
-			}
-
-			int inCode = code;
-			int stackTop = 0;
-
-			if (code >= nextCode) {
-				if (code > nextCode) return false;
-				stack[stackTop++] = firstChar;
-				code = prevCode;
-			}
-
-			while (code >= clearCode) {
-				if (code >= MaxLzwTableSize || stackTop >= MaxLzwTableSize) return false;
-				stack[stackTop++] = suffix[code];
-				code = prefix[code];
-				if (code < 0) return false;
-			}
-
-			firstChar = suffix[code];
-			stack[stackTop++] = firstChar;
-
-			if (nextCode < MaxLzwTableSize) {
-				prefix[nextCode] = (short)prevCode;
-				suffix[nextCode] = firstChar;
-				nextCode++;
-				if (nextCode == (1 << codeSize) && codeSize < 12) {
-					codeSize++;
-					codeMask = (1 << codeSize) - 1;
-				}
-			}
-
-			prevCode = inCode;
-
-			while (stackTop > 0 && outPos < expectedPixels) {
-				output[outPos++] = stack[--stackTop];
+			if (!lzw.TryExpandAndAppend(code, output, expectedPixels, ref outPos)) {
+				return false;
 			}
 		}
 

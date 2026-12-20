@@ -192,27 +192,35 @@ public static class PlacementPatches {
 			return;
 		}
 		if (IsTapeStrip(cursor)) {
-			bool holdingSmartRotate = KeyManager.GetButton(KeyMap.QuantityModifier);
-			if (!holdingSmartRotate && (
-				KeyManager.GetButtonUp(KeyMap.RotateLeft)
-				|| KeyManager.GetButtonUp(KeyMap.RotateRight)
-				|| KeyManager.GetButtonUp(KeyMap.RotateUp)
-				|| KeyManager.GetButtonUp(KeyMap.RotateDown)
-				|| KeyManager.GetButtonUp(KeyMap.RotateRollLeft)
-				|| KeyManager.GetButtonUp(KeyMap.RotateRollRight)
-			)) {
-				_tapeManualOverride = true;
-			}
-
-			if (!_tapeManualOverride && TryGetAimedSurfaceNormal(out Vector3 surfaceNormal) && surfaceNormal != _lastTapeSurfaceNormal) {
-				ApplyTapeSurfaceAlignment(cursor, surfaceNormal);
-			}
+			UpdateTapePlacementMode(cursor);
 			return;
 		}
+		UpdateSignPlacementMode(cursor);
+	}
 
-		if (!IsUprightSignOrPicture(cursor)) return;
-		if (cursor.PlacementType != PlacementSnap.FaceMount) return;
-		if (KeyManager.GetButton(KeyMap.QuantityModifier)) return;
+	private static void UpdateTapePlacementMode(Structure cursor) {
+		if (!KeyManager.GetButton(KeyMap.QuantityModifier) && WasAnyManualRotateKeyReleased()) {
+			_tapeManualOverride = true;
+		}
+		if (!_tapeManualOverride && TryGetAimedSurfaceNormal(out Vector3 surfaceNormal) && surfaceNormal != _lastTapeSurfaceNormal) {
+			ApplyTapeSurfaceAlignment(cursor, surfaceNormal);
+		}
+	}
+
+	private static bool WasAnyManualRotateKeyReleased() =>
+		KeyManager.GetButtonUp(KeyMap.RotateLeft)
+		|| KeyManager.GetButtonUp(KeyMap.RotateRight)
+		|| KeyManager.GetButtonUp(KeyMap.RotateUp)
+		|| KeyManager.GetButtonUp(KeyMap.RotateDown)
+		|| KeyManager.GetButtonUp(KeyMap.RotateRollLeft)
+		|| KeyManager.GetButtonUp(KeyMap.RotateRollRight);
+
+	private static void UpdateSignPlacementMode(Structure cursor) {
+		if (!IsUprightSignOrPicture(cursor)
+			|| cursor.PlacementType != PlacementSnap.FaceMount
+			|| KeyManager.GetButton(KeyMap.QuantityModifier)) {
+			return;
+		}
 
 		if (KeyManager.GetButtonUp(KeyMap.RotateRollRight)) {
 			_userRollDegrees = (_userRollDegrees + 90f) % 360f;

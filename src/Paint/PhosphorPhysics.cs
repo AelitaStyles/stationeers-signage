@@ -49,47 +49,64 @@ public static class PhosphorPhysics {
 		Vector3 sunDir,
 		PhosphorSimulationManager.CachedLight[] lights
 	) {
-		float lux = 0f;
-
-		if (solarIntensity > 0.05f) {
-			float facing = doubleSided
-				? Mathf.Abs(Vector3.Dot(surfaceNormal, sunDir))
-				: (checkFacing ? Vector3.Dot(surfaceNormal, sunDir) : 1f);
-
-			if (facing > 0.05f && !Physics.Raycast(samplePos, sunDir, 60f)) {
-				lux += solarIntensity * Mathf.Clamp01(facing * 1.4f);
-			}
-		}
+		float lux = SampleSolarLight(samplePos, surfaceNormal, doubleSided, checkFacing, solarIntensity, sunDir);
 
 		for (int i = 0; i < lights.Length; i++) {
-			ref readonly PhosphorSimulationManager.CachedLight light = ref lights[i];
-			Vector3 toLight = light.Position - samplePos;
-			float distSq = toLight.sqrMagnitude;
-			if (distSq > light.RangeSq) {
-				continue;
-			}
-
-			float dist = Mathf.Sqrt(distSq);
-			Vector3 dirToLight = dist > 0.001f ? toLight / dist : surfaceNormal;
-
-			if (checkFacing && !doubleSided && Vector3.Dot(surfaceNormal, dirToLight) < -0.1f) {
-				continue;
-			}
-
-			if (light.SpotCosThreshold > -1f) {
-				float cosAngle = Vector3.Dot(light.Forward, -dirToLight);
-				if (cosAngle < light.SpotCosThreshold) {
-					continue;
-				}
-			}
-
-			float atten = 1f - dist * light.InvRange;
-			lux += atten * atten * light.Intensity;
+			lux += SampleCachedLight(samplePos, surfaceNormal, doubleSided, checkFacing, in lights[i]);
 			if (lux >= MaxLux) {
 				return MaxLux;
 			}
 		}
 
 		return lux;
+	}
+
+	private static float SampleSolarLight(
+		Vector3 samplePos,
+		Vector3 surfaceNormal,
+		bool doubleSided,
+		bool checkFacing,
+		float solarIntensity,
+		Vector3 sunDir
+	) {
+		if (solarIntensity <= 0.05f) return 0f;
+
+		float facing = ComputeSolarFacing(surfaceNormal, sunDir, doubleSided, checkFacing);
+		if (facing <= 0.05f || Physics.Raycast(samplePos, sunDir, 60f)) {
+			return 0f;
+		}
+
+		return solarIntensity * Mathf.Clamp01(facing * 1.4f);
+	}
+
+	private static float ComputeSolarFacing(Vector3 surfaceNormal, Vector3 sunDir, bool doubleSided, bool checkFacing) {
+		if (doubleSided) return Mathf.Abs(Vector3.Dot(surfaceNormal, sunDir));
+		return checkFacing ? Vector3.Dot(surfaceNormal, sunDir) : 1f;
+	}
+
+	private static float SampleCachedLight(
+		Vector3 samplePos,
+		Vector3 surfaceNormal,
+		bool doubleSided,
+		bool checkFacing,
+		in PhosphorSimulationManager.CachedLight light
+	) {
+		Vector3 toLight = light.Position - samplePos;
+		float distSq = toLight.sqrMagnitude;
+		if (distSq > light.RangeSq) return 0f;
+
+		float dist = Mathf.Sqrt(distSq);
+		Vector3 dirToLight = dist > 0.001f ? toLight / dist : surfaceNormal;
+
+		if (checkFacing && !doubleSided && Vector3.Dot(surfaceNormal, dirToLight) < -0.1f) {
+			return 0f;
+		}
+
+		if (light.SpotCosThreshold > -1f && Vector3.Dot(light.Forward, -dirToLight) < light.SpotCosThreshold) {
+			return 0f;
+		}
+
+		float atten = 1f - dist * light.InvRange;
+		return atten * atten * light.Intensity;
 	}
 }

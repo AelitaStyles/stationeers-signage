@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Collections.Generic;
 using System.IO;
 using Assets.Scripts.Objects;
 using Cysharp.Threading.Tasks;
@@ -10,7 +9,6 @@ using Signage.Circuitboards;
 using Signage.Config;
 using Signage.Pictures;
 using Signage.Signs;
-using Signage.Utilities;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -27,10 +25,6 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	protected override bool CanCloseOnEscape => !_busy;
 	protected override void OnEscapePressed() => Close();
 
-	private const float TileWidth = 174f;
-	private const float TileHeight = 122f;
-	private const float TileAspect = TileWidth / TileHeight;
-
 	private enum PickerTab {
 		Builtin = 0,
 		Custom = 1,
@@ -38,21 +32,10 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	}
 
 	private static PicturePickerUI _instance;
-	private static readonly Dictionary<string, Texture2D> ThumbnailCache = new();
 
 	private IPicturePickerTarget _target;
 	private PickerTab _tab = PickerTab.Builtin;
 	private bool _busy;
-	private int _thumbnailLoadGeneration;
-
-	private int _selectedBuiltinIndex = -1;
-	private string _selectedModArtworkKey = string.Empty;
-	private readonly List<string> _builtinModArtworkKeys = new();
-	private FileInfo _selectedLocalFile;
-	private float _selectedDecalScale = 1f;
-
-	private readonly List<Button> _builtinTiles = new();
-	private readonly List<(FileInfo file, Button tile)> _localTiles = new();
 
 	private GameObject _modalRoot;
 	private TextMeshProUGUI _titleLabel;
@@ -62,75 +45,38 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	private Button _builtinTabBtn;
 	private Button _customTabBtn;
 	private Button _urlTabBtn;
-	private GameObject _builtinPane;
-	private RectTransform _builtinGridContent;
-	private GameObject _customPane;
-	private TextMeshProUGUI _localFolderHeader;
-	private RectTransform _localGridContent;
-	private TextMeshProUGUI _localEmptyOverlay;
-	private GameObject _urlPane;
-	private TMP_InputField _urlInput;
-	private PictureUrlPreviewController _urlPreview;
-	private GameObject _scaleRow;
-	private Slider _scaleSlider;
-	private TextMeshProUGUI _scaleValueLabel;
+	private PicturePickerGridController _grids;
+	private PictureDecalScaleBar _scaleBar;
+	private PictureUrlPane _urlPane;
 	private Button _confirmBtn;
 	private TextMeshProUGUI _statusLabel;
 
-	/// <summary>
-	/// Opens the picture picker for a vanilla Picture Frame or Flush Decal.
-	/// </summary>
+	/// <summary>Opens the picture picker for a vanilla Picture Frame or Flush Decal.</summary>
 	public static void OpenForFrame(PictureFrame frame) {
-		if (frame == null) return;
-		OpenTarget(new PictureFramePickerTarget(frame));
+		if (frame != null) OpenTarget(PictureUrlPane.CreateFrameTarget(frame));
 	}
 
-	/// <summary>
-	/// Opens the picture picker for a flat or double-sided Picture Sign.
-	/// </summary>
+	/// <summary>Opens the picture picker for a flat or double-sided Picture Sign.</summary>
 	public static void OpenForSign(SignController sign, bool startOnBackFace = false) {
-		if (sign == null) return;
-		OpenTarget(new PictureSignPickerTarget(sign, startOnBackFace));
+		if (sign != null) OpenTarget(PictureUrlPane.CreateSignTarget(sign, startOnBackFace));
 	}
 
-	/// <summary>
-	/// Opens the picture picker for a Picture Circuitboard slide (pass <c>-1</c> to append a new slide).
-	/// </summary>
+	/// <summary>Opens the picture picker for a Picture Circuitboard slide (pass <c>-1</c> to append a new slide).</summary>
 	internal static void OpenForSlide(PictureCircuitboard board, int slideIndex) {
-		if (board == null) return;
-		OpenTarget(new PictureSlidePickerTarget(board, slideIndex));
+		if (board != null) OpenTarget(PictureUrlPane.CreateSlideTarget(board, slideIndex));
 	}
 
-	/// <summary>
-	/// Closes the modal and releases temporary picker thumbnails.
-	/// </summary>
+	/// <summary>Closes the modal and releases temporary picker thumbnails.</summary>
 	public static void Close(bool force = false) {
 		if (_instance == null || (!force && _instance._busy)) return;
-		_instance._thumbnailLoadGeneration++;
-		_instance._urlPreview?.CancelAndClear();
+		_instance._urlPane?.CancelAndClear();
 		_instance._target = null;
-		_instance._selectedBuiltinIndex = -1;
-		_instance._selectedModArtworkKey = string.Empty;
-		_instance._selectedLocalFile = null;
-		if (_instance._modalRoot != null) {
-			_instance._modalRoot.SetActive(false);
-		}
-		if (_instance._builtinGridContent != null) {
-			UiPrimitives.ClearChildren(_instance._builtinGridContent);
-		}
-		_instance._builtinTiles.Clear();
-		_instance._builtinModArtworkKeys.Clear();
-		if (_instance._localGridContent != null) {
-			UiPrimitives.ClearChildren(_instance._localGridContent);
-		}
-		_instance._localTiles.Clear();
-		ReleasePickerThumbnails();
+		if (_instance._modalRoot != null) _instance._modalRoot.SetActive(false);
+		_instance._grids?.Clear();
 		_instance.ReleaseModalInput();
 	}
 
-	/// <summary>
-	/// Closes the modal, releases cached thumbnails, and destroys the persistent UI instance on plugin teardown.
-	/// </summary>
+	/// <summary>Closes the modal, releases cached thumbnails, and destroys the persistent UI instance on plugin teardown.</summary>
 	internal static void Shutdown() {
 		Close(force: true);
 		if (_instance != null) {
@@ -146,11 +92,8 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		EnsureInstance();
 		_instance._target = target;
 		_instance._busy = false;
-		_instance._selectedBuiltinIndex = target.GetCurrentBuiltinIndex();
-		_instance._selectedModArtworkKey = target.GetCurrentModArtworkKey() ?? string.Empty;
-		_instance._selectedLocalFile = null;
-		_instance._urlPreview.CancelAndClear();
-		_instance._urlInput.SetTextWithoutNotify(string.Empty);
+		_instance._grids.ResetForTarget(target);
+		_instance._urlPane.ResetForOpen();
 		_instance._statusLabel.text = string.Empty;
 		_instance._titleLabel.text = target.WindowTitle;
 
@@ -160,15 +103,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			ButtonBuilder.SetTabActive(_instance._backTabBtn, target.EditingBackFace);
 		}
 
-		_instance._selectedDecalScale = target.DecalScale;
-		_instance._scaleRow.SetActive(target.IsDecal);
-		if (target.IsDecal && _instance._scaleSlider != null) {
-			_instance._scaleSlider.SetValueWithoutNotify(_instance._selectedDecalScale);
-			if (_instance._scaleValueLabel != null) {
-				_instance._scaleValueLabel.text = FormatDecalScale(_instance._selectedDecalScale);
-			}
-		}
-
+		_instance._scaleBar.SyncForTarget(target);
 		_instance._modalRoot.SetActive(true);
 		_instance._modalRoot.transform.SetAsLastSibling();
 		_instance.SwitchTab(_instance._tab);
@@ -177,43 +112,32 @@ public sealed class PicturePickerUI : ModalWindowBase {
 
 	private static void EnsureInstance() {
 		if (_instance != null) return;
-		GameObject go = new GameObject("Signage_PicturePickerUI");
+		GameObject go = new("Signage_PicturePickerUI");
 		DontDestroyOnLoad(go);
 		_instance = go.AddComponent<PicturePickerUI>();
 		_instance.BuildUi();
 	}
 
-	private static void ReleasePickerThumbnails() {
-		foreach (Texture2D tex in ThumbnailCache.Values) {
-			if (tex != null) Destroy(tex);
-		}
-		ThumbnailCache.Clear();
-	}
-
-	/// <summary>
-	/// Closes the modal if the target frame, sign, or circuitboard is destroyed while the picker is open.
-	/// </summary>
 	protected override void Update() {
 		if (IsModalInputAcquired && (_target == null || !_target.IsAlive)) {
 			Close(force: true);
 			return;
 		}
 		if (IsModalInputAcquired && _tab == PickerTab.ImportUrl) {
-			_urlPreview?.Tick(Time.unscaledDeltaTime);
+			_urlPane?.Tick(Time.unscaledDeltaTime);
 		}
 		base.Update();
 	}
 
 	protected override void OnDestroy() {
-		_urlPreview?.CancelAndClear();
-		ReleasePickerThumbnails();
+		_urlPane?.CancelAndClear();
+		PicturePickerThumbnails.ReleaseAll();
 		base.OnDestroy();
 	}
 
 	private void BuildUi() {
 		var (root, panel) = ModalBuilder.Create("Signage_PicturePickerModal", 620f, 560f, autoFitHeight: false);
 		_modalRoot = root;
-
 		_titleLabel = ModalBuilder.CreateHeader(panel, "PICTURE FRAME");
 
 		_faceTabBar = ButtonBuilder.CreateTabBar(panel, "FlagTabBar");
@@ -226,105 +150,20 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_customTabBtn = ButtonBuilder.CreateTab(tabRow.transform, "Local Files", () => SwitchTab(PickerTab.Custom));
 		_urlTabBtn = ButtonBuilder.CreateTab(tabRow.transform, "URL", () => SwitchTab(PickerTab.ImportUrl));
 
-		BuildBuiltinPane(panel);
-		BuildCustomPane(panel);
-		BuildUrlPane(panel);
-		BuildDecalScaleRow(panel);
+		_grids = new PicturePickerGridController(() => _target, UpdateConfirmInteractable);
+		_grids.BuildBuiltinPane(panel);
+		_grids.BuildCustomPane(panel);
 
-		_statusLabel = UiPrimitives.CreateLabel(panel, string.Empty, 12f, UiTheme.TextMuted);
-		LayoutElement sle = _statusLabel.gameObject.AddComponent<LayoutElement>();
-		sle.preferredHeight = 18f;
-		sle.minHeight = 18f;
-		sle.flexibleHeight = 0f;
+		_urlPane = new PictureUrlPane(SetStatus, UpdateConfirmInteractable, () => _target);
+		_urlPane.Build(panel);
+
+		_scaleBar = new PictureDecalScaleBar(UpdateConfirmInteractable);
+		_scaleBar.Build(panel);
+
+		_statusLabel = PictureUrlPane.BuildStatusLabel(panel);
 
 		_confirmBtn = ModalBuilder.CreateCancelConfirmFooter(panel, () => Close(), () => ConfirmSelectionAsync().Forget());
 		_modalRoot.SetActive(false);
-	}
-
-	private void BuildBuiltinPane(Transform panel) {
-		_builtinPane = ModalBuilder.CreateFlexPane(panel, "BuiltinPane");
-		var (_, content, _) = ScrollAreaBuilder.Create(
-			_builtinPane.transform, 360f, useGrid: true,
-			cellSize: new Vector2(TileWidth, TileHeight), columns: 3, flexibleHeight: true
-		);
-		_builtinGridContent = content;
-	}
-
-	private void BuildCustomPane(Transform panel) {
-		_customPane = ModalBuilder.CreateFlexPane(panel, "CustomPane");
-		GameObject headerRow = ModalBuilder.CreateRow(_customPane.transform, "LocalHeader", 26f, 8f);
-		_localFolderHeader = ModalBuilder.CreateSectionHeader(headerRow.transform, "CustomPictures");
-		_localFolderHeader.overflowMode = TextOverflowModes.Ellipsis;
-		_localFolderHeader.enableWordWrapping = false;
-		_localFolderHeader.gameObject.GetComponent<LayoutElement>().flexibleWidth = 1f;
-		ButtonBuilder.Create(headerRow.transform, "Refresh", PopulateLocalGrid, height: 24f, width: 88f);
-
-		var (_, content, viewport) = ScrollAreaBuilder.Create(
-			_customPane.transform, 326f, useGrid: true,
-			cellSize: new Vector2(TileWidth, TileHeight), columns: 3, flexibleHeight: true
-		);
-		_localGridContent = content;
-		_localEmptyOverlay = ModalBuilder.CreateOverlayLabel(viewport, "No images found.", paddingX: 24f, paddingY: 16f);
-		_localEmptyOverlay.gameObject.SetActive(false);
-	}
-
-	private void BuildUrlPane(Transform panel) {
-		_urlPane = ModalBuilder.CreateFlexPane(panel, "UrlPane");
-		_urlInput = InputFieldBuilder.Create(_urlPane.transform, "https://example.com/image.png", 512, height: 40f, multiLine: false);
-
-		GameObject previewFrame = ModalBuilder.CreateRecessedBox(_urlPane.transform, "UrlPreviewFrame", 160f, flexibleHeight: true);
-
-		GameObject pvImgGo = UiPrimitives.CreateChild(previewFrame.transform, "PreviewImage", typeof(RectTransform), typeof(RawImage));
-		UiPrimitives.StretchFull(pvImgGo.GetComponent<RectTransform>(), 4f, 4f);
-		RawImage previewImg = pvImgGo.GetComponent<RawImage>();
-		previewImg.color = Color.white;
-		previewImg.raycastTarget = false;
-		previewImg.enabled = false;
-
-		TextMeshProUGUI previewStatus = ModalBuilder.CreateOverlayLabel(
-			previewFrame.transform,
-			"Preview"
-		);
-
-		_urlPreview = new PictureUrlPreviewController(
-			previewImg,
-			previewStatus,
-			msg => _statusLabel.text = msg,
-			UpdateConfirmInteractable,
-			() => _target != null,
-			() => _target != null && _target.IsDecal,
-			() => _target != null && _target.AllowAnimatedImages
-		);
-
-		_urlInput.onValueChanged.AddListener(val => _urlPreview.Trigger(val, immediate: false));
-		_urlInput.onSubmit.AddListener(val => _urlPreview.Trigger(val, immediate: true));
-	}
-
-	private void BuildDecalScaleRow(Transform panel) {
-		_scaleRow = ModalBuilder.CreateRow(panel, "DecalScaleRow", 30f, 12f);
-		TextMeshProUGUI scaleLbl = ModalBuilder.CreateSectionHeader(_scaleRow.transform, "Scale");
-		LayoutElement scaleLblLe = scaleLbl.gameObject.GetComponent<LayoutElement>();
-		scaleLblLe.preferredWidth = 64f;
-		scaleLblLe.flexibleWidth = 0f;
-
-		var (slider, valLabel) = SliderBuilder.Create(
-			_scaleRow.transform,
-			PictureFrameController.MinDecalScale,
-			PictureFrameController.MaxDecalScale,
-			1.0f,
-			val => {
-				float snapped = Mathf.Round(val * 20f) / 20f;
-				_selectedDecalScale = snapped;
-				if (_scaleValueLabel != null) _scaleValueLabel.text = FormatDecalScale(snapped);
-				UpdateConfirmInteractable();
-			},
-			FormatDecalScale,
-			height: 28f,
-			valuePillWidth: 62f
-		);
-		_scaleSlider = slider;
-		_scaleValueLabel = valLabel;
-		_scaleRow.SetActive(false);
 	}
 
 	private void SelectFace(bool back) {
@@ -332,9 +171,9 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_target.EditingBackFace = back;
 		ButtonBuilder.SetTabActive(_frontTabBtn, !back);
 		ButtonBuilder.SetTabActive(_backTabBtn, back);
-		_selectedBuiltinIndex = _target.GetCurrentBuiltinIndex();
-		_selectedModArtworkKey = _target.GetCurrentModArtworkKey() ?? string.Empty;
-		SyncBuiltinTileHighlights();
+		_grids.SelectedBuiltinIndex = _target.GetCurrentBuiltinIndex();
+		_grids.SelectedModArtworkKey = _target.GetCurrentModArtworkKey() ?? string.Empty;
+		_grids.SyncBuiltinTileHighlights();
 		UpdateConfirmInteractable();
 	}
 
@@ -344,27 +183,15 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		ButtonBuilder.SetTabActive(_customTabBtn, tab == PickerTab.Custom);
 		ButtonBuilder.SetTabActive(_urlTabBtn, tab == PickerTab.ImportUrl);
 
-		_builtinPane.SetActive(tab == PickerTab.Builtin);
-		_customPane.SetActive(tab == PickerTab.Custom);
-		_urlPane.SetActive(tab == PickerTab.ImportUrl);
+		_grids.SetPaneVisibility(tab == PickerTab.Builtin, tab == PickerTab.Custom);
+		_urlPane.SetVisible(tab == PickerTab.ImportUrl);
 		_statusLabel.text = string.Empty;
 
-		if (tab == PickerTab.Builtin) {
-			PopulateBuiltinGrid();
-		} else if (tab == PickerTab.Custom) {
-			PopulateLocalGrid();
-		} else if (tab == PickerTab.ImportUrl) {
-			_urlInput.Select();
-			_urlInput.ActivateInputField();
-		}
-
+		if (tab == PickerTab.Builtin) _grids.PopulateBuiltinGrid();
+		else if (tab == PickerTab.Custom) _grids.PopulateLocalGrid();
+		else if (tab == PickerTab.ImportUrl) _urlPane.FocusInput();
 		UpdateConfirmInteractable();
 	}
-
-	private static string FormatDecalScale(float scale) => $"{Mathf.Round(scale * 20f) / 20f:0.00}x";
-
-	private bool HasPendingScaleChange() =>
-		_target != null && _target.IsDecal && !Mathf.Approximately(_selectedDecalScale, _target.DecalScale);
 
 	private void UpdateConfirmInteractable() {
 		if (_confirmBtn == null) return;
@@ -373,388 +200,287 @@ public sealed class PicturePickerUI : ModalWindowBase {
 			return;
 		}
 		bool hasImageChoice = _tab switch {
-			PickerTab.Builtin   => _selectedBuiltinIndex >= 0 || !string.IsNullOrEmpty(_selectedModArtworkKey),
-			PickerTab.Custom    => _selectedLocalFile != null,
-			PickerTab.ImportUrl => _urlPreview.PreviewedBytes != null || PictureUrlPreviewController.IsValidHttpUrl(_urlInput?.text),
+			PickerTab.Builtin   => _grids.SelectedBuiltinIndex >= 0 || !string.IsNullOrEmpty(_grids.SelectedModArtworkKey),
+			PickerTab.Custom    => _grids.SelectedLocalFile != null,
+			PickerTab.ImportUrl => _urlPane.HasValidChoice,
 			_ => false
 		};
-		_confirmBtn.interactable = hasImageChoice || HasPendingScaleChange();
-	}
-
-	private void PopulateBuiltinGrid() {
-		_thumbnailLoadGeneration++;
-		int gen = _thumbnailLoadGeneration;
-		UiPrimitives.ClearChildren(_builtinGridContent);
-		_builtinTiles.Clear();
-		_builtinModArtworkKeys.Clear();
-
-		IReadOnlyList<byte[]> pictures = _target?.GetBuiltinPictures();
-		int count = pictures != null ? pictures.Count : 0;
-		string groupKey = _target?.BuiltinGroupKey ?? "Default";
-		IReadOnlyList<string> modKeys = BuiltinPictureRegistry.GetAllModArtworkKeys();
-		var pending = new List<(int idx, string modKey, string key, RawImage img)>(count + modKeys.Count);
-
-		for (int i = 0; i < count; i++) {
-			int idx = i;
-			string cacheKey = $"builtin_{groupKey}_{idx}";
-			Texture2D initial = GetCachedOrPlaceholder(cacheKey);
-
-			var (tile, raw) = TileBuilder.CreatePicture(_builtinGridContent, initial, TileAspect, () => {
-				_selectedBuiltinIndex = idx;
-				_selectedModArtworkKey = string.Empty;
-				SyncBuiltinTileHighlights();
-				UpdateConfirmInteractable();
-			});
-			_builtinTiles.Add(tile);
-			TileBuilder.SetSelected(tile, _selectedBuiltinIndex == idx && string.IsNullOrEmpty(_selectedModArtworkKey));
-
-			if (initial == PictureCache.GetPlaceholderTexture()) {
-				pending.Add((idx, null, cacheKey, raw));
-			}
-		}
-
-		for (int m = 0; m < modKeys.Count; m++) {
-			string modKey = modKeys[m];
-			_builtinModArtworkKeys.Add(modKey);
-			string cacheKey = $"modart_{modKey}";
-			Texture2D initial = GetCachedOrPlaceholder(cacheKey);
-
-			var (tile, raw) = TileBuilder.CreatePicture(_builtinGridContent, initial, TileAspect, () => {
-				_selectedBuiltinIndex = -1;
-				_selectedModArtworkKey = modKey;
-				SyncBuiltinTileHighlights();
-				UpdateConfirmInteractable();
-			});
-			_builtinTiles.Add(tile);
-			TileBuilder.SetSelected(tile, string.Equals(_selectedModArtworkKey, modKey, StringComparison.Ordinal));
-
-			if (initial == PictureCache.GetPlaceholderTexture()) {
-				pending.Add((-1, modKey, cacheKey, raw));
-			}
-		}
-
-		if (pending.Count > 0) {
-			StreamBuiltinThumbnailsAsync(gen, pending).Forget();
-		}
-	}
-
-	private void SyncBuiltinTileHighlights() {
-		int vanillaCount = _builtinTiles.Count - _builtinModArtworkKeys.Count;
-		for (int i = 0; i < _builtinTiles.Count; i++) {
-			bool selected = i < vanillaCount
-				? (i == _selectedBuiltinIndex && string.IsNullOrEmpty(_selectedModArtworkKey))
-				: string.Equals(_selectedModArtworkKey, _builtinModArtworkKeys[i - vanillaCount], StringComparison.Ordinal);
-			TileBuilder.SetSelected(_builtinTiles[i], selected);
-		}
-	}
-
-	private async UniTaskVoid StreamBuiltinThumbnailsAsync(int gen, List<(int idx, string modKey, string key, RawImage img)> pending) {
-		foreach (var item in pending) {
-			if (gen != _thumbnailLoadGeneration || _target == null) return;
-			byte[] bytes;
-			if (!string.IsNullOrEmpty(item.modKey)) {
-				if (!BuiltinPictureRegistry.TryGetModArtworkBytes(item.modKey, out bytes)) continue;
-			} else {
-				IReadOnlyList<byte[]> pictures = _target.GetBuiltinPictures();
-				if (pictures == null || item.idx < 0 || item.idx >= pictures.Count) continue;
-				bytes = pictures[item.idx];
-			}
-
-			Texture2D thumb = GetOrDecodeThumbnail(item.key, bytes);
-			ApplyPreviewToTile(item.img, thumb);
-			await UniTask.Yield();
-		}
-	}
-
-	private void PopulateLocalGrid() {
-		_thumbnailLoadGeneration++;
-		int gen = _thumbnailLoadGeneration;
-		UiPrimitives.ClearChildren(_localGridContent);
-		_localTiles.Clear();
-
-		_localFolderHeader.text = SignageConfig.CustomPicturesFolder.Value;
-		bool allowGifs = _target != null && _target.AllowAnimatedImages;
-		List<FileInfo> files = PictureCache.ListUserArtworkFiles(includeGifs: allowGifs);
-		_localEmptyOverlay.gameObject.SetActive(files.Count == 0);
-		if (files.Count == 0) {
-			_selectedLocalFile = null;
-			UpdateConfirmInteractable();
-			return;
-		}
-
-		var pending = new List<(FileInfo file, string key, RawImage img)>(files.Count);
-		foreach (FileInfo file in files) {
-			FileInfo captured = file;
-			string cacheKey = $"file_{captured.FullName}_{captured.LastWriteTimeUtc.Ticks}";
-			Texture2D initial = GetCachedOrPlaceholder(cacheKey);
-
-			var (tile, raw) = TileBuilder.CreatePicture(_localGridContent, initial, TileAspect, () => {
-				_selectedLocalFile = captured;
-				SyncLocalTileHighlights();
-				UpdateConfirmInteractable();
-			});
-			if (string.Equals(captured.Extension, ".gif", StringComparison.OrdinalIgnoreCase)) {
-				AttachFormatBadge(tile.transform, "GIF");
-			} else if (string.Equals(captured.Extension, ".webp", StringComparison.OrdinalIgnoreCase)) {
-				AttachFormatBadge(tile.transform, "WEBP");
-			}
-			_localTiles.Add((captured, tile));
-			bool selected = _selectedLocalFile != null && string.Equals(_selectedLocalFile.FullName, captured.FullName, StringComparison.OrdinalIgnoreCase);
-			TileBuilder.SetSelected(tile, selected);
-
-			if (initial == PictureCache.GetPlaceholderTexture()) {
-				pending.Add((captured, cacheKey, raw));
-			}
-		}
-
-		if (pending.Count > 0) {
-			StreamLocalThumbnailsAsync(gen, pending).Forget();
-		}
-		UpdateConfirmInteractable();
-	}
-
-	private void SyncLocalTileHighlights() {
-		for (int i = 0; i < _localTiles.Count; i++) {
-			bool selected = _selectedLocalFile != null
-				&& string.Equals(_localTiles[i].file.FullName, _selectedLocalFile.FullName, StringComparison.OrdinalIgnoreCase);
-			TileBuilder.SetSelected(_localTiles[i].tile, selected);
-		}
-	}
-
-	private static void AttachFormatBadge(Transform tileTransform, string text) {
-		if (tileTransform == null) return;
-		GameObject badgeGo = UiPrimitives.CreateChild(tileTransform, "FormatBadge", typeof(RectTransform), typeof(Image));
-		RectTransform rt = badgeGo.GetComponent<RectTransform>();
-		rt.anchorMin = new Vector2(1f, 1f);
-		rt.anchorMax = new Vector2(1f, 1f);
-		rt.pivot = new Vector2(1f, 1f);
-		rt.anchoredPosition = new Vector2(-6f, -6f);
-		rt.sizeDelta = new Vector2(text.Length > 3 ? 42f : 34f, 18f);
-
-		Image bg = badgeGo.GetComponent<Image>();
-		bg.color = new Color(0.06f, 0.08f, 0.11f, 0.86f);
-		bg.raycastTarget = false;
-
-		TextMeshProUGUI lbl = UiPrimitives.CreateLabel(badgeGo.transform, text, 10f, UiTheme.AccentOrange, FontStyles.Bold);
-		lbl.alignment = TextAlignmentOptions.Center;
-		lbl.raycastTarget = false;
-		UiPrimitives.StretchFull(lbl.rectTransform);
-	}
-
-	private async UniTaskVoid StreamLocalThumbnailsAsync(int gen, List<(FileInfo file, string key, RawImage img)> pending) {
-		foreach (var item in pending) {
-			if (gen != _thumbnailLoadGeneration || _target == null) return;
-
-			var (raw, rawW, rawH, rawRgba) = await UniTask.RunOnThreadPool(() => {
-				try {
-					if (!item.file.Exists || item.file.Length > PictureSanitizer.MaxRawSourceBytes) {
-						return ((byte[])null, 0, 0, (byte[])null);
-					}
-					byte[] data = File.ReadAllBytes(item.file.FullName);
-					if (!PictureSanitizer.TryReadHeaderDimensions(data, out DetectedImageFormat fmt, out int w, out int h)
-						|| w > PictureSanitizer.MaxRawSourceDimension
-						|| h > PictureSanitizer.MaxRawSourceDimension) {
-						return ((byte[])null, 0, 0, (byte[])null);
-					}
-					if (fmt == DetectedImageFormat.Gif) {
-						if (GifDecoder.TryDecodeFirstFrame(data, PictureSanitizer.MaxGifDimension, out int gw, out int gh, out byte[] rgba)) {
-							return ((byte[])null, gw, gh, rgba);
-						}
-						return ((byte[])null, 0, 0, (byte[])null);
-					}
-					if (fmt == DetectedImageFormat.WebP) {
-						if (WebPDecoder.TryDecodeFirstFrame(data, PictureSanitizer.MaxRawSourceDimension, out int ww, out int wh, out byte[] rgba)) {
-							return ((byte[])null, ww, wh, rgba);
-						}
-						return ((byte[])null, 0, 0, (byte[])null);
-					}
-					return (data, 0, 0, (byte[])null);
-				} catch {
-					return ((byte[])null, 0, 0, (byte[])null);
-				}
-			});
-
-			if (gen != _thumbnailLoadGeneration || _target == null) return;
-			if (rawRgba != null && rawW > 0 && rawH > 0) {
-				Texture2D thumb = GetOrCreateRawThumbnail(item.key, rawW, rawH, rawRgba);
-				ApplyPreviewToTile(item.img, thumb);
-			} else if (raw != null) {
-				Texture2D thumb = GetOrDecodeThumbnail(item.key, raw);
-				ApplyPreviewToTile(item.img, thumb);
-			}
-			await UniTask.Yield();
-		}
-	}
-
-	private static Texture2D GetOrCreateRawThumbnail(string key, int width, int height, byte[] rgba32BottomUp) {
-		if (ThumbnailCache.TryGetValue(key, out Texture2D cached) && cached != null) return cached;
-		if (rgba32BottomUp == null || width <= 0 || height <= 0) return null;
-
-		Texture2D full = new(width, height, TextureFormat.RGBA32, mipChain: false);
-		full.LoadRawTextureData(rgba32BottomUp);
-		full.Apply(updateMipmaps: false, makeNoLongerReadable: false);
-
-		Texture2D thumb = TextureUtility.ResizeIfLarger(full, 256, destroySource: true);
-		thumb.wrapMode = TextureWrapMode.Clamp;
-		thumb.filterMode = FilterMode.Bilinear;
-		thumb.Apply(updateMipmaps: false, makeNoLongerReadable: true);
-		ThumbnailCache[key] = thumb;
-		return thumb;
-	}
-
-	private static Texture2D GetCachedOrPlaceholder(string cacheKey) =>
-		ThumbnailCache.TryGetValue(cacheKey, out Texture2D cached) && cached != null
-			? cached
-			: PictureCache.GetPlaceholderTexture();
-
-	private static void ApplyPreviewToTile(RawImage img, Texture2D thumb) {
-		if (img == null || thumb == null) return;
-		img.texture = thumb;
-		TileBuilder.ApplyCoverUvRect(img, thumb, TileAspect);
-	}
-
-	private static Texture2D GetOrDecodeThumbnail(string key, byte[] bytes) {
-		if (ThumbnailCache.TryGetValue(key, out Texture2D cached) && cached != null) return cached;
-		if (bytes == null || bytes.Length == 0) return null;
-
-		Texture2D full = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-		if (!ImageConversion.LoadImage(full, bytes, false)) {
-			Destroy(full);
-			return null;
-		}
-
-		Texture2D thumb = TextureUtility.ResizeIfLarger(full, 256, destroySource: true);
-		thumb.wrapMode = TextureWrapMode.Clamp;
-		thumb.filterMode = FilterMode.Bilinear;
-		thumb.Apply(updateMipmaps: false, makeNoLongerReadable: true);
-		ThumbnailCache[key] = thumb;
-		return thumb;
+		_confirmBtn.interactable = hasImageChoice || _scaleBar.HasPendingChange(_target);
 	}
 
 	private async UniTaskVoid ConfirmSelectionAsync() {
 		if (_busy || _target == null) return;
 
-		switch (_tab) {
-			case PickerTab.Builtin:
-				ConfirmBuiltinSelection();
-				break;
-			case PickerTab.Custom:
-				await ConfirmLocalFileSelectionAsync();
-				break;
-			case PickerTab.ImportUrl:
-				await ConfirmUrlSelectionAsync();
-				break;
-		}
-	}
-
-	private void ConfirmBuiltinSelection() {
-		if (!string.IsNullOrEmpty(_selectedModArtworkKey)) {
-			_target.ApplyModArtwork(_selectedModArtworkKey, _selectedDecalScale);
-			Close();
-			return;
-		}
-		if (_selectedBuiltinIndex < 0) {
-			if (_target.IsDecal) {
-				_target.ApplyDecalScaleOnly(_selectedDecalScale);
-				Close();
-			}
-			return;
-		}
-		_target.ApplyBuiltinPicture(_selectedBuiltinIndex, _selectedDecalScale);
-		Close();
-	}
-
-	private async UniTask ConfirmLocalFileSelectionAsync() {
-		if (_selectedLocalFile == null || !_selectedLocalFile.Exists) {
-			if (_target.IsDecal) {
-				_target.ApplyDecalScaleOnly(_selectedDecalScale);
-				Close();
-				return;
-			}
-			_statusLabel.text = "Select an image.";
-			return;
-		}
-		if (!SignageConfig.EffectiveAllowCustomUploads) {
-			_statusLabel.text = "Custom uploads disabled on this server.";
+		if (_tab == PickerTab.Builtin) {
+			PicturePickerSubmission.ConfirmBuiltin(_target, _grids, _scaleBar.SelectedScale, () => Close());
 			return;
 		}
 
-		byte[] sanitized;
-		string hash;
+		SetBusy(true);
 		try {
-			byte[] raw = File.ReadAllBytes(_selectedLocalFile.FullName);
-			if (!PictureSanitizer.TrySanitizeForUpload(raw, _target.IsDecal, out sanitized, out hash, out string err, allowGif: _target.AllowAnimatedImages)) {
-				_statusLabel.text = err;
-				return;
-			}
-		} catch (Exception) {
-			_statusLabel.text = "Could not read file.";
-			return;
+			bool closed = _tab == PickerTab.Custom
+				? await PicturePickerSubmission.ConfirmLocalAsync(_target, _grids.SelectedLocalFile, _scaleBar.SelectedScale, SetStatus, () => Close(force: true))
+				: await PicturePickerSubmission.ConfirmUrlAsync(_target, _urlPane.UrlText, _urlPane.PreviewController, _scaleBar.SelectedScale, SetStatus, () => Close(force: true));
+			if (closed) return;
+		} finally {
+			SetBusy(false);
 		}
-
-		await UploadAndCloseAsync(hash, sanitized);
 	}
 
-	private async UniTask ConfirmUrlSelectionAsync() {
-		string url = (_urlInput.text ?? string.Empty).Trim();
-		if (string.IsNullOrEmpty(url) && _target.IsDecal) {
-			_target.ApplyDecalScaleOnly(_selectedDecalScale);
-			Close();
+	private void SetBusy(bool busy) {
+		_busy = busy;
+		UpdateConfirmInteractable();
+	}
+
+	private void SetStatus(string msg) => _statusLabel.text = msg;
+}
+
+/// <summary>Manages the URL input field, live preview stage, and footer status label inside <see cref="PicturePickerUI"/>.</summary>
+internal sealed class PictureUrlPane {
+	private readonly Action<string> _setStatus;
+	private readonly Action _onChanged;
+	private readonly Func<IPicturePickerTarget> _getTarget;
+
+	private GameObject _pane;
+	private TMP_InputField _urlInput;
+	private PictureUrlPreviewController _urlPreview;
+
+	internal string UrlText => _urlInput != null ? _urlInput.text : null;
+	internal PictureUrlPreviewController PreviewController => _urlPreview;
+	internal bool HasValidChoice => _urlPreview.PreviewedBytes != null || PictureUrlPreviewController.IsValidHttpUrl(UrlText);
+
+	internal PictureUrlPane(Action<string> setStatus, Action onChanged, Func<IPicturePickerTarget> getTarget) {
+		_setStatus = setStatus;
+		_onChanged = onChanged;
+		_getTarget = getTarget;
+	}
+
+	internal void Build(Transform panel) {
+		_pane = ModalBuilder.CreateFlexPane(panel, "UrlPane");
+		_urlInput = InputFieldBuilder.Create(_pane.transform, "https://example.com/image.png", 512, height: 40f, multiLine: false);
+
+		GameObject previewFrame = ModalBuilder.CreateRecessedBox(_pane.transform, "UrlPreviewFrame", 160f, flexibleHeight: true);
+		GameObject pvImgGo = UiPrimitives.CreateChild(previewFrame.transform, "PreviewImage", typeof(RectTransform), typeof(RawImage));
+		UiPrimitives.StretchFull(pvImgGo.GetComponent<RectTransform>(), 4f, 4f);
+		RawImage previewImg = pvImgGo.GetComponent<RawImage>();
+		previewImg.color = Color.white;
+		previewImg.raycastTarget = false;
+		previewImg.enabled = false;
+
+		TextMeshProUGUI previewStatus = ModalBuilder.CreateOverlayLabel(previewFrame.transform, "Preview");
+		_urlPreview = new PictureUrlPreviewController(
+			previewImg,
+			previewStatus,
+			_setStatus,
+			_onChanged,
+			() => _getTarget() != null,
+			() => { IPicturePickerTarget t = _getTarget(); return t != null && t.IsDecal; },
+			() => { IPicturePickerTarget t = _getTarget(); return t != null && t.AllowAnimatedImages; }
+		);
+
+		_urlInput.onValueChanged.AddListener(val => _urlPreview.Trigger(val, immediate: false));
+		_urlInput.onSubmit.AddListener(val => _urlPreview.Trigger(val, immediate: true));
+	}
+
+	internal static IPicturePickerTarget CreateFrameTarget(PictureFrame frame) => new PictureFramePickerTarget(frame);
+	internal static IPicturePickerTarget CreateSignTarget(SignController sign, bool backFace) => new PictureSignPickerTarget(sign, backFace);
+	internal static IPicturePickerTarget CreateSlideTarget(PictureCircuitboard board, int slideIndex) => new PictureSlidePickerTarget(board, slideIndex);
+
+	internal static TextMeshProUGUI BuildStatusLabel(Transform panel) {
+		TextMeshProUGUI statusLabel = UiPrimitives.CreateLabel(panel, string.Empty, 12f, UiTheme.TextMuted);
+		LayoutElement sle = statusLabel.gameObject.AddComponent<LayoutElement>();
+		sle.preferredHeight = 18f;
+		sle.minHeight = 18f;
+		sle.flexibleHeight = 0f;
+		return statusLabel;
+	}
+
+	internal void ResetForOpen() {
+		_urlPreview.CancelAndClear();
+		_urlInput.SetTextWithoutNotify(string.Empty);
+	}
+
+	internal void SetVisible(bool visible) => _pane.SetActive(visible);
+	internal void CancelAndClear() => _urlPreview?.CancelAndClear();
+	internal void Tick(float deltaTime) => _urlPreview?.Tick(deltaTime);
+
+	internal void FocusInput() {
+		_urlInput.Select();
+		_urlInput.ActivateInputField();
+	}
+}
+
+/// <summary>Manages the decal scale slider row inside <see cref="PicturePickerUI"/>.</summary>
+internal sealed class PictureDecalScaleBar {
+	private readonly Action _onChanged;
+	private GameObject _row;
+	private Slider _slider;
+	private TextMeshProUGUI _valueLabel;
+
+	public float SelectedScale { get; private set; } = 1f;
+
+	public PictureDecalScaleBar(Action onChanged) => _onChanged = onChanged;
+
+	public void Build(Transform panel) {
+		_row = ModalBuilder.CreateRow(panel, "DecalScaleRow", 30f, 12f);
+		TextMeshProUGUI scaleLbl = ModalBuilder.CreateSectionHeader(_row.transform, "Scale");
+		LayoutElement le = scaleLbl.gameObject.GetComponent<LayoutElement>();
+		le.preferredWidth = 64f;
+		le.flexibleWidth = 0f;
+
+		var (slider, valLabel) = SliderBuilder.Create(
+			_row.transform,
+			PictureFrameController.MinDecalScale,
+			PictureFrameController.MaxDecalScale,
+			1.0f,
+			val => {
+				SelectedScale = Mathf.Round(val * 20f) / 20f;
+				if (_valueLabel != null) _valueLabel.text = FormatScale(SelectedScale);
+				_onChanged();
+			},
+			FormatScale,
+			height: 28f,
+			valuePillWidth: 62f
+		);
+		_slider = slider;
+		_valueLabel = valLabel;
+		_row.SetActive(false);
+	}
+
+	public void SyncForTarget(IPicturePickerTarget target) {
+		SelectedScale = target.DecalScale;
+		_row.SetActive(target.IsDecal);
+		if (target.IsDecal && _slider != null) {
+			_slider.SetValueWithoutNotify(SelectedScale);
+			if (_valueLabel != null) _valueLabel.text = FormatScale(SelectedScale);
+		}
+	}
+
+	public bool HasPendingChange(IPicturePickerTarget target) =>
+		target != null && target.IsDecal && !Mathf.Approximately(SelectedScale, target.DecalScale);
+
+	private static string FormatScale(float scale) => $"{Mathf.Round(scale * 20f) / 20f:0.00}x";
+}
+
+/// <summary>Handles builtin, local file, and URL confirmation/upload flows for <see cref="PicturePickerUI"/>.</summary>
+internal static class PicturePickerSubmission {
+	internal static void ConfirmBuiltin(IPicturePickerTarget target, PicturePickerGridController grids, float scale, Action close) {
+		if (!string.IsNullOrEmpty(grids.SelectedModArtworkKey)) {
+			target.ApplyModArtwork(grids.SelectedModArtworkKey, scale);
+			close();
 			return;
+		}
+		if (grids.SelectedBuiltinIndex < 0) {
+			if (target.IsDecal) {
+				target.ApplyDecalScaleOnly(scale);
+				close();
+			}
+			return;
+		}
+		target.ApplyBuiltinPicture(grids.SelectedBuiltinIndex, scale);
+		close();
+	}
+
+	internal static async UniTask<bool> ConfirmLocalAsync(
+		IPicturePickerTarget target,
+		FileInfo file,
+		float scale,
+		Action<string> setStatus,
+		Action forceClose
+	) {
+		if (file == null || !file.Exists) {
+			return HandleEmpty(target, scale, "Select an image.", setStatus, forceClose);
 		}
 		if (!SignageConfig.EffectiveAllowCustomUploads) {
-			_statusLabel.text = "Custom uploads disabled on this server.";
-			return;
+			setStatus("Custom uploads disabled on this server.");
+			return false;
 		}
-		if (_urlPreview.HasReadyPreviewFor(url)) {
-			await UploadAndCloseAsync(_urlPreview.PreviewedHash, _urlPreview.PreviewedBytes);
-			return;
+
+		if (!TryReadAndSanitizeLocalFile(file, target, out string hash, out byte[] sanitized, out string err)) {
+			setStatus(err);
+			return false;
+		}
+		return await ApplyCustomAsync(target, hash, sanitized, scale, setStatus, forceClose);
+	}
+
+	internal static async UniTask<bool> ConfirmUrlAsync(
+		IPicturePickerTarget target,
+		string rawUrl,
+		PictureUrlPreviewController urlPreview,
+		float scale,
+		Action<string> setStatus,
+		Action forceClose
+	) {
+		string url = (rawUrl ?? string.Empty).Trim();
+		if (string.IsNullOrEmpty(url)) {
+			return HandleEmpty(target, scale, "Enter a valid URL.", setStatus, forceClose);
+		}
+		if (!SignageConfig.EffectiveAllowCustomUploads) {
+			setStatus("Custom uploads disabled on this server.");
+			return false;
+		}
+		if (urlPreview.HasReadyPreviewFor(url)) {
+			return await ApplyCustomAsync(target, urlPreview.PreviewedHash, urlPreview.PreviewedBytes, scale, setStatus, forceClose);
 		}
 		if (!PictureUrlPreviewController.IsValidHttpUrl(url)) {
-			_statusLabel.text = "Enter a valid URL.";
-			return;
+			setStatus("Enter a valid URL.");
+			return false;
 		}
 
-		_busy = true;
-		UpdateConfirmInteractable();
-		_statusLabel.text = "Downloading...";
-		try {
-			var (ok, bytes, hash, error) = await PictureCache.DownloadAndSanitizeUrlAsync(url, _target.IsDecal, allowGif: _target.AllowAnimatedImages);
-			if (_target == null) return;
-			if (!ok || bytes == null) {
-				_statusLabel.text = error;
-				return;
-			}
+		setStatus("Downloading...");
+		var (ok, bytes, hash, error) = await PictureCache.DownloadAndSanitizeUrlAsync(url, target.IsDecal, allowGif: target.AllowAnimatedImages);
+		if (!target.IsAlive) return false;
+		if (!ok || bytes == null) {
+			setStatus(error);
+			return false;
+		}
+		return await ApplyCustomAsync(target, hash, bytes, scale, setStatus, forceClose);
+	}
 
-			_statusLabel.text = "Uploading...";
-			var (uploadOk, uploadError) = await _target.ApplyCustomPictureAsync(hash, bytes, _selectedDecalScale);
-			if (_target == null) return;
-			if (!uploadOk) {
-				_statusLabel.text = uploadError;
-				return;
-			}
-			Close(force: true);
-		} finally {
-			_busy = false;
-			UpdateConfirmInteractable();
+	private static bool HandleEmpty(IPicturePickerTarget target, float scale, string msg, Action<string> setStatus, Action forceClose) {
+		if (target.IsDecal) {
+			target.ApplyDecalScaleOnly(scale);
+			forceClose();
+			return true;
+		}
+		setStatus(msg);
+		return false;
+	}
+
+	private static bool TryReadAndSanitizeLocalFile(
+		FileInfo file,
+		IPicturePickerTarget target,
+		out string hash,
+		out byte[] sanitized,
+		out string error
+	) {
+		hash = null;
+		sanitized = null;
+		try {
+			byte[] raw = File.ReadAllBytes(file.FullName);
+			return PictureSanitizer.TrySanitizeForUpload(raw, target.IsDecal, out sanitized, out hash, out error, allowGif: target.AllowAnimatedImages);
+		} catch (Exception) {
+			error = "Could not read file.";
+			return false;
 		}
 	}
 
-	private async UniTask UploadAndCloseAsync(string hash, byte[] sanitizedBytes) {
-		_busy = true;
-		UpdateConfirmInteractable();
-		_statusLabel.text = "Uploading...";
-		try {
-			var (ok, error) = await _target.ApplyCustomPictureAsync(hash, sanitizedBytes, _selectedDecalScale);
-			if (_target == null) return;
-			if (!ok) {
-				_statusLabel.text = error;
-				return;
-			}
-			Close(force: true);
-		} finally {
-			_busy = false;
-			UpdateConfirmInteractable();
+	private static async UniTask<bool> ApplyCustomAsync(
+		IPicturePickerTarget target,
+		string hash,
+		byte[] sanitized,
+		float scale,
+		Action<string> setStatus,
+		Action forceClose
+	) {
+		setStatus("Uploading...");
+		var (ok, error) = await target.ApplyCustomPictureAsync(hash, sanitized, scale);
+		if (!target.IsAlive) return false;
+		if (!ok) {
+			setStatus(error);
+			return false;
 		}
+		forceClose();
+		return true;
 	}
 }

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
@@ -79,6 +80,7 @@ public static class CableLabelsCompat {
 		SignPatches.AttachStripLabel(device, _textTextureField);
 	}
 
+	[SuppressMessage("SonarAnalyzer.CSharp", "S3400", Justification = "Harmony prefix method signature requires returning bool.")]
 	private static bool CableLabelChangeTextPrefix() => false;
 
 	private static bool CableLabelDrawPrefix(ref IEnumerator __result) {

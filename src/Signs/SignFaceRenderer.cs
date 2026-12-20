@@ -1,0 +1,192 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
+using System;
+using Assets.Scripts;
+using Assets.Scripts.Networking;
+using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Pipes;
+using Signage.Pictures;
+using Signage.Prefabs;
+using Signage.Utilities;
+using TMPro;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace Signage.Signs;
+
+/// <summary>
+/// Stateless rendering, material binding, picture resolution, and casing/power helpers for <see cref="SignController"/>.
+/// </summary>
+internal static class SignFaceRenderer {
+	/// <summary>Updates the server-side Powered interactable on a backlit sign when its state changes.</summary>
+	internal static void SyncPoweredInteractable(Device owner, bool powered) {
+		if ((NetworkManager.IsServer || !NetworkManager.IsClient)
+			&& owner.InteractPowered != null
+			&& owner.Powered != powered) {
+			OnServer.Interact(owner.InteractPowered, powered ? 1 : 0, true);
+		}
+	}
+
+	/// <summary>Applies the shared casing atlas material matching <paramref name="sign"/>'s colour and LED state.</summary>
+	internal static void ApplyCasingMaterial(SignController sign) =>
+		SignCasingAtlas.ApplyCasingMaterial(sign);
+
+	/// <summary>Ensures an instanced material is bound to the renderer slot and assigns <paramref name="faceTexture"/>.</summary>
+	internal static void BindFaceMaterial(
+		MeshRenderer renderer,
+		int materialIndex,
+		ref Material liveMaterial,
+		ref Texture2D boundPictureSource,
+		Texture2D faceTexture,
+		bool normalizeNew
+	) {
+		Material next = TryGetMaterialSlot(renderer, materialIndex);
+		if (next == null) return;
+
+		bool replaced = liveMaterial != next;
+		if (replaced) {
+			if (liveMaterial != null) Object.Destroy(liveMaterial);
+			boundPictureSource = null;
+			liveMaterial = next;
+			if (normalizeNew) SignModelLoader.NormalizeLabelMaterial(liveMaterial);
+		}
+		if (faceTexture != null) {
+			liveMaterial.mainTexture = faceTexture;
+		}
+	}
+
+	private static Material TryGetMaterialSlot(MeshRenderer renderer, int materialIndex) {
+		if (renderer == null || materialIndex < 0) return null;
+		Material[] mats = renderer.materials;
+		return mats != null && materialIndex < mats.Length ? mats[materialIndex] : null;
+	}
+
+	/// <summary>Rasterises text masks and composites a standard text, icon, station, or strip face onto <paramref name="target"/>.</summary>
+	internal static void RenderStandardFace(
+		SignController sign,
+		Texture2D target,
+		Texture2D emissionTarget,
+		SignFaceState face,
+		Color bg,
+		Color? fgOverride,
+		bool isGlow,
+		bool isBackFace,
+		Action scheduleDeferredRefresh
+	) {
+		if (target == null) return;
+
+		bool isModular = sign.IsModularLabel;
+		ComputeCornerRounding(sign, isModular, isBackFace, out bool roundLeft, out bool roundRight);
+		SignFaceLayout layout = SignLayoutCalculator.Compute(target.width, target.height, sign.LayoutMode, face, roundLeft, roundRight);
+
+		Texture2D textMask = null;
+		Texture2D badgeMask = null;
+		Texture2D stationCircleMask = null;
+		try {
+			if (layout.HasText) {
+				textMask = RenderMaskOrDefer(face.Text, layout.TextRect, layout.TextAlignment, scheduleDeferredRefresh);
+			}
+			if (layout.HasBadgeText) {
+				string badgeText = sign.IsStationSign ? layout.StationLineLabel : face.BadgeCode;
+				badgeMask = RenderMaskOrDefer(badgeText, layout.BadgeTextRect, layout.BadgeTextAlignment, scheduleDeferredRefresh);
+			}
+			if (layout.HasStationCircleCode) {
+				stationCircleMask = RenderMaskOrDefer(layout.StationCircleCode, layout.StationCircleCodeRect, TextAlignmentOptions.Center, scheduleDeferredRefresh);
+			}
+
+			SignTextureCompositor.RenderFace(
+				target,
+				layout,
+				face,
+				bg,
+				textMask,
+				fgOverride,
+				isPhotoluminescent: isGlow,
+				emissionMaskTarget: emissionTarget,
+				rasterizedBadgeMask: badgeMask,
+				rasterizedStationCircleMask: stationCircleMask,
+				primaryPhosphor: sign.PrimaryPhosphor,
+				secondaryPhosphor: sign.SecondaryPhosphor,
+				rotate90CW: sign.RotateFaceTexture90CW,
+				transparentBackground: isModular && sign.PrimaryPhosphor == Paint.PhosphorColorId.None
+			);
+		} finally {
+			if (textMask != null) Object.Destroy(textMask);
+			if (badgeMask != null) Object.Destroy(badgeMask);
+			if (stationCircleMask != null) Object.Destroy(stationCircleMask);
+		}
+	}
+
+	private static void ComputeCornerRounding(SignController sign, bool isModular, bool isBackFace, out bool roundLeft, out bool roundRight) {
+		if (sign.IsFlagSign) {
+			bool mountOnLeft = isBackFace ? sign.FlagBackMountOnLeft : sign.FlagFrontMountOnLeft;
+			roundLeft = !mountOnLeft;
+			roundRight = mountOnLeft;
+			return;
+		}
+		roundLeft = !isModular;
+		roundRight = !isModular;
+	}
+
+	private static Texture2D RenderMaskOrDefer(string text, RectInt rect, TextAlignmentOptions alignment, Action scheduleDeferredRefresh) {
+		Texture2D mask = SignTextRenderer.RenderTextMask(text, rect.width, rect.height, alignment);
+		if (mask == null && !string.IsNullOrWhiteSpace(text)) {
+			scheduleDeferredRefresh();
+		}
+		return mask;
+	}
+
+	/// <summary>Binds a picture texture onto <paramref name="mat"/> with cover-crop tiling or 90-degree CW rotation.</summary>
+	internal static bool BindPictureMaterial(
+		Material mat,
+		Texture2D tex,
+		bool rotate90Cw,
+		bool isWide,
+		ref Texture2D ownedRotatedTex,
+		ref Texture2D boundSource
+	) {
+		if (mat == null || (tex != null && boundSource == tex && mat.mainTexture != null)) {
+			return false;
+		}
+
+		if (TryBindRotatedPicture(mat, tex, rotate90Cw, ref ownedRotatedTex, ref boundSource)) {
+			return true;
+		}
+
+		boundSource = tex;
+		mat.mainTexture = tex;
+		TextureUtility.ApplyCoverTiling(mat, tex, isWide ? 2f : 1f);
+		return true;
+	}
+
+	private static bool TryBindRotatedPicture(
+		Material mat,
+		Texture2D tex,
+		bool rotate90Cw,
+		ref Texture2D ownedRotatedTex,
+		ref Texture2D boundSource
+	) {
+		if (!rotate90Cw || tex == null || tex.width <= 0 || tex.height <= 0) return false;
+		Texture2D rotated = TextureUtility.CreateRotatedSquareCover(tex, size: 512);
+		if (rotated == null) return false;
+
+		if (ownedRotatedTex != null) Object.Destroy(ownedRotatedTex);
+		ownedRotatedTex = rotated;
+		boundSource = tex;
+		mat.mainTexture = rotated;
+		mat.mainTextureScale = Vector2.one;
+		mat.mainTextureOffset = Vector2.zero;
+		return true;
+	}
+
+	/// <summary>Applies or clears emissive illumination on a sign face material.</summary>
+	internal static void ApplyFaceEmission(Material mat, Texture2D faceTex, bool enabled, float intensity, bool isPhotoluminescent) {
+		if (mat == null) return;
+		if (enabled && intensity > 0.001f && faceTex != null) {
+			TextureUtility.SetEmission(mat, Color.white * intensity, faceTex, emissiveIsBlack: isPhotoluminescent);
+		} else {
+			TextureUtility.ClearEmission(mat);
+		}
+	}
+}

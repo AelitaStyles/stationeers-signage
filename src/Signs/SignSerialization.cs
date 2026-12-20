@@ -26,24 +26,34 @@ public static class SignSerialization {
 	public static void WriteToSaveData(SignController sign, SignSaveData data) {
 		if (sign == null || data == null) return;
 
-		data.FrontEnabled = sign.FrontFace.Enabled;
+		WriteFrontFaceToSaveData(sign.FrontFace, data);
+		WriteBackFaceToSaveData(sign.BackFace, data);
+		WriteExtrasToSaveData(sign, data);
+	}
+
+	private static void WriteFrontFaceToSaveData(SignFaceState face, SignSaveData data) {
+		data.FrontEnabled = face.Enabled;
 		data.FrontIconId = 0;
-		data.FrontIconKey = sign.FrontFace.IconKey ?? string.Empty;
-		data.FrontArrow = (int)sign.FrontFace.Arrow;
-		data.FrontText = sign.FrontFace.Text ?? string.Empty;
-		data.FrontBadgeColor = sign.FrontFace.BadgeColorIndex;
-		data.FrontBadgeCode = sign.FrontFace.BadgeCode ?? string.Empty;
-		data.FrontBorderStyle = (int)sign.FrontFace.BorderStyle;
+		data.FrontIconKey = face.IconKey ?? string.Empty;
+		data.FrontArrow = (int)face.Arrow;
+		data.FrontText = face.Text ?? string.Empty;
+		data.FrontBadgeColor = face.BadgeColorIndex;
+		data.FrontBadgeCode = face.BadgeCode ?? string.Empty;
+		data.FrontBorderStyle = (int)face.BorderStyle;
+	}
 
-		data.BackEnabled = sign.BackFace.Enabled;
+	private static void WriteBackFaceToSaveData(SignFaceState face, SignSaveData data) {
+		data.BackEnabled = face.Enabled;
 		data.BackIconId = 0;
-		data.BackIconKey = sign.BackFace.IconKey ?? string.Empty;
-		data.BackArrow = (int)sign.BackFace.Arrow;
-		data.BackText = sign.BackFace.Text ?? string.Empty;
-		data.BackBadgeColor = sign.BackFace.BadgeColorIndex;
-		data.BackBadgeCode = sign.BackFace.BadgeCode ?? string.Empty;
-		data.BackBorderStyle = (int)sign.BackFace.BorderStyle;
+		data.BackIconKey = face.IconKey ?? string.Empty;
+		data.BackArrow = (int)face.Arrow;
+		data.BackText = face.Text ?? string.Empty;
+		data.BackBadgeColor = face.BadgeColorIndex;
+		data.BackBadgeCode = face.BadgeCode ?? string.Empty;
+		data.BackBorderStyle = (int)face.BorderStyle;
+	}
 
+	private static void WriteExtrasToSaveData(SignController sign, SignSaveData data) {
 		data.InternalBatteryCharge = sign.BacklitPower.InternalBatteryCharge;
 		data.SecondaryColorIndex = sign.SecondaryColorIndex;
 		data.PrimaryPhosphor = (int)sign.PrimaryPhosphor;

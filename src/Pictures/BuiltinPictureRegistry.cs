@@ -3,15 +3,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Text;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
-using Signage.Compat;
 using Signage.Icons;
-using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -22,8 +17,6 @@ namespace Signage.Pictures;
 /// extracted from compatible mods (such as Mon-O-Rail).
 /// </summary>
 public static class BuiltinPictureRegistry {
-	private const string EmbeddedBuiltinResourcePrefix = "Signage.Assets.Images.Builtins.";
-
 	private static readonly List<byte[]> BaseVanillaBytes = new();
 	private static readonly List<byte[]> ModExtraBytes = new();
 	private static readonly List<byte[]> CombinedBytes = new();
@@ -42,59 +35,7 @@ public static class BuiltinPictureRegistry {
 	public static void EnsureEmbeddedBuiltinsLoaded() {
 		if (_embeddedBuiltinsLoaded) return;
 		_embeddedBuiltinsLoaded = true;
-
-		Assembly asm = typeof(BuiltinPictureRegistry).Assembly;
-		string[] resources = asm.GetManifestResourceNames();
-		if (resources == null || resources.Length == 0) return;
-
-		Array.Sort(resources, StringComparer.OrdinalIgnoreCase);
-		int loaded = 0;
-		for (int i = 0; i < resources.Length; i++) {
-			string resName = resources[i];
-			string key = BuildEmbeddedArtworkKey(resName);
-			if (string.IsNullOrEmpty(key)) continue;
-
-			byte[] bytes = EmbeddedBundleLoader.ReadEmbeddedResource(asm, resName);
-			if (bytes == null || bytes.Length == 0) continue;
-
-			if (RegisterModArtwork(key, bytes)) {
-				loaded++;
-			}
-		}
-
-		if (loaded > 0) {
-			SignagePlugin.Log?.LogInfo($"Loaded {loaded} built-in Signage image(s).");
-		}
-	}
-
-	private static string BuildEmbeddedArtworkKey(string resourceName) {
-		if (string.IsNullOrEmpty(resourceName)
-			|| !resourceName.StartsWith(EmbeddedBuiltinResourcePrefix, StringComparison.OrdinalIgnoreCase)) {
-			return string.Empty;
-		}
-
-		string fileName = resourceName.Substring(EmbeddedBuiltinResourcePrefix.Length);
-		string ext = Path.GetExtension(fileName);
-		if (!string.Equals(ext, ".png", StringComparison.OrdinalIgnoreCase)
-			&& !string.Equals(ext, ".jpg", StringComparison.OrdinalIgnoreCase)
-			&& !string.Equals(ext, ".jpeg", StringComparison.OrdinalIgnoreCase)) {
-			return string.Empty;
-		}
-
-		string stem = fileName.Substring(0, fileName.Length - ext.Length);
-		if (string.IsNullOrWhiteSpace(stem)) return string.Empty;
-
-		StringBuilder sb = new(stem.Length);
-		for (int i = 0; i < stem.Length; i++) {
-			char c = stem[i];
-			if (char.IsControl(c) || c == '|' || c == ',' || char.IsWhiteSpace(c)) {
-				sb.Append('_');
-			} else {
-				sb.Append(c);
-			}
-		}
-
-		return IconRegistry.SanitizeKey(IconRegistry.BuiltinPrefix + sb);
+		BuiltinPictureLoader.LoadEmbeddedBuiltins(RegisterModArtwork);
 	}
 
 	/// <summary>
@@ -108,11 +49,10 @@ public static class BuiltinPictureRegistry {
 		byte[] copy = new byte[imageBytes.Length];
 		Buffer.BlockCopy(imageBytes, 0, copy, 0, imageBytes.Length);
 
-		bool isNew = !RegisteredModArtwork.ContainsKey(cleanKey);
-		RegisteredModArtwork[cleanKey] = copy;
-		if (isNew) {
+		if (!RegisteredModArtwork.ContainsKey(cleanKey)) {
 			RegisteredModArtworkOrder.Add(cleanKey);
 		}
+		RegisteredModArtwork[cleanKey] = copy;
 		if (DecodedModArtworkCache.TryGetValue(cleanKey, out Texture2D oldTex) && oldTex != null) {
 			Object.Destroy(oldTex);
 		}
@@ -180,19 +120,15 @@ public static class BuiltinPictureRegistry {
 	/// Destroys all decoded builtin picture textures and clears the cache on prefab reset or teardown.
 	/// </summary>
 	internal static void ClearDecodedTextures() {
-		foreach (Texture2D tex in DecodedTextureCache.Values) {
-			if (tex != null) {
-				Object.Destroy(tex);
-			}
-		}
-		DecodedTextureCache.Clear();
+		DestroyTextureCache(DecodedTextureCache);
+		DestroyTextureCache(DecodedModArtworkCache);
+	}
 
-		foreach (Texture2D tex in DecodedModArtworkCache.Values) {
-			if (tex != null) {
-				Object.Destroy(tex);
-			}
+	private static void DestroyTextureCache<TKey>(Dictionary<TKey, Texture2D> cache) {
+		foreach (Texture2D tex in cache.Values.Where(t => t != null)) {
+			Object.Destroy(tex);
 		}
-		DecodedModArtworkCache.Clear();
+		cache.Clear();
 	}
 
 	/// <summary>
@@ -201,8 +137,9 @@ public static class BuiltinPictureRegistry {
 	/// </summary>
 	public static void AppendModPicturesToFrame(PictureFrame frame) {
 		EnsureModPicturesDiscovered();
-		if (frame?.PicturesToChooseFrom == null || ModExtraBytes.Count == 0) return;
-		foreach (byte[] extra in ModExtraBytes) {
+		if (frame == null || frame.PicturesToChooseFrom == null || ModExtraBytes.Count == 0) return;
+		for (int i = 0; i < ModExtraBytes.Count; i++) {
+			byte[] extra = ModExtraBytes[i];
 			if (extra != null && extra.Length > 0 && !frame.PicturesToChooseFrom.Contains(extra)) {
 				frame.PicturesToChooseFrom.Add(extra);
 			}
@@ -214,7 +151,7 @@ public static class BuiltinPictureRegistry {
 	/// pre-squashed 1024x1024 <c>PictureFrameImages</c> rather than an appended mod ad.
 	/// </summary>
 	public static bool IsVanillaFramePicture(PictureFrame frame, int index) {
-		if (frame?.PicturesToChooseFrom == null || frame.PicturesToChooseFrom.Count == 0) return false;
+		if (frame == null || frame.PicturesToChooseFrom == null || frame.PicturesToChooseFrom.Count == 0) return false;
 		int count = frame.PicturesToChooseFrom.Count;
 		int clamped = ((index % count) + count) % count;
 		byte[] entry = frame.PicturesToChooseFrom[clamped];
@@ -258,7 +195,7 @@ public static class BuiltinPictureRegistry {
 	}
 
 	private static Texture2D DecodeTexture(string name, byte[] bytes) {
-		Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, mipChain: true) {
+		Texture2D tex = new(2, 2, TextureFormat.RGBA32, mipChain: true) {
 			name = name,
 			wrapMode = TextureWrapMode.Clamp,
 			filterMode = FilterMode.Trilinear,
@@ -275,7 +212,8 @@ public static class BuiltinPictureRegistry {
 	private static void RebuildCombinedList() {
 		CombinedBytes.Clear();
 		CombinedBytes.AddRange(BaseVanillaBytes);
-		foreach (byte[] bytes in ModExtraBytes) {
+		for (int i = 0; i < ModExtraBytes.Count; i++) {
+			byte[] bytes = ModExtraBytes[i];
 			if (bytes != null && bytes.Length > 0) {
 				CombinedBytes.Add(bytes);
 			}
@@ -285,38 +223,15 @@ public static class BuiltinPictureRegistry {
 	private static void EnsureVanillaPicturesLoaded() {
 		if (_vanillaPicturesScanned) return;
 		_vanillaPicturesScanned = true;
-
-		BaseVanillaBytes.Clear();
-		string root = Path.Combine(Application.streamingAssetsPath, "PictureFrameImages");
-		LoadVanillaFolder(Path.Combine(root, "LandScape"));
-		LoadVanillaFolder(Path.Combine(root, "Portrait"));
+		BuiltinPictureLoader.LoadVanillaPictures(BaseVanillaBytes);
 		RebuildCombinedList();
 	}
 
-	private static void LoadVanillaFolder(string folderPath) {
-		try {
-			if (!Directory.Exists(folderPath)) return;
-			foreach (string file in Directory.GetFiles(folderPath, "*.png").OrderBy(p => p, StringComparer.OrdinalIgnoreCase)) {
-				byte[] bytes = File.ReadAllBytes(file);
-				if (bytes != null && bytes.Length > 0) {
-					BaseVanillaBytes.Add(bytes);
-				}
-			}
-		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Could not read vanilla PictureFrameImages from '{folderPath}': {ex.Message}");
-		}
-	}
-
 	private static void EnsureModPicturesDiscovered() {
-		if (_modPicturesScanned || GameManager.IsBatchMode) return;
-		if (MonorailCompat.FindBundle() == null) return;
-		_modPicturesScanned = true;
-
-		try {
-			ModExtraBytes.AddRange(MonorailAdExtractor.ExtractAdPngs());
+		if (_modPicturesScanned) return;
+		if (BuiltinPictureLoader.TryDiscoverModPictures(ModExtraBytes)) {
+			_modPicturesScanned = true;
 			RebuildCombinedList();
-		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Optional Mon-O-Rail ad discovery failed (safe to ignore): {ex.Message}");
 		}
 	}
 }

@@ -75,95 +75,98 @@ public static class PictureSanitizer {
 	}
 
 	/// <summary>
-	/// Sniffs PNG, JPEG, or GIF magic headers from the first bytes of <paramref name="data"/>.
+	/// Sniffs PNG, JPEG, GIF, or WebP magic headers from the first bytes of <paramref name="data"/>.
 	/// </summary>
 	public static DetectedImageFormat DetectFormat(byte[] data) {
-		if (data == null || data.Length < 12) {
-			return DetectedImageFormat.Unknown;
-		}
-
-		// PNG signature: 89 50 4E 47 0D 0A 1A 0A
-		if (data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
-			&& data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A) {
-			return DetectedImageFormat.Png;
-		}
-
-		// JPEG SOI marker: FF D8 FF
-		if (data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF) {
-			return DetectedImageFormat.Jpeg;
-		}
-
-		// GIF87a / GIF89a signature
-		if (GifDecoder.HasGifSignature(data)) {
-			return DetectedImageFormat.Gif;
-		}
-
-		// RIFF....WEBP signature
-		if (WebPContainer.HasWebPSignature(data)) {
-			return DetectedImageFormat.WebP;
-		}
-
+		if (data == null || data.Length < 12) return DetectedImageFormat.Unknown;
+		if (HasPngSignature(data)) return DetectedImageFormat.Png;
+		if (HasJpegSignature(data)) return DetectedImageFormat.Jpeg;
+		if (GifDecoder.HasGifSignature(data)) return DetectedImageFormat.Gif;
+		if (WebPContainer.HasWebPSignature(data)) return DetectedImageFormat.WebP;
 		return DetectedImageFormat.Unknown;
 	}
 
+	private static bool HasPngSignature(byte[] data) =>
+		data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47
+		&& data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A;
+
+	private static bool HasJpegSignature(byte[] data) =>
+		data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF;
+
 	/// <summary>
-	/// Parses PNG IHDR or JPEG SOF0/SOF2 dimensions BEFORE decoding to block decompression bombs.
+	/// Parses PNG IHDR, JPEG SOF0/SOF2, GIF, or WebP dimensions BEFORE decoding to block decompression bombs.
 	/// </summary>
 	public static bool TryReadHeaderDimensions(byte[] data, out DetectedImageFormat format, out int width, out int height) {
 		format = DetectFormat(data);
 		width = 0;
 		height = 0;
 
-		if (format == DetectedImageFormat.Png) {
-			// IHDR must be the first chunk at byte offset 8..32
-			if (data.Length < 24) return false;
-			if (data[12] != (byte)'I' || data[13] != (byte)'H' || data[14] != (byte)'D' || data[15] != (byte)'R') {
-				return false;
-			}
-			width = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
-			height = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
-			return width > 0 && height > 0;
-		}
+		return format switch {
+			DetectedImageFormat.Png => TryReadPngDimensions(data, out width, out height),
+			DetectedImageFormat.Jpeg => TryReadJpegDimensions(data, out width, out height),
+			DetectedImageFormat.Gif => GifDecoder.TryReadHeader(data, out width, out height),
+			DetectedImageFormat.WebP => WebPContainer.TryReadHeader(data, out width, out height, out _),
+			_ => false
+		};
+	}
 
-		if (format == DetectedImageFormat.Jpeg) {
-			int i = 2;
-			while (i + 9 < data.Length) {
-				if (data[i] != 0xFF) return false;
-				while (i < data.Length && data[i] == 0xFF) i++;
-				if (i >= data.Length) return false;
-				byte marker = data[i++];
-
-				// Standalone markers without length
-				if (marker == 0xD8 || marker == 0xD9 || marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7)) {
-					continue;
-				}
-				if (i + 2 > data.Length) return false;
-				int segLen = (data[i] << 8) | data[i + 1];
-				if (segLen < 2 || i + segLen > data.Length) return false;
-
-				// SOF0 (0xC0), SOF1 (0xC1), SOF2 (0xC2), SOF3 (0xC3)
-				if (marker == 0xC0 || marker == 0xC1 || marker == 0xC2 || marker == 0xC3) {
-					if (segLen < 7) return false;
-					height = (data[i + 3] << 8) | data[i + 4];
-					width = (data[i + 5] << 8) | data[i + 6];
-					return width > 0 && height > 0;
-				}
-
-				i += segLen;
-			}
+	private static bool TryReadPngDimensions(byte[] data, out int width, out int height) {
+		width = 0;
+		height = 0;
+		// IHDR must be the first chunk at byte offset 8..32
+		if (data.Length < 24) return false;
+		if (data[12] != (byte)'I' || data[13] != (byte)'H' || data[14] != (byte)'D' || data[15] != (byte)'R') {
 			return false;
 		}
+		width = (data[16] << 24) | (data[17] << 16) | (data[18] << 8) | data[19];
+		height = (data[20] << 24) | (data[21] << 16) | (data[22] << 8) | data[23];
+		return width > 0 && height > 0;
+	}
 
-		if (format == DetectedImageFormat.Gif) {
-			return GifDecoder.TryReadHeader(data, out width, out height);
+	private static bool TryReadJpegDimensions(byte[] data, out int width, out int height) {
+		width = 0;
+		height = 0;
+		int i = 2;
+		while (i + 9 < data.Length) {
+			if (!TryAdvanceJpegMarker(data, ref i, out byte marker)) return false;
+			if (IsStandaloneJpegMarker(marker)) continue;
+			if (!TryReadJpegSegmentLength(data, i, out int segLen)) return false;
+
+			if (marker is 0xC0 or 0xC1 or 0xC2 or 0xC3) {
+				return TryReadJpegSofDimensions(data, i, segLen, out width, out height);
+			}
+			i += segLen;
 		}
-
-		if (format == DetectedImageFormat.WebP) {
-			return WebPContainer.TryReadHeader(data, out width, out height, out _);
-		}
-
 		return false;
 	}
+
+	private static bool TryReadJpegSegmentLength(byte[] data, int offset, out int segLen) {
+		segLen = 0;
+		if (offset + 2 > data.Length) return false;
+		segLen = (data[offset] << 8) | data[offset + 1];
+		return segLen >= 2 && offset + segLen <= data.Length;
+	}
+
+	private static bool TryReadJpegSofDimensions(byte[] data, int offset, int segLen, out int width, out int height) {
+		width = 0;
+		height = 0;
+		if (segLen < 7) return false;
+		height = (data[offset + 3] << 8) | data[offset + 4];
+		width = (data[offset + 5] << 8) | data[offset + 6];
+		return width > 0 && height > 0;
+	}
+
+	private static bool TryAdvanceJpegMarker(byte[] data, ref int i, out byte marker) {
+		marker = 0;
+		if (data[i] != 0xFF) return false;
+		while (i < data.Length && data[i] == 0xFF) i++;
+		if (i >= data.Length) return false;
+		marker = data[i++];
+		return true;
+	}
+
+	private static bool IsStandaloneJpegMarker(byte marker) =>
+		marker is 0xD8 or 0xD9 or 0x01 || (marker >= 0xD0 && marker <= 0xD7);
 
 	/// <summary>
 	/// Fast header + hash validation (works in headless/batch mode without GPU decoding).
@@ -172,11 +175,25 @@ public static class PictureSanitizer {
 	/// </summary>
 	public static bool ValidateUploadedBlob(byte[] bytes, string claimedHash, out string error, bool useProtocolCaps = false) {
 		error = null;
+		int maxBytes = useProtocolCaps ? MaxProtocolUploadBytes : SignageConfig.MaxUploadBytes.Value;
+		if (!ValidateBlobEnvelope(bytes, claimedHash, maxBytes, out error)) return false;
+
+		int maxDim = useProtocolCaps ? MaxProtocolTextureDimension : SignageConfig.MaxTextureDimension.Value;
+		if (!ValidateBlobDimensionsAndContainer(bytes, maxDim, out error)) return false;
+
+		if (!string.Equals(ComputeSha256Hex(bytes), claimedHash, StringComparison.Ordinal)) {
+			error = "Hash mismatch.";
+			return false;
+		}
+		return true;
+	}
+
+	private static bool ValidateBlobEnvelope(byte[] bytes, string claimedHash, int maxBytes, out string error) {
+		error = null;
 		if (bytes == null || bytes.Length == 0) {
 			error = "Empty file.";
 			return false;
 		}
-		int maxBytes = useProtocolCaps ? MaxProtocolUploadBytes : SignageConfig.MaxUploadBytes.Value;
 		if (bytes.Length > maxBytes) {
 			error = $"Too large (max {maxBytes / 1024} KB).";
 			return false;
@@ -185,38 +202,36 @@ public static class PictureSanitizer {
 			error = "Invalid image hash.";
 			return false;
 		}
+		return true;
+	}
+
+	private static bool ValidateBlobDimensionsAndContainer(byte[] bytes, int maxDim, out string error) {
+		error = null;
 		if (!TryReadHeaderDimensions(bytes, out DetectedImageFormat fmt, out int w, out int h)
 			|| fmt == DetectedImageFormat.Unknown) {
 			error = "PNG, JPEG, GIF, or WebP only.";
 			return false;
 		}
-
-		int maxDim = useProtocolCaps ? MaxProtocolTextureDimension : SignageConfig.MaxTextureDimension.Value;
 		if (w <= 0 || h <= 0 || w > maxDim || h > maxDim || (long)w * h > (long)maxDim * maxDim) {
 			error = $"Too large ({w}x{h}, max {maxDim}px).";
 			return false;
 		}
+		return ValidateAnimatedContainer(bytes, fmt, maxDim, out error);
+	}
 
-		if (fmt == DetectedImageFormat.Gif) {
-			int maxGifDim = Math.Min(maxDim, MaxGifDimension);
-			if (!GifDecoder.TrySanitizeAndValidate(bytes, maxGifDim, MaxGifFrames, MaxGifTotalPixels, out _, out string gifErr)) {
-				error = gifErr ?? "Invalid GIF.";
-				return false;
-			}
-		} else if (fmt == DetectedImageFormat.WebP) {
-			int maxAnimDim = Math.Min(maxDim, MaxGifDimension);
-			if (!WebPContainer.TrySanitizeAndValidate(bytes, maxAnimDim, MaxGifFrames, MaxGifTotalPixels, out _, out _, out string webpErr)) {
-				error = webpErr ?? "Invalid WebP.";
-				return false;
-			}
-		}
-
-		string actualHash = ComputeSha256Hex(bytes);
-		if (!string.Equals(actualHash, claimedHash, StringComparison.Ordinal)) {
-			error = "Hash mismatch.";
+	private static bool ValidateAnimatedContainer(byte[] bytes, DetectedImageFormat fmt, int maxDim, out string error) {
+		error = null;
+		int maxAnimDim = Math.Min(maxDim, MaxGifDimension);
+		if (fmt == DetectedImageFormat.Gif
+			&& !GifDecoder.TrySanitizeAndValidate(bytes, maxAnimDim, MaxGifFrames, MaxGifTotalPixels, out _, out string gifErr)) {
+			error = gifErr ?? "Invalid GIF.";
 			return false;
 		}
-
+		if (fmt == DetectedImageFormat.WebP
+			&& !WebPContainer.TrySanitizeAndValidate(bytes, maxAnimDim, MaxGifFrames, MaxGifTotalPixels, out _, out _, out string webpErr)) {
+			error = webpErr ?? "Invalid WebP.";
+			return false;
+		}
 		return true;
 	}
 
@@ -235,6 +250,40 @@ public static class PictureSanitizer {
 		sha256Hex = null;
 		error = null;
 
+		if (!ValidateRawSource(rawBytes, allowGif, out DetectedImageFormat fmt, out int srcW, out int srcH, out error)) {
+			return false;
+		}
+
+		if (fmt == DetectedImageFormat.Gif) {
+			return TrySanitizeGifForUpload(rawBytes, allowGif, out sanitizedBytes, out sha256Hex, out error);
+		}
+		if (fmt == DetectedImageFormat.WebP
+			&& TryHandleAnimatedWebP(rawBytes, allowGif, out bool handled, out sanitizedBytes, out sha256Hex, out error)) {
+			return handled;
+		}
+		if (error != null) return false;
+
+		if (srcW > MaxRawSourceDimension || srcH > MaxRawSourceDimension || (long)srcW * srcH > MaxRawSourcePixels) {
+			error = $"Image too large (max {MaxRawSourceDimension}px).";
+			return false;
+		}
+
+		return TrySanitizeStaticImage(rawBytes, fmt, preferAlpha, out sanitizedBytes, out sha256Hex, out error);
+	}
+
+	private static bool ValidateRawSource(
+		byte[] rawBytes,
+		bool allowGif,
+		out DetectedImageFormat fmt,
+		out int srcW,
+		out int srcH,
+		out string error
+	) {
+		fmt = DetectedImageFormat.Unknown;
+		srcW = 0;
+		srcH = 0;
+		error = null;
+
 		if (rawBytes == null || rawBytes.Length == 0) {
 			error = "Empty file.";
 			return false;
@@ -243,80 +292,100 @@ public static class PictureSanitizer {
 			error = $"File too large (max {MaxRawSourceBytes / (1024 * 1024)} MB).";
 			return false;
 		}
-		if (!TryReadHeaderDimensions(rawBytes, out DetectedImageFormat fmt, out int srcW, out int srcH)) {
+		if (!TryReadHeaderDimensions(rawBytes, out fmt, out srcW, out srcH)) {
 			error = allowGif ? "PNG, JPEG, GIF, or WebP only." : "PNG, JPEG, or WebP only.";
 			return false;
 		}
+		return true;
+	}
 
-		if (fmt == DetectedImageFormat.Gif) {
-			if (!allowGif) {
-				error = "Animated images are only supported on Picture Circuitboards.";
-				return false;
-			}
+	private static bool TrySanitizeGifForUpload(
+		byte[] rawBytes,
+		bool allowGif,
+		out byte[] sanitizedBytes,
+		out string sha256Hex,
+		out string error
+	) {
+		sanitizedBytes = null;
+		sha256Hex = null;
+		error = null;
 
-			int maxGifDim = Math.Min(SignageConfig.EffectiveMaxTextureDimension, MaxGifDimension);
-			if (!GifDecoder.TrySanitizeAndValidate(rawBytes, maxGifDim, MaxGifFrames, MaxGifTotalPixels, out byte[] cleanGif, out string gifErr)) {
-				error = gifErr ?? "Invalid GIF.";
-				return false;
-			}
-
-			int maxGifBytes = SignageConfig.EffectiveMaxUploadBytes;
-			if (cleanGif.Length > maxGifBytes) {
-				error = $"GIF too large (max {maxGifBytes / 1024} KB).";
-				return false;
-			}
-
-			sanitizedBytes = cleanGif;
-			sha256Hex = ComputeSha256Hex(cleanGif);
-			return true;
-		}
-
-		if (fmt == DetectedImageFormat.WebP) {
-			WebPContainer.TryReadHeader(rawBytes, out _, out _, out bool headerAnimated);
-			if (headerAnimated) {
-				if (!allowGif) {
-					error = "Animated WebP is only supported on Picture Circuitboards.";
-					return false;
-				}
-				int maxAnimDim = Math.Min(SignageConfig.EffectiveMaxTextureDimension, MaxGifDimension);
-				if (!WebPContainer.TrySanitizeAndValidate(rawBytes, maxAnimDim, MaxGifFrames, MaxGifTotalPixels, out byte[] cleanWebP, out bool isAnimated, out string webpErr)) {
-					error = webpErr ?? "Invalid WebP.";
-					return false;
-				}
-				if (isAnimated) {
-					int maxAnimBytes = SignageConfig.EffectiveMaxUploadBytes;
-					if (cleanWebP.Length > maxAnimBytes) {
-						error = $"WebP too large (max {maxAnimBytes / 1024} KB).";
-						return false;
-					}
-					sanitizedBytes = cleanWebP;
-					sha256Hex = ComputeSha256Hex(cleanWebP);
-					return true;
-				}
-			}
-		}
-
-		if (srcW > MaxRawSourceDimension || srcH > MaxRawSourceDimension || (long)srcW * srcH > MaxRawSourcePixels) {
-			error = $"Image too large (max {MaxRawSourceDimension}px).";
+		if (!allowGif) {
+			error = "Animated images are only supported on Picture Circuitboards.";
 			return false;
 		}
 
-		Texture2D decoded;
-		if (fmt == DetectedImageFormat.WebP) {
-			if (!WebPDecoder.TryDecodeFirstFrame(rawBytes, MaxRawSourceDimension, out int dw, out int dh, out byte[] rgba)) {
-				error = WebPDecoder.IsAvailable ? "Invalid WebP image." : "WebP decoder unavailable on this platform.";
-				return false;
-			}
-			decoded = new Texture2D(dw, dh, TextureFormat.RGBA32, false);
-			decoded.LoadRawTextureData(rgba);
-			decoded.Apply(false, false);
-		} else {
-			decoded = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-			if (!ImageConversion.LoadImage(decoded, rawBytes, false)) {
-				UnityEngine.Object.Destroy(decoded);
-				error = "Invalid image.";
-				return false;
-			}
+		int maxGifDim = Math.Min(SignageConfig.EffectiveMaxTextureDimension, MaxGifDimension);
+		if (!GifDecoder.TrySanitizeAndValidate(rawBytes, maxGifDim, MaxGifFrames, MaxGifTotalPixels, out byte[] cleanGif, out string gifErr)) {
+			error = gifErr ?? "Invalid GIF.";
+			return false;
+		}
+
+		int maxGifBytes = SignageConfig.EffectiveMaxUploadBytes;
+		if (cleanGif.Length > maxGifBytes) {
+			error = $"GIF too large (max {maxGifBytes / 1024} KB).";
+			return false;
+		}
+
+		sanitizedBytes = cleanGif;
+		sha256Hex = ComputeSha256Hex(cleanGif);
+		return true;
+	}
+
+	private static bool TryHandleAnimatedWebP(
+		byte[] rawBytes,
+		bool allowGif,
+		out bool handled,
+		out byte[] sanitizedBytes,
+		out string sha256Hex,
+		out string error
+	) {
+		handled = false;
+		sanitizedBytes = null;
+		sha256Hex = null;
+		error = null;
+
+		WebPContainer.TryReadHeader(rawBytes, out _, out _, out bool headerAnimated);
+		if (!headerAnimated) return false;
+
+		if (!allowGif) {
+			error = "Animated WebP is only supported on Picture Circuitboards.";
+			return false;
+		}
+
+		int maxAnimDim = Math.Min(SignageConfig.EffectiveMaxTextureDimension, MaxGifDimension);
+		if (!WebPContainer.TrySanitizeAndValidate(rawBytes, maxAnimDim, MaxGifFrames, MaxGifTotalPixels, out byte[] cleanWebP, out bool isAnimated, out string webpErr)) {
+			error = webpErr ?? "Invalid WebP.";
+			return false;
+		}
+		if (!isAnimated) return false;
+
+		int maxAnimBytes = SignageConfig.EffectiveMaxUploadBytes;
+		if (cleanWebP.Length > maxAnimBytes) {
+			error = $"WebP too large (max {maxAnimBytes / 1024} KB).";
+			return false;
+		}
+
+		sanitizedBytes = cleanWebP;
+		sha256Hex = ComputeSha256Hex(cleanWebP);
+		handled = true;
+		return true;
+	}
+
+	private static bool TrySanitizeStaticImage(
+		byte[] rawBytes,
+		DetectedImageFormat fmt,
+		bool preferAlpha,
+		out byte[] sanitizedBytes,
+		out string sha256Hex,
+		out string error
+	) {
+		sanitizedBytes = null;
+		sha256Hex = null;
+		error = null;
+
+		if (!TryDecodeStaticTexture(rawBytes, fmt, out Texture2D decoded, out error)) {
+			return false;
 		}
 
 		try {
@@ -326,18 +395,7 @@ public static class PictureSanitizer {
 				bool hasTransparency = (fmt == DetectedImageFormat.Png || fmt == DetectedImageFormat.WebP)
 					&& (preferAlpha || HasAnyTransparency(working));
 				int maxBytes = SignageConfig.EffectiveMaxUploadBytes;
-
-				byte[] encoded = null;
-				if (hasTransparency) {
-					encoded = EncodeWithinBudget(working, ImageConversion.EncodeToPNG(working), maxBytes, ImageConversion.EncodeToPNG);
-				} else {
-					int[] qualities = { 85, 75, 65, 50 };
-					foreach (int q in qualities) {
-						encoded = ImageConversion.EncodeToJPG(working, q);
-						if (encoded != null && encoded.Length <= maxBytes) break;
-					}
-					encoded = EncodeWithinBudget(working, encoded, maxBytes, tex => ImageConversion.EncodeToJPG(tex, 70));
-				}
+				byte[] encoded = EncodeStaticTexture(working, hasTransparency, maxBytes);
 
 				if (encoded == null || encoded.Length == 0 || encoded.Length > maxBytes) {
 					error = $"Could not fit under {maxBytes / 1024} KB.";
@@ -355,6 +413,45 @@ public static class PictureSanitizer {
 		} finally {
 			UnityEngine.Object.Destroy(decoded);
 		}
+	}
+
+	private static bool TryDecodeStaticTexture(byte[] rawBytes, DetectedImageFormat fmt, out Texture2D decoded, out string error) {
+		decoded = null;
+		error = null;
+
+		if (fmt == DetectedImageFormat.WebP) {
+			if (!WebPDecoder.TryDecodeFirstFrame(rawBytes, MaxRawSourceDimension, out int dw, out int dh, out byte[] rgba)) {
+				error = WebPDecoder.IsAvailable ? "Invalid WebP image." : "WebP decoder unavailable on this platform.";
+				return false;
+			}
+			decoded = new Texture2D(dw, dh, TextureFormat.RGBA32, false);
+			decoded.LoadRawTextureData(rgba);
+			decoded.Apply(false, false);
+			return true;
+		}
+
+		decoded = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+		if (!ImageConversion.LoadImage(decoded, rawBytes, false)) {
+			UnityEngine.Object.Destroy(decoded);
+			decoded = null;
+			error = "Invalid image.";
+			return false;
+		}
+		return true;
+	}
+
+	private static byte[] EncodeStaticTexture(Texture2D working, bool hasTransparency, int maxBytes) {
+		if (hasTransparency) {
+			return EncodeWithinBudget(working, ImageConversion.EncodeToPNG(working), maxBytes, ImageConversion.EncodeToPNG);
+		}
+
+		int[] qualities = { 85, 75, 65, 50 };
+		byte[] encoded = null;
+		for (int i = 0; i < qualities.Length; i++) {
+			encoded = ImageConversion.EncodeToJPG(working, qualities[i]);
+			if (encoded != null && encoded.Length <= maxBytes) break;
+		}
+		return EncodeWithinBudget(working, encoded, maxBytes, tex => ImageConversion.EncodeToJPG(tex, 70));
 	}
 
 	/// <summary>
@@ -383,8 +480,8 @@ public static class PictureSanitizer {
 
 		try {
 			IPAddress[] addrs = Dns.GetHostAddresses(uri.Host);
-			foreach (IPAddress ip in addrs) {
-				if (IsPrivateOrReservedIp(ip)) {
+			for (int i = 0; i < addrs.Length; i++) {
+				if (IsPrivateOrReservedIp(addrs[i])) {
 					error = "Private network addresses not allowed.";
 					return false;
 				}
@@ -398,20 +495,22 @@ public static class PictureSanitizer {
 
 	private static bool IsPrivateOrReservedIp(IPAddress ip) {
 		if (IPAddress.IsLoopback(ip)) return true;
-		if (ip.AddressFamily == AddressFamily.InterNetwork) {
-			byte[] b = ip.GetAddressBytes();
-			if (b[0] == 10) return true; // 10.0.0.0/8
-			if (b[0] == 127) return true; // 127.0.0.0/8
-			if (b[0] == 169 && b[1] == 254) return true; // 169.254.0.0/16 link-local
-			if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true; // 172.16.0.0/12
-			if (b[0] == 192 && b[1] == 168) return true; // 192.168.0.0/16
-			if (b[0] == 0) return true;
-		} else if (ip.AddressFamily == AddressFamily.InterNetworkV6) {
-			if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return true;
-			byte[] b = ip.GetAddressBytes();
-			if ((b[0] & 0xFE) == 0xFC) return true; // fc00::/7 ULA
-		}
+		if (ip.AddressFamily == AddressFamily.InterNetwork) return IsPrivateIpv4(ip.GetAddressBytes());
+		if (ip.AddressFamily == AddressFamily.InterNetworkV6) return IsPrivateIpv6(ip);
 		return false;
+	}
+
+	private static bool IsPrivateIpv4(byte[] b) {
+		if (b[0] is 0 or 10 or 127) return true;
+		if (b[0] == 169 && b[1] == 254) return true; // 169.254.0.0/16 link-local
+		if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true; // 172.16.0.0/12
+		return b[0] == 192 && b[1] == 168; // 192.168.0.0/16
+	}
+
+	private static bool IsPrivateIpv6(IPAddress ip) {
+		if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return true;
+		byte[] b = ip.GetAddressBytes();
+		return (b[0] & 0xFE) == 0xFC; // fc00::/7 ULA
 	}
 
 	private static bool HasAnyTransparency(Texture2D tex) {

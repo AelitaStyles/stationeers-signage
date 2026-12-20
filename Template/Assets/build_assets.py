@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Aelita Styles
 # SPDX-License-Identifier: MIT
 
-"""Unity-free asset builder for Stationeers mods.
+"""Embedded asset builder for Stationeers mods.
 
 Converts:
   - .blend files (under Assets/Source/) and .fbx/.obj files (under Assets/Build/) -> .glb via headless Blender
@@ -199,7 +199,7 @@ def encode_audio_to_ima_wav(src: Path, dst: Path, ffmpeg_bin: str, pcm: bool = F
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build Unity-free embedded assets for a Stationeers mod.")
+    parser = argparse.ArgumentParser(description="Build embedded assets for a Stationeers mod.")
     parser.add_argument("--source-dir", type=Path, required=True, help="Path to Assets/Source")
     parser.add_argument("--build-dir", type=Path, required=True, help="Path to Assets/Build")
     parser.add_argument("--pcm-audio", action="store_true", help="Encode audio as uncompressed 16-bit PCM instead of IMA-ADPCM")

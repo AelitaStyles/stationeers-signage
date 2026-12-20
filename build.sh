@@ -20,7 +20,7 @@ usage() {
 	cat <<EOF
 Usage: $(basename "$0") [options]
 
-Build, test, and deploy the mod, convert Unity-free assets, or dump game assets.
+Build, test, and deploy the mod, build embedded assets, or dump game assets.
 
 Options:
 	-a, --assets                   Convert Assets/Source/ & Assets/Build/ into .glb/.dds.gz/.wav
@@ -151,7 +151,7 @@ build_assets() {
 		exit 1
 	fi
 
-	echo "Building Unity-free assets into Assets/Build/..."
+	echo "Building embedded assets into Assets/Build/..."
 	local cmd=(
 		python3 "$asset_script"
 		--source-dir "$SCRIPT_DIR/Assets/Source"
@@ -338,7 +338,7 @@ if [[ -d "$SCRIPT_DIR/About" ]]; then
 	cp -r "$SCRIPT_DIR/About" "$TARGET_DIR/About"
 fi
 
-# Remove any stale loose Assets directory when AssetBundles are embedded into the DLL
+# Remove any stale loose Assets directory (assets are embedded into the DLL)
 rm -rf "$TARGET_DIR/Assets"
 
 echo "Deployed $ASSEMBLY_NAME ($CONFIG) to: $TARGET_DIR"

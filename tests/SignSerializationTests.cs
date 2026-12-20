@@ -291,10 +291,13 @@ public sealed class SignSerializationTests {
 
 	[Fact]
 	public void SaveData_NullArguments_DoNotThrow() {
-		SignSerialization.WriteToSaveData(null, new SignSaveData());
-		SignSerialization.WriteToSaveData(new SignController(), null);
-		SignSerialization.ReadFromSaveData(null, new SignSaveData());
-		SignSerialization.ReadFromSaveData(new SignController(), null);
+		System.Exception ex = Record.Exception(() => {
+			SignSerialization.WriteToSaveData(null, new SignSaveData());
+			SignSerialization.WriteToSaveData(new SignController(), null);
+			SignSerialization.ReadFromSaveData(null, new SignSaveData());
+			SignSerialization.ReadFromSaveData(new SignController(), null);
+		});
+		Assert.Null(ex);
 	}
 
 	[Theory]

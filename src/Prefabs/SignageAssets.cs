@@ -11,8 +11,8 @@ namespace Signage.Prefabs;
 /// Loads and caches the embedded Signage <c>.glb</c> models and <c>.dds.gz</c>/<c>.png</c> textures
 /// via <see cref="EmbeddedAssetPack"/>.
 /// </summary>
-internal static class SignageAssetBundle {
-	public const string BundleRootName = "Signage_BundleModel";
+internal static class SignageAssets {
+	public const string ModelRootName = "Signage_Model";
 
 	private static readonly EmbeddedAssetPack AssetPack = new(
 		Assembly.GetExecutingAssembly(),

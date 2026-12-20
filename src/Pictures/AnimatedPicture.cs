@@ -61,10 +61,7 @@ public sealed class AnimatedPicture : IDisposable {
 	/// so multiple consoles displaying the same GIF stay at normal speed).
 	/// </summary>
 	public void Advance(float deltaTime) {
-		if (_disposed || Texture == null || _frames == null || _frames.Length <= 1 || _finished) {
-			return;
-		}
-		if (deltaTime <= 0f) return;
+		if (!CanAdvance(deltaTime)) return;
 
 		int currentRenderFrame = Time.frameCount;
 		if (_lastAdvanceFrame == currentRenderFrame) return;
@@ -75,26 +72,10 @@ public sealed class AnimatedPicture : IDisposable {
 
 		// Cap steps per frame so a long hitch cannot spin through hundreds of frames in one tick
 		int safetySteps = 0;
-		while (_elapsed >= _delays[_frameIndex] && safetySteps < 8) {
+		while (_elapsed >= _delays[_frameIndex] && safetySteps < 8 && !_finished) {
 			_elapsed -= _delays[_frameIndex];
 			safetySteps++;
-
-			if (_frameIndex + 1 < _frames.Length) {
-				_frameIndex++;
-			} else {
-				// Reached end of a full pass: check NETSCAPE2.0 / ANIMEXTS1.0 loop policy
-				// LoopCount == 0 => infinite; -1 => play once; N > 0 => repeat N times after initial play
-				if (_loopCount == 0) {
-					_frameIndex = 0;
-				} else if (_loopCount > 0 && _completedLoops < _loopCount) {
-					_completedLoops++;
-					_frameIndex = 0;
-				} else {
-					_finished = true;
-					_elapsed = 0f;
-					break;
-				}
-			}
+			StepFrameIndex();
 		}
 
 		if (safetySteps >= 8 && _elapsed > _delays[_frameIndex]) {
@@ -103,6 +84,28 @@ public sealed class AnimatedPicture : IDisposable {
 
 		if (_frameIndex != prevIndex) {
 			UploadCurrentFrame();
+		}
+	}
+
+	private bool CanAdvance(float deltaTime) =>
+		!_disposed && Texture != null && _frames != null && _frames.Length > 1 && !_finished && deltaTime > 0f;
+
+	private void StepFrameIndex() {
+		if (_frameIndex + 1 < _frames.Length) {
+			_frameIndex++;
+			return;
+		}
+
+		// Reached end of a full pass: check NETSCAPE2.0 / ANIMEXTS1.0 loop policy
+		// LoopCount == 0 => infinite; -1 => play once; N > 0 => repeat N times after initial play
+		if (_loopCount == 0) {
+			_frameIndex = 0;
+		} else if (_loopCount > 0 && _completedLoops < _loopCount) {
+			_completedLoops++;
+			_frameIndex = 0;
+		} else {
+			_finished = true;
+			_elapsed = 0f;
 		}
 	}
 

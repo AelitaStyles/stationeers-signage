@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Text;
 using Assets.Scripts;
@@ -52,29 +53,21 @@ public sealed class SignageUploadCommand : CommandBase {
 
 	public override IEnumerable<string> GetCompletions(int argIndex, string prefix) {
 		string p = prefix ?? string.Empty;
-		if (argIndex == 0) {
-			foreach (string opt in RootCompletions) {
-				if (opt.StartsWith(p, StringComparison.OrdinalIgnoreCase)) yield return opt;
-			}
-			yield break;
-		}
-
-		if (argIndex == 1) {
-			foreach (string opt in SecondCompletions) {
-				if (opt.StartsWith(p, StringComparison.OrdinalIgnoreCase)) yield return opt;
-			}
-			yield break;
-		}
-
-		if (argIndex == 2) {
-			foreach (Client client in NetworkBase.Clients) {
-				if (client != null && !string.IsNullOrWhiteSpace(client.name)
-					&& client.name.StartsWith(p, StringComparison.OrdinalIgnoreCase)) {
-					yield return client.name;
-				}
-			}
-		}
+		return argIndex switch {
+			0 => FilterByPrefix(RootCompletions, p),
+			1 => FilterByPrefix(SecondCompletions, p),
+			2 => GetOnlinePlayerCompletions(p),
+			_ => Array.Empty<string>()
+		};
 	}
+
+	private static IEnumerable<string> FilterByPrefix(string[] options, string prefix) =>
+		options.Where(opt => opt.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+	private static IEnumerable<string> GetOnlinePlayerCompletions(string prefix) =>
+		NetworkBase.Clients
+			.Where(c => c != null && !string.IsNullOrWhiteSpace(c.name) && c.name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+			.Select(c => c.name);
 
 	public override string Execute(string[] args) {
 		if (!EnforceScope(CommandKey)) {
@@ -133,22 +126,12 @@ public sealed class SignageUploadCommand : CommandBase {
 		UploadAccessList list = isWhitelist ? SignageConfig.Whitelist : SignageConfig.Blacklist;
 		Func<bool> saveList = isWhitelist ? SignageConfig.SaveWhitelist : SignageConfig.SaveBlacklist;
 
-		string action = args[1].ToLowerInvariant();
-		switch (action) {
-			case "list":
-				return FormatList(listName, isWhitelist, list);
-
-			case "add":
-				if (args.Length < 3) return ERROR_INVALID_SYNTAX;
-				return ExecuteAdd(listName, list, saveList, JoinTargetArgs(args, 2));
-
-			case "remove":
-				if (args.Length < 3) return ERROR_INVALID_SYNTAX;
-				return ExecuteRemove(listName, list, saveList, JoinTargetArgs(args, 2));
-
-			default:
-				return ERROR_INVALID_SYNTAX;
-		}
+		return args[1].ToLowerInvariant() switch {
+			"list" => FormatList(listName, isWhitelist, list),
+			"add" => args.Length >= 3 ? ExecuteAdd(listName, list, saveList, JoinTargetArgs(args, 2)) : ERROR_INVALID_SYNTAX,
+			"remove" => args.Length >= 3 ? ExecuteRemove(listName, list, saveList, JoinTargetArgs(args, 2)) : ERROR_INVALID_SYNTAX,
+			_ => ERROR_INVALID_SYNTAX
+		};
 	}
 
 	private static string ExecuteAdd(string listName, UploadAccessList list, Func<bool> saveList, string target) {
@@ -156,58 +139,18 @@ public sealed class SignageUploadCommand : CommandBase {
 			return ERROR_INVALID_ARGUMENTS;
 		}
 
-		if (UploadAccessList.TryParseLiteralTarget(
-			target,
-			out UploadAccessEntryType type,
-			out string canonical,
-			out ulong clientId,
-			out IPAddress ip
-		)) {
-			bool added = type switch {
-				UploadAccessEntryType.ClientId => list.AddClientId(clientId, FindOnlineClientById(clientId)?.name),
-				UploadAccessEntryType.Ip => list.AddIp(ip),
-				UploadAccessEntryType.Cidr => list.AddCidr(canonical),
-				_ => false
-			};
-
-			saveList();
-			SignageNetwork.BroadcastClientPolicies();
-			return added
-				? $"Added {type} '{canonical}' to {listName}."
-				: $"{type} '{canonical}' is already on the {listName}.";
+		if (TryAddLiteralTarget(listName, list, saveList, target, out string literalResult)) {
+			return literalResult;
 		}
 
-		// Treat target as a username: check online clients first, then offline characters in the world.
 		Client online = FindOnlineClientByName(target);
 		if (online != null) {
-			bool addedId = list.AddClientId(online.ClientId, online.name);
-			bool hasIp = SignageConfig.TryGetClientIp(online, out IPAddress clientIp);
-			bool addedIp = hasIp && list.AddIp(clientIp, online.name);
-
-			saveList();
-			SignageNetwork.BroadcastClientPolicies();
-
-			string details = hasIp
-				? $"ClientID {online.ClientId}, IP {clientIp}"
-				: $"ClientID {online.ClientId}, no IP available";
-
-			if (addedId || addedIp) {
-				return $"Added '{online.name}' ({details}) to {listName}.";
-			}
-			return $"'{online.name}' ({details}) is already on the {listName}.";
+			return AddOnlineClient(listName, list, saveList, online);
 		}
 
 		Human offlineHuman = FindOfflineHumanByName(target);
 		if (offlineHuman != null && offlineHuman.OwnerClientId != 0) {
-			string displayName = !string.IsNullOrWhiteSpace(offlineHuman.DisplayName) ? offlineHuman.DisplayName : target;
-			bool addedId = list.AddClientId(offlineHuman.OwnerClientId, displayName);
-
-			saveList();
-			SignageNetwork.BroadcastClientPolicies();
-
-			return addedId
-				? $"Added offline player '{displayName}' (ClientID {offlineHuman.OwnerClientId}, no IP available) to {listName}."
-				: $"Offline player '{displayName}' (ClientID {offlineHuman.OwnerClientId}) is already on the {listName}.";
+			return AddOfflineHuman(listName, list, saveList, offlineHuman, target);
 		}
 
 		ConsoleWindow.PrintError(
@@ -215,6 +158,74 @@ public sealed class SignageUploadCommand : CommandBase {
 			suppressStacktrace: true
 		);
 		return null;
+	}
+
+	private static bool TryAddLiteralTarget(
+		string listName,
+		UploadAccessList list,
+		Func<bool> saveList,
+		string target,
+		out string result
+	) {
+		result = null;
+		if (!UploadAccessList.TryParseLiteralTarget(
+			target,
+			out UploadAccessEntryType type,
+			out string canonical,
+			out ulong clientId,
+			out IPAddress ip
+		)) {
+			return false;
+		}
+
+		bool added = type switch {
+			UploadAccessEntryType.ClientId => list.AddClientId(clientId, FindOnlineClientById(clientId)?.name),
+			UploadAccessEntryType.Ip => list.AddIp(ip),
+			UploadAccessEntryType.Cidr => list.AddCidr(canonical),
+			_ => false
+		};
+
+		saveList();
+		SignageNetwork.BroadcastClientPolicies();
+		result = added
+			? $"Added {type} '{canonical}' to {listName}."
+			: $"{type} '{canonical}' is already on the {listName}.";
+		return true;
+	}
+
+	private static string AddOnlineClient(string listName, UploadAccessList list, Func<bool> saveList, Client online) {
+		bool addedId = list.AddClientId(online.ClientId, online.name);
+		bool hasIp = SignageConfig.TryGetClientIp(online, out IPAddress clientIp);
+		bool addedIp = hasIp && list.AddIp(clientIp, online.name);
+
+		saveList();
+		SignageNetwork.BroadcastClientPolicies();
+
+		string details = hasIp
+			? $"ClientID {online.ClientId}, IP {clientIp}"
+			: $"ClientID {online.ClientId}, no IP available";
+
+		return addedId || addedIp
+			? $"Added '{online.name}' ({details}) to {listName}."
+			: $"'{online.name}' ({details}) is already on the {listName}.";
+	}
+
+	private static string AddOfflineHuman(
+		string listName,
+		UploadAccessList list,
+		Func<bool> saveList,
+		Human offlineHuman,
+		string fallbackName
+	) {
+		string displayName = !string.IsNullOrWhiteSpace(offlineHuman.DisplayName) ? offlineHuman.DisplayName : fallbackName;
+		bool addedId = list.AddClientId(offlineHuman.OwnerClientId, displayName);
+
+		saveList();
+		SignageNetwork.BroadcastClientPolicies();
+
+		return addedId
+			? $"Added offline player '{displayName}' (ClientID {offlineHuman.OwnerClientId}, no IP available) to {listName}."
+			: $"Offline player '{displayName}' (ClientID {offlineHuman.OwnerClientId}) is already on the {listName}.";
 	}
 
 	private static string ExecuteRemove(string listName, UploadAccessList list, Func<bool> saveList, string target) {
@@ -299,11 +310,8 @@ public sealed class SignageUploadCommand : CommandBase {
 	}
 
 	private static Client FindOnlineClientByName(string username) {
-		foreach (Client client in NetworkBase.Clients) {
-			if (client != null && string.Equals(client.name, username, StringComparison.OrdinalIgnoreCase)) {
-				return client;
-			}
-		}
+		Client found = NetworkBase.Clients.FirstOrDefault(c => c != null && string.Equals(c.name, username, StringComparison.OrdinalIgnoreCase));
+		if (found != null) return found;
 		if (NetworkManager.HostClient != null
 			&& string.Equals(NetworkManager.HostClient.name, username, StringComparison.OrdinalIgnoreCase)) {
 			return NetworkManager.HostClient;
@@ -313,14 +321,8 @@ public sealed class SignageUploadCommand : CommandBase {
 
 	private static Client FindOnlineClientById(ulong clientId) => Client.Find(clientId);
 
-	private static Human FindOfflineHumanByName(string username) {
-		if (Human.AllHumans == null) return null;
-		foreach (Human human in Human.AllHumans) {
-			if (human != null && !string.IsNullOrWhiteSpace(human.DisplayName)
-				&& string.Equals(human.DisplayName, username, StringComparison.OrdinalIgnoreCase)) {
-				return human;
-			}
-		}
-		return null;
-	}
+	private static Human FindOfflineHumanByName(string username) =>
+		Human.AllHumans?.FirstOrDefault(h =>
+			h != null && !string.IsNullOrWhiteSpace(h.DisplayName)
+			&& string.Equals(h.DisplayName, username, StringComparison.OrdinalIgnoreCase));
 }

@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Assets.Scripts;
 using Assets.Scripts.GridSystem;
-using Assets.Scripts.Networking;
-using Assets.Scripts.Networks;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
 using HarmonyLib;
@@ -27,8 +26,9 @@ public static class SignPatches {
 
 	[HarmonyPostfix]
 	[HarmonyPatch(typeof(Sign), nameof(Sign.Awake))]
-	private static void SignAwakePostfix(Sign __instance) =>
-		__instance.GetComponent<SignController>()?.OnSignAwake(__instance);
+	private static void SignAwakePostfix(Sign __instance) {
+		if (__instance.TryGetComponent(out SignController controller)) controller.OnSignAwake(__instance);
+	}
 
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Sign), "ChangeText")]
@@ -73,18 +73,20 @@ public static class SignPatches {
 	[HarmonyPrefix]
 	[HarmonyPriority(Priority.First)]
 	[HarmonyPatch(typeof(Label), nameof(Label.ChangeText))]
+	[SuppressMessage("SonarAnalyzer.CSharp", "S3400", Justification = "Harmony prefix method signature requires returning bool.")]
 	private static bool LabelChangeTextPrefix() => false;
 
 	[HarmonyPrefix]
 	[HarmonyPriority(Priority.First)]
 	[HarmonyPatch(typeof(Label), "RedrawTextTexture")]
+	[SuppressMessage("SonarAnalyzer.CSharp", "S3400", Justification = "Harmony prefix method signature requires returning bool.")]
 	private static bool LabelRedrawTextTexturePrefix() => false;
 
 	[HarmonyPrefix]
 	[HarmonyPriority(Priority.First)]
 	[HarmonyPatch(typeof(Label), "SetupCamera")]
 	private static bool LabelSetupCameraPrefix() {
-		if (CursorManager.Instance?.TextCamera != null) {
+		if (CursorManager.Instance != null && CursorManager.Instance.TextCamera != null) {
 			CursorManager.Instance.TextCamera.gameObject.SetActive(false);
 		}
 		return false;
@@ -125,6 +127,14 @@ public static class SignPatches {
 	internal static SignController AttachStripLabel(Structure structure, FieldInfo textTextureField = null, bool force = false) {
 		if (structure == null) return null;
 		if (!force && WorldSetting.Current == null && GameManager.GameState == GameState.None) return null;
+
+		SignController controller = GetOrCreateStripController(structure);
+		ReleaseExistingRenderTexture(structure, textTextureField);
+		controller.OnSignAwake(structure);
+		return controller;
+	}
+
+	private static SignController GetOrCreateStripController(Structure structure) {
 		SignController controller = structure.GetComponent<SignController>();
 		if (controller == null) {
 			controller = structure.gameObject.AddComponent<SignController>();
@@ -132,6 +142,10 @@ public static class SignPatches {
 			controller.MountMode = SignMountMode.Flat;
 			controller.LightingMode = SignLightingMode.Standard;
 		}
+		return controller;
+	}
+
+	private static void ReleaseExistingRenderTexture(Structure structure, FieldInfo textTextureField) {
 		RenderTexture existingRt = null;
 		if (structure is Label pipeLabel && pipeLabel._textTexture != null) {
 			existingRt = pipeLabel._textTexture;
@@ -146,8 +160,6 @@ public static class SignPatches {
 			// instead of hitting a null targetTexture and flashing onto the main viewport.
 			Object.Destroy(existingRt, 10f);
 		}
-		controller.OnSignAwake(structure);
-		return controller;
 	}
 
 	/// <summary>Updates front-face text and refreshes visuals when a sign or strip label is renamed.</summary>
@@ -188,90 +200,31 @@ public static class SignPatches {
 		}
 	}
 
-	// --- Paint refresh ---
+	// --- Paint refresh & Save/Load ---
+}
 
+/// <summary>
+/// Harmony patches for sign/label custom colour refresh and <see cref="SignSaveData"/> persistence.
+/// </summary>
+[HarmonyPatch]
+internal static class SignSaveAndColorPatches {
 	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), new[] { typeof(int), typeof(bool) })]
+	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(int), typeof(bool))]
 	private static void SetCustomColorIntPostfix(Thing __instance) => RefreshOnColorChange(__instance);
 
 	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), new[] { typeof(bool) })]
+	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(bool))]
 	private static void SetCustomColorBoolPostfix(Thing __instance) => RefreshOnColorChange(__instance);
 
 	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), new[] { typeof(ColorSwatch) })]
+	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(ColorSwatch))]
 	private static void SetCustomColorSwatchPostfix(Thing __instance) => RefreshOnColorChange(__instance);
 
 	private static void RefreshOnColorChange(Thing thing) {
-		if (thing is Structure) {
-			thing.GetComponent<SignController>()?.RefreshVisuals();
+		if (thing is Structure && thing.TryGetComponent(out SignController controller)) {
+			controller.RefreshVisuals();
 		}
 	}
-
-	// --- Backlit power & internal backup battery ---
-	// These callbacks run on background power/atmospherics threads, so we use SignController.TryGetForDevice
-	// instead of Unity's main-thread-only GetComponent<T>().
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Device), nameof(Device.GetUsedPower))]
-	private static bool GetUsedPowerPrefix(Device __instance, CableNetwork cableNetwork, ref float __result) {
-		if (__instance is Sign
-			&& SignController.TryGetForDevice(__instance, out SignController controller)
-			&& controller.IsBacklit) {
-			__result = controller.GetBacklitUsedPower(cableNetwork);
-			return false;
-		}
-		return true;
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Device), nameof(Device.ReceivePower))]
-	private static void ReceivePowerPostfix(Device __instance, CableNetwork cableNetwork, float powerAdded) {
-		if (__instance is Sign && SignController.TryGetForDevice(__instance, out SignController controller)) {
-			controller.OnBacklitReceivePower(cableNetwork, powerAdded);
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Device), nameof(Device.OnPowerTick))]
-	private static void OnPowerTickPostfix(Device __instance) {
-		if (__instance is Sign && SignController.TryGetForDevice(__instance, out SignController controller)) {
-			controller.OnBacklitPowerTick();
-		}
-	}
-
-	[HarmonyPrefix]
-	[HarmonyPatch(typeof(Device), nameof(Device.SetPower))]
-	private static bool SetPowerPrefix(Device __instance, ref bool hasPower) {
-		if (!hasPower
-			&& __instance is Sign
-			&& SignController.TryGetForDevice(__instance, out SignController controller)
-			&& controller.IsBacklit
-			&& controller.BacklitPower.HasPower(__instance)) {
-			hasPower = true;
-		}
-		return true;
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Device), nameof(Device.AssessPower))]
-	private static void AssessPowerPostfix(Device __instance) {
-		if (__instance is Sign && SignController.TryGetForDevice(__instance, out SignController controller)) {
-			controller.CheckBacklitPowerState();
-		}
-	}
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Device), nameof(Device.OnInteractableUpdated))]
-	private static void OnInteractableUpdatedPostfix(Device __instance) {
-		if (__instance is Sign
-			&& SignController.TryGetForDevice(__instance, out SignController controller)
-			&& controller.IsBacklit) {
-			controller.CheckBacklitPowerState();
-		}
-	}
-
-	// --- Save / Load & Multiplayer Join Sync ---
 
 	private static bool UsesEmbeddedPersistence(Thing thing) =>
 		ModularConsoleCompat.IsModularLabel(thing) || LabelSurfaceRegistry.IsRegistered(thing);

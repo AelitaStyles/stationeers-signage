@@ -22,6 +22,8 @@ public abstract class CircuitboardBase : CircuitboardScreenHost {
 	public static bool TryGetForMotherboard(Motherboard motherboard, out CircuitboardBase board) =>
 		TryGetForMotherboard<CircuitboardBase>(motherboard, out board);
 
+	internal bool IsConfigScreenWide => IsConfigWide;
+
 	protected void BroadcastConfig() {
 		if (Board != null) {
 			SignageNetwork.SendCircuitboardConfig(this);

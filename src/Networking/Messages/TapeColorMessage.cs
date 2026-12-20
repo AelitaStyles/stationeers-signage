@@ -7,6 +7,7 @@ using Assets.Scripts.Objects;
 using LaunchPadBooster.Networking;
 using Signage.Paint;
 using Signage.Tape;
+using Stationeers.ModKit;
 
 namespace Signage.Networking.Messages;
 
@@ -14,10 +15,17 @@ namespace Signage.Networking.Messages;
 /// Network message synchronising secondary stripe colour and phosphor channels on tape strips and rolls.
 /// </summary>
 public sealed class TapeColorMessage : INetworkMessage {
-	public long ThingId;
-	public int SecondaryColorIndex = -1;
-	public byte PrimaryPhosphor;
-	public byte SecondaryPhosphor;
+	/// <summary>Reference ID of the target tape strip or roll.</summary>
+	public long ThingId { get; set; }
+
+	/// <summary>Secondary paint colour index (-1 for default).</summary>
+	public int SecondaryColorIndex { get; set; } = -1;
+
+	/// <summary>Primary photoluminescent paint variant.</summary>
+	public byte PrimaryPhosphor { get; set; }
+
+	/// <summary>Secondary photoluminescent paint variant.</summary>
+	public byte SecondaryPhosphor { get; set; }
 
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
@@ -36,10 +44,11 @@ public sealed class TapeColorMessage : INetworkMessage {
 	}
 
 	/// <inheritdoc />
-	public void Process(long hostId) {
-		Thing thing = Thing.Find<Thing>(ThingId);
-		ITapeColorChannels target = thing != null ? thing.GetComponent<ITapeColorChannels>() : null;
-		if (target == null) return;
+	public void Process(long clientId) {
+		if (!ThingLifetime.TryFindAlive(ThingId, out Thing thing)
+			|| !thing.TryGetComponent(out ITapeColorChannels target)) {
+			return;
+		}
 
 		int secIdx = target.SupportsSecondary ? SecondaryColorIndex : -1;
 		PhosphorColorId p1 = PhosphorPalette.Sanitize(PrimaryPhosphor);
@@ -54,7 +63,7 @@ public sealed class TapeColorMessage : INetworkMessage {
 			SecondaryColorIndex = secIdx;
 			PrimaryPhosphor = (byte)p1;
 			SecondaryPhosphor = (byte)p2;
-			this.SendAll(hostId);
+			this.SendAll(clientId);
 		}
 	}
 }

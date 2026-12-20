@@ -62,67 +62,65 @@ public static class ToolInteractionPatches {
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Labeller), nameof(Labeller.Rename))]
 	private static bool LabellerRenamePrefix(Labeller __instance, Thing thing) {
-		bool hasAuthority = __instance?.ParentSlot?.Parent != null && __instance.ParentSlot.Parent.HasAuthority;
+		bool canOpenUi = CanOpenLabellerUi(__instance);
 
-		if (thing is Structure structure) {
-			SignController sign = structure.GetComponent<SignController>();
-			if (sign != null) {
-				if (!hasAuthority || GameManager.IsBatchMode) {
-					return false;
-				}
-
-				bool backFace = sign.IsFlagSign && Camera.main != null
-					&& sign.IsLookingAtBackFace(Camera.main.transform.position);
-
-				if (sign.IsPictureSign) {
-					PicturePickerUI.OpenForSign(sign, backFace);
-					return false;
-				}
-				if (sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel) {
-					SignPickerUI.Open(sign, backFace);
-					return false;
-				}
-
-				// Plain 1x1 / 1x2 text signs: open UIKit's multi-line TextPromptModal
-				Labeller labeller = __instance;
-				TextPromptModal.Show(
-					"Sign Text",
-					structure.DisplayName ?? string.Empty,
-					submitted => {
-						if (structure == null) return;
-						if (GameManager.RunSimulation) {
-							Thing.RenameThing(structure.ReferenceId, submitted);
-						} else {
-							NetworkClient.RenameThing(structure.ReferenceId, submitted);
-						}
-						if (labeller != null) {
-							labeller.PlaySound(Labeller.LabelConfirmHash);
-						}
-					},
-					placeholder: "Enter sign text...",
-					multiLine: true,
-					characterLimit: 128,
-					owner: structure);
-				return false;
-			}
+		if (thing is Structure structure && structure.TryGetComponent(out SignController sign)) {
+			if (canOpenUi) OpenSignEditor(__instance, structure, sign);
+			return false;
 		}
-
 		if (thing is Door door && DoorLabelText.IsTwoSided(door)) {
-			if (!hasAuthority || GameManager.IsBatchMode) {
-				return false;
-			}
-			DoorLabelUI.Open(door, __instance);
+			if (canOpenUi) DoorLabelUI.Open(door, __instance);
 			return false;
 		}
-
 		if (thing is PictureFrame frame) {
-			if (!hasAuthority || GameManager.IsBatchMode) {
-				return false;
-			}
-			PicturePickerUI.OpenForFrame(frame);
+			if (canOpenUi) PicturePickerUI.OpenForFrame(frame);
 			return false;
 		}
-
 		return true;
+	}
+
+	private static bool CanOpenLabellerUi(Labeller labeller) =>
+		!GameManager.IsBatchMode
+		&& labeller != null
+		&& labeller.ParentSlot != null
+		&& labeller.ParentSlot.Parent != null
+		&& labeller.ParentSlot.Parent.HasAuthority;
+
+	private static void OpenSignEditor(Labeller labeller, Structure structure, SignController sign) {
+		bool backFace = sign.IsFlagSign && Camera.main != null
+			&& sign.IsLookingAtBackFace(Camera.main.transform.position);
+
+		if (sign.IsPictureSign) {
+			PicturePickerUI.OpenForSign(sign, backFace);
+			return;
+		}
+		if (sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel) {
+			SignPickerUI.Open(sign, backFace);
+			return;
+		}
+
+		ShowPlainSignTextPrompt(labeller, structure);
+	}
+
+	private static void ShowPlainSignTextPrompt(Labeller labeller, Structure structure) {
+		// Plain 1x1 / 1x2 text signs: open UIKit's multi-line TextPromptModal
+		TextPromptModal.Show(
+			"Sign Text",
+			structure.DisplayName ?? string.Empty,
+			submitted => {
+				if (structure == null) return;
+				if (GameManager.RunSimulation) {
+					Thing.RenameThing(structure.ReferenceId, submitted);
+				} else {
+					NetworkClient.RenameThing(structure.ReferenceId, submitted);
+				}
+				if (labeller != null) {
+					labeller.PlaySound(Labeller.LabelConfirmHash);
+				}
+			},
+			placeholder: "Enter sign text...",
+			multiLine: true,
+			characterLimit: 128,
+			owner: structure);
 	}
 }

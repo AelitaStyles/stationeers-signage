@@ -1,20 +1,16 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Text;
 using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Objects.Motherboards;
 using Assets.Scripts.Objects.Pipes;
-using Signage.Icons;
 using Signage.Signs;
 using Stationeers.ModKit;
 using Stationeers.UiKit;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Signage.Circuitboards;
 
@@ -23,43 +19,38 @@ namespace Signage.Circuitboards;
 /// triggered by a linked OccupancySensor, or opened via IC10 logic. Supports single-page
 /// notices, multi-page topic menus, lightweight markdown formatting, and an auto-return bar.
 /// </summary>
-public sealed partial class InfopointCircuitboard : CircuitboardBase {
+public sealed class InfopointCircuitboard : CircuitboardBase {
 	/// <summary>
 	/// Single topic page displayed by an Infopoint kiosk.
 	/// </summary>
 	public sealed class InfoPage {
-		public string Title = "Information";
-		public string Body = string.Empty;
+		public string Title { get; set; } = "Information";
+		public string Body { get; set; } = string.Empty;
 	}
 
-	private enum LiveViewState {
+	internal enum LiveViewState {
 		Idle,
 		Menu,
 		Page
 	}
 
-	private enum ConfigPageState {
-		Main,
-		EditPage,
-		Settings
-	}
-
-	private const int MaxPages = 8;
+	internal const int MaxPages = 8;
 	private const float ManualIdleReturnSeconds = 30f;
 	private const float SensorClearGraceSeconds = 4f;
 	private const float SensorPollInterval = 0.25f;
 
-	private static readonly Color KioskSurfaceColor = ScreenTheme.LcdBlack;
-
-	public string Title = "INFORMATION";
-	public int AccentColorIndex = TransitPalette.DefaultIndex;
-	public readonly List<InfoPage> Pages = new() {
+	private readonly List<InfoPage> _pages = new() {
 		new InfoPage {
 			Title = "Welcome",
 			Body = "# Station Information\n- Edit this page in config mode.\n- Add more pages to create a topic menu."
 		}
 	};
-	public readonly HashSet<long> LinkedSensorIds = new();
+	private readonly HashSet<long> _linkedSensorIds = new();
+
+	public string Title { get; set; } = "INFORMATION";
+	public int AccentColorIndex { get; set; } = TransitPalette.DefaultIndex;
+	public IReadOnlyList<InfoPage> Pages => _pages;
+	internal List<InfoPage> PageList => _pages;
 
 	// Live view state
 	private LiveViewState _liveState = LiveViewState.Idle;
@@ -68,6 +59,7 @@ public sealed partial class InfopointCircuitboard : CircuitboardBase {
 	private float _sensorClearedAt = -1f;
 	private float _nextSensorPollTime;
 	private readonly HashSet<long> _currentlyTriggeredSensors = new();
+	private bool _isWide;
 
 	// Live IC10 overrides & off-thread sensor event queue (safe for background-thread IC10/sensor callbacks)
 	private volatile bool _logicForceOpen;
@@ -77,65 +69,54 @@ public sealed partial class InfopointCircuitboard : CircuitboardBase {
 	private volatile bool _broadcastDirty;
 	private readonly ConcurrentQueue<(long SensorId, bool IsTriggered)> _pendingSensorEvents = new();
 
-	// Live screen widgets
-	private bool _isWide;
-	private ScreenKioskIdleView _idleView;
-	private Image _badgeCircle;
-	private RawImage _infoIcon;
-
-	private GameObject _menuView;
-	private TextMeshProUGUI _menuHeaderTitle;
-	private Image _menuAccentDivider;
-	private RectTransform _menuListContent;
-	private RectTransform _menuTimeoutFill;
-	private Image _menuTimeoutFillImage;
-
-	private GameObject _pageView;
-	private TextMeshProUGUI _pageHeaderTitle;
-	private Image _pageAccentDivider;
-	private ScrollRect _pageScroll;
-	private TextMeshProUGUI _bodyLabel;
-	private RectTransform _pageTimeoutFill;
-	private Image _pageTimeoutFillImage;
-
-	private GameObject _splitView;
-	private TextMeshProUGUI _splitHeaderTitle;
-	private Image _splitAccentDivider;
-	private RectTransform _splitMenuListContent;
-	private TextMeshProUGUI _splitPageTitle;
-	private ScrollRect _splitPageScroll;
-	private TextMeshProUGUI _splitBodyLabel;
-	private RectTransform _splitTimeoutFill;
-	private Image _splitTimeoutFillImage;
-
-	// Config screen pages & widgets
-	private GameObject _configMainPage;
-	private GameObject _configEditPage;
-	private GameObject _configSettingsPage;
-	private int _editingPageIndex;
-
-	private Button _titlePromptButton;
-	private RectTransform _pageListContent;
-	private Button _addPageButton;
-
-	private GameObject _editFormContainer;
-	private Button _deletePageButton;
-
-	private List<Image> _accentSwatches;
-	private RectTransform _sensorListContent;
+	private InfopointLiveScreen _liveScreen;
+	private InfopointConfigScreen _configScreen;
 
 	protected override ScreenScaleMode MainScaleMode => ScreenScaleMode.FitReference;
 	protected override float MainReferenceSize => 400f;
 
 	private Color AccentColor => TransitPalette.GetColor(AccentColorIndex);
+	private bool IsHeldOpenExternally => _currentlyTriggeredSensors.Count > 0 || _logicForceOpen || _logicPageOverride > 0;
 
-	private void EnsureAtLeastOnePage() {
-		if (Pages.Count == 0) {
-			Pages.Add(new InfoPage { Title = "Information", Body = string.Empty });
+	internal void EnsureAtLeastOnePage() {
+		if (_pages.Count == 0) {
+			_pages.Add(new InfoPage { Title = "Information", Body = string.Empty });
 		}
 	}
 
-	// --- Live Screen ---
+	internal void NotifyConfigMutated() {
+		ApplyVisualState();
+		BroadcastConfig();
+	}
+
+	internal void DeletePageAt(int index) {
+		_pages.RemoveAt(index);
+		_activePageIndex = Mathf.Clamp(_activePageIndex, 0, _pages.Count - 1);
+		NotifyConfigMutated();
+	}
+
+	internal bool IsSensorLinked(long sensorId) => _linkedSensorIds.Contains(sensorId);
+
+	internal void SetSensorLinked(OccupancySensor sensor, bool isOn) {
+		long id = sensor.ReferenceId;
+		if (isOn) {
+			_linkedSensorIds.Add(id);
+			if (sensor.IsTriggered) {
+				_currentlyTriggeredSensors.Add(id);
+				_sensorClearedAt = -1f;
+				OpenDefaultView();
+			}
+		} else {
+			_linkedSensorIds.Remove(id);
+			_currentlyTriggeredSensors.Remove(id);
+		}
+		BroadcastConfig();
+	}
+
+	internal List<OccupancySensor> FindNetworkSensors() =>
+		InfopointSensorLookup.Find(HostConsole);
+
+	// --- Screens ---
 
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		if (virtualSize.x <= 1f || virtualSize.y <= 1f) return;
@@ -147,171 +128,343 @@ public sealed partial class InfopointCircuitboard : CircuitboardBase {
 	}
 
 	protected override void BuildMainScreen(RectTransform viewport) {
-		var (stage, _) = ScreenBuilder.CreateRoundedSurface(viewport, KioskSurfaceColor, "InfoStage");
-
-		BuildIdleView(stage);
-		BuildMenuView(stage);
-		BuildPageView(stage);
-		BuildSplitView(stage);
-
+		_liveScreen = new InfopointLiveScreen(HandleManualOpen, HandleManualClose, HandlePageBack, HandleSelectTopic);
+		_liveScreen.Build(viewport, Title, AccentColor);
 		ApplyVisualState();
 	}
 
-	private void BuildIdleView(RectTransform stage) {
-		_idleView = ScreenKioskIdleView.Create(
-			stage,
-			Title,
-			HandleManualOpen,
-			accentColor: AccentColor,
-			badgeSprite: null
-		);
-
-		GameObject circleGo = UiPrimitives.CreateChild(_idleView.BadgeStage, "AccentCircle", typeof(RectTransform), typeof(Image));
-		RectTransform circleRt = circleGo.GetComponent<RectTransform>();
-		circleRt.anchorMin = new Vector2(0.14f, 0.14f);
-		circleRt.anchorMax = new Vector2(0.86f, 0.86f);
-		circleRt.offsetMin = Vector2.zero;
-		circleRt.offsetMax = Vector2.zero;
-		_badgeCircle = circleGo.GetComponent<Image>();
-		_badgeCircle.sprite = ScreenAssets.CircleFill;
-		_badgeCircle.color = AccentColor;
-		_badgeCircle.preserveAspect = true;
-		_badgeCircle.raycastTarget = false;
-
-		GameObject iconGo = UiPrimitives.CreateChild(circleGo.transform, "InfoIcon", typeof(RectTransform), typeof(RawImage));
-		RectTransform iconRt = iconGo.GetComponent<RectTransform>();
-		iconRt.anchorMin = new Vector2(0.18f, 0.18f);
-		iconRt.anchorMax = new Vector2(0.82f, 0.82f);
-		iconRt.offsetMin = Vector2.zero;
-		iconRt.offsetMax = Vector2.zero;
-		_infoIcon = iconGo.GetComponent<RawImage>();
-		_infoIcon.texture = IconRegistry.GetIconTexture(IconRegistry.InfoKey);
-		_infoIcon.color = ScreenTheme.GetContrastTextColor(AccentColor);
-		_infoIcon.raycastTarget = false;
+	protected override void BuildConfigScreen(RectTransform viewport) {
+		_configScreen = new InfopointConfigScreen(this);
+		_configScreen.Build(viewport);
 	}
 
-	private void BuildMenuView(RectTransform stage) {
-		_menuView = ScreenLayoutBuilder.CreateVerticalView(stage, "MenuView", new RectOffset(18, 18, 16, 12), spacing: 8f);
-
-		var (headerRow, headerLbl) = ScreenBuilder.CreateHeader(_menuView.transform, Title);
-		_menuHeaderTitle = headerLbl;
-		ScreenButtonBuilder.Create(headerRow.transform, "CLOSE", HandleManualClose, height: 28f, width: 78f, ScreenVariant.Neutral);
-
-		_menuAccentDivider = CreateAccentDivider(_menuView.transform);
-
-		var (_, listContent, _, _) = ScreenListBuilder.Create(
-			_menuView.transform, height: -1f, showFrame: false, autoHideStepButtons: true);
-		_menuListContent = listContent;
-
-		(_menuTimeoutFill, _menuTimeoutFillImage) = ScreenKioskIdleView.CreateTimeoutBar(_menuView.transform, AccentColor);
+	protected override void OnConfigViewportSizeChanged(Vector2 virtualSize) {
+		_configScreen?.RebuildPageList();
 	}
 
-	private void BuildPageView(RectTransform stage) {
-		_pageView = ScreenLayoutBuilder.CreateVerticalView(stage, "PageView", new RectOffset(18, 18, 16, 12), spacing: 8f);
-
-		var (headerRow, headerLbl) = ScreenBuilder.CreateHeader(_pageView.transform, Title);
-		_pageHeaderTitle = headerLbl;
-		ScreenButtonBuilder.Create(headerRow.transform, "BACK", HandlePageBack, height: 28f, width: 78f, ScreenVariant.Neutral);
-
-		_pageAccentDivider = CreateAccentDivider(_pageView.transform);
-
-		var (scroll, bodyScrollContent, _, _) = ScreenListBuilder.Create(
-			_pageView.transform, height: -1f, showFrame: false, autoHideStepButtons: true);
-		_pageScroll = scroll;
-		_bodyLabel = UiPrimitives.CreateLabel(bodyScrollContent, string.Empty, 17f, ScreenTheme.TextPrimary, FontStyles.Normal);
-		_bodyLabel.alignment = TextAlignmentOptions.TopLeft;
-		_bodyLabel.enableWordWrapping = true;
-		_bodyLabel.richText = true;
-		_bodyLabel.raycastTarget = false;
-
-		(_pageTimeoutFill, _pageTimeoutFillImage) = ScreenKioskIdleView.CreateTimeoutBar(_pageView.transform, AccentColor);
+	protected override void OnModeChanged(bool isNormal) {
+		if (!isNormal) {
+			_configScreen?.ShowMainPage();
+		}
 	}
 
-	private void BuildSplitView(RectTransform stage) {
-		_splitView = ScreenLayoutBuilder.CreateVerticalView(stage, "SplitView", new RectOffset(18, 18, 14, 12), spacing: 8f);
+	// --- Interaction, Presence & Animation ---
 
-		var (headerRow, headerLbl) = ScreenBuilder.CreateHeader(_splitView.transform, Title);
-		_splitHeaderTitle = headerLbl;
-		ScreenButtonBuilder.Create(headerRow.transform, "CLOSE", HandleManualClose, height: 28f, width: 78f, ScreenVariant.Neutral);
-
-		_splitAccentDivider = CreateAccentDivider(_splitView.transform);
-
-		GameObject bodyRow = UiPrimitives.CreateChild(_splitView.transform, "SplitBodyRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-		HorizontalLayoutGroup hlg = bodyRow.GetComponent<HorizontalLayoutGroup>();
-		hlg.spacing = 14f;
-		hlg.childAlignment = TextAnchor.UpperLeft;
-		hlg.childControlWidth = true;
-		hlg.childControlHeight = true;
-		hlg.childForceExpandWidth = false;
-		hlg.childForceExpandHeight = true;
-		LayoutElement bodyLe = bodyRow.GetComponent<LayoutElement>();
-		bodyLe.flexibleWidth = 1f;
-		bodyLe.flexibleHeight = 1f;
-
-		// Left topic sidebar
-		GameObject sidebar = UiPrimitives.CreateChild(bodyRow.transform, "Sidebar", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
-		VerticalLayoutGroup sideVlg = sidebar.GetComponent<VerticalLayoutGroup>();
-		sideVlg.spacing = 4f;
-		sideVlg.childControlWidth = true;
-		sideVlg.childControlHeight = true;
-		sideVlg.childForceExpandWidth = true;
-		sideVlg.childForceExpandHeight = false;
-		LayoutElement sideLe = sidebar.GetComponent<LayoutElement>();
-		sideLe.preferredWidth = 230f;
-		sideLe.minWidth = 180f;
-		sideLe.flexibleHeight = 1f;
-
-		var (_, sideListContent, _, _) = ScreenListBuilder.Create(
-			sidebar.transform, height: -1f, showFrame: false, autoHideStepButtons: true);
-		_splitMenuListContent = sideListContent;
-
-		// Subtle vertical separator
-		GameObject sep = UiPrimitives.CreateChild(bodyRow.transform, "SplitSeparator", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-		Image sepImg = sep.GetComponent<Image>();
-		sepImg.color = new Color(1f, 1f, 1f, 0.12f);
-		sepImg.raycastTarget = false;
-		LayoutElement sepLe = sep.GetComponent<LayoutElement>();
-		sepLe.preferredWidth = 2f;
-		sepLe.minWidth = 2f;
-		sepLe.flexibleHeight = 1f;
-
-		// Right Markdown content pane
-		GameObject contentPane = UiPrimitives.CreateChild(bodyRow.transform, "ContentPane", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
-		VerticalLayoutGroup paneVlg = contentPane.GetComponent<VerticalLayoutGroup>();
-		paneVlg.spacing = 6f;
-		paneVlg.childControlWidth = true;
-		paneVlg.childControlHeight = true;
-		paneVlg.childForceExpandWidth = true;
-		paneVlg.childForceExpandHeight = false;
-		LayoutElement paneLe = contentPane.GetComponent<LayoutElement>();
-		paneLe.flexibleWidth = 1f;
-		paneLe.flexibleHeight = 1f;
-
-		_splitPageTitle = UiPrimitives.CreateLabel(contentPane.transform, string.Empty, 20f, ScreenTheme.TextPrimary, FontStyles.Bold);
-		_splitPageTitle.alignment = TextAlignmentOptions.Left;
-		_splitPageTitle.enableWordWrapping = false;
-		_splitPageTitle.overflowMode = TextOverflowModes.Ellipsis;
-		_splitPageTitle.raycastTarget = false;
-		UiPrimitives.SetFixedHeight(_splitPageTitle.gameObject.AddComponent<LayoutElement>(), 26f, flexibleWidth: 1f);
-
-		var (splitScroll, splitScrollContent, _, _) = ScreenListBuilder.Create(
-			contentPane.transform, height: -1f, showFrame: false, autoHideStepButtons: true);
-		_splitPageScroll = splitScroll;
-		_splitBodyLabel = UiPrimitives.CreateLabel(splitScrollContent, string.Empty, 17f, ScreenTheme.TextPrimary, FontStyles.Normal);
-		_splitBodyLabel.alignment = TextAlignmentOptions.TopLeft;
-		_splitBodyLabel.enableWordWrapping = true;
-		_splitBodyLabel.richText = true;
-		_splitBodyLabel.raycastTarget = false;
-
-		(_splitTimeoutFill, _splitTimeoutFillImage) = ScreenKioskIdleView.CreateTimeoutBar(_splitView.transform, AccentColor);
+	public override void OnLinkedSensorTriggered(OccupancySensor sensor, bool isTriggered) {
+		if (ReferenceEquals(sensor, null)) return;
+		_pendingSensorEvents.Enqueue((sensor.ReferenceId, isTriggered));
 	}
 
-	private Image CreateAccentDivider(Transform parent) {
-		GameObject divider = UiPrimitives.CreateChild(parent, "AccentDivider", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
-		Image img = divider.GetComponent<Image>();
-		img.color = AccentColor;
-		img.raycastTarget = false;
-		UiPrimitives.SetFixedHeight(divider.GetComponent<LayoutElement>(), 3f, flexibleWidth: 1f);
-		return img;
+	private void Update() {
+		float now = Time.unscaledTime;
+		ProcessPendingMainThreadWork(now);
+
+		if (_linkedSensorIds.Count > 0 && now >= _nextSensorPollTime) {
+			_nextSensorPollTime = now + SensorPollInterval;
+			PollLinkedSensors(now);
+		}
+
+		bool visible = IsScreenVisibleToPlayer();
+		if (_liveState == LiveViewState.Idle) {
+			if (visible) _liveScreen?.AnimateIdle(now, AccentColor);
+			return;
+		}
+
+		UpdateOpenTimeout(now, visible);
+	}
+
+	private void ProcessPendingMainThreadWork(float now) {
+		DrainPendingSensorEvents(now);
+		if (_logicStateDirty) {
+			_logicStateDirty = false;
+			ApplyLogicStateToLiveView();
+			_visualDirty = true;
+		}
+		if (_broadcastDirty) {
+			_broadcastDirty = false;
+			BroadcastConfig();
+		}
+		if (_visualDirty) {
+			_visualDirty = false;
+			ApplyVisualState();
+		}
+	}
+
+	private void DrainPendingSensorEvents(float now) {
+		while (_pendingSensorEvents.TryDequeue(out var ev)) {
+			if (!_linkedSensorIds.Contains(ev.SensorId)) continue;
+			HandleSensorEvent(ev.SensorId, ev.IsTriggered, now);
+		}
+	}
+
+	private void HandleSensorEvent(long sensorId, bool isTriggered, float now) {
+		if (isTriggered) {
+			_currentlyTriggeredSensors.Add(sensorId);
+			_sensorClearedAt = -1f;
+			if (_liveState == LiveViewState.Idle) {
+				EnsureAtLeastOnePage();
+				_liveState = _pages.Count > 1 ? LiveViewState.Menu : LiveViewState.Page;
+				_activePageIndex = 0;
+				_visualDirty = true;
+			}
+			return;
+		}
+
+		_currentlyTriggeredSensors.Remove(sensorId);
+		if (_currentlyTriggeredSensors.Count == 0 && _liveState != LiveViewState.Idle) {
+			_sensorClearedAt = now;
+		}
+	}
+
+	private void UpdateOpenTimeout(float now, bool visible) {
+		if (IsHeldOpenExternally) {
+			if (visible) _liveScreen?.SetTimeoutProgress(1f);
+			return;
+		}
+
+		float remaining = _sensorClearedAt > 0f
+			? 1f - (now - _sensorClearedAt) / SensorClearGraceSeconds
+			: 1f - (now - _lastInteractionTime) / ManualIdleReturnSeconds;
+
+		if (remaining <= 0f) {
+			_liveState = LiveViewState.Idle;
+			_sensorClearedAt = -1f;
+			ApplyVisualState();
+			return;
+		}
+		if (visible) _liveScreen?.SetTimeoutProgress(remaining);
+	}
+
+	// OccupancySensor.SetMotherboards only runs on the host/server, so clients poll synced
+	// IsTriggered state directly to stay in lockstep in multiplayer.
+	private void PollLinkedSensors(float now) {
+		bool hadTriggered = _currentlyTriggeredSensors.Count > 0;
+		_currentlyTriggeredSensors.Clear();
+
+		List<OccupancySensor> sensors = FindNetworkSensors();
+		for (int i = 0; i < sensors.Count; i++) {
+			OccupancySensor sensor = sensors[i];
+			if (_linkedSensorIds.Contains(sensor.ReferenceId) && sensor.IsTriggered) {
+				_currentlyTriggeredSensors.Add(sensor.ReferenceId);
+			}
+		}
+
+		if (_currentlyTriggeredSensors.Count > 0) {
+			_sensorClearedAt = -1f;
+			if (_liveState == LiveViewState.Idle) {
+				OpenDefaultView();
+			}
+		} else if (hadTriggered && _liveState != LiveViewState.Idle) {
+			_sensorClearedAt = now;
+		}
+	}
+
+	private void OpenDefaultView() {
+		EnsureAtLeastOnePage();
+		_liveState = _pages.Count > 1 ? LiveViewState.Menu : LiveViewState.Page;
+		_activePageIndex = 0;
+		ApplyVisualState();
+	}
+
+	private void HandleManualOpen() {
+		_lastInteractionTime = Time.unscaledTime;
+		_sensorClearedAt = -1f;
+		OpenDefaultView();
+	}
+
+	private void HandleSelectTopic(int pageIndex) {
+		EnsureAtLeastOnePage();
+		_activePageIndex = Mathf.Clamp(pageIndex, 0, _pages.Count - 1);
+		_liveState = LiveViewState.Page;
+		_lastInteractionTime = Time.unscaledTime;
+		_sensorClearedAt = -1f;
+		ApplyVisualState();
+	}
+
+	private void HandlePageBack() {
+		_lastInteractionTime = Time.unscaledTime;
+		_sensorClearedAt = -1f;
+		_liveState = _pages.Count > 1 ? LiveViewState.Menu : LiveViewState.Idle;
+		ApplyVisualState();
+	}
+
+	private void HandleManualClose() {
+		_liveState = LiveViewState.Idle;
+		_sensorClearedAt = -1f;
+		ApplyVisualState();
+	}
+
+	private void ApplyVisualState() {
+		if (!ScreensBuilt || _liveScreen == null) return;
+		EnsureAtLeastOnePage();
+		if (_liveState == LiveViewState.Menu && _pages.Count <= 1) {
+			_liveState = LiveViewState.Page;
+		}
+		_activePageIndex = Mathf.Clamp(_activePageIndex, 0, _pages.Count - 1);
+		_liveScreen.ApplyVisualState(_liveState, _isWide, Title, AccentColor, _pages, _activePageIndex);
+	}
+
+	// --- IC10 direct Console logic ---
+
+	public override bool CanLogicRead(LogicType logicType) =>
+		logicType is LogicType.Setting or LogicType.Open or LogicType.Mode;
+
+	public override bool CanLogicWrite(LogicType logicType) =>
+		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode;
+
+	public override double GetLogicValue(LogicType logicType) {
+		if (logicType is LogicType.Setting or LogicType.Open) {
+			if (_logicForceOpen || _logicPageOverride > 0) return 1.0;
+			return _liveState != LiveViewState.Idle ? 1.0 : 0.0;
+		}
+		if (logicType == LogicType.Mode) {
+			int pageOverride = _logicPageOverride;
+			if (pageOverride > 0) return pageOverride;
+			return _liveState == LiveViewState.Page ? _activePageIndex + 1 : 0.0;
+		}
+		return 0.0;
+	}
+
+	public override bool SetLogicValue(LogicType logicType, double value) {
+		if (double.IsNaN(value) || double.IsInfinity(value)) return true;
+		int iv = ClampLogicToInt(value);
+
+		switch (logicType) {
+			case LogicType.Open:
+			case LogicType.Activate: {
+				bool wantOpen = iv > 0;
+				if (_logicForceOpen != wantOpen) {
+					_logicForceOpen = wantOpen;
+					_logicStateDirty = true;
+					_broadcastDirty = true;
+				}
+				return true;
+			}
+			case LogicType.Mode: {
+				int nextPage = iv <= 0 ? 0 : Mathf.Clamp(iv, 1, MaxPages);
+				if (_logicPageOverride != nextPage) {
+					_logicPageOverride = nextPage;
+					_logicStateDirty = true;
+					_broadcastDirty = true;
+				}
+				return true;
+			}
+			default:
+				return false;
+		}
+	}
+
+	private void ApplyLogicStateToLiveView() {
+		EnsureAtLeastOnePage();
+		int pageOverride = _logicPageOverride;
+		if (pageOverride > 0) {
+			int clamped = Mathf.Clamp(pageOverride, 1, _pages.Count);
+			_logicPageOverride = clamped;
+			_activePageIndex = clamped - 1;
+			_liveState = LiveViewState.Page;
+		} else if (_logicForceOpen) {
+			if (_liveState == LiveViewState.Idle) {
+				_liveState = _pages.Count > 1 ? LiveViewState.Menu : LiveViewState.Page;
+				_activePageIndex = 0;
+			}
+		} else if (!IsHeldOpenExternally && _liveState != LiveViewState.Idle) {
+			_liveState = LiveViewState.Idle;
+		}
+	}
+
+	// --- Save / Sync ---
+
+	public override void RefreshAfterExternalUpdate() {
+		ApplyVisualState();
+		_configScreen?.RefreshAfterExternalUpdate(IsNormalMode);
+	}
+
+	public override string SerializePayload() {
+		EnsureAtLeastOnePage();
+		return InfopointPayloadCodec.Serialize(this, _linkedSensorIds, _logicForceOpen, _logicPageOverride);
+	}
+
+	public override void DeserializeClientPayload(string payload, long senderHostId = -1) {
+		bool savedForceOpen = _logicForceOpen;
+		int savedPageOverride = _logicPageOverride;
+		DeserializePayload(payload);
+		_logicForceOpen = savedForceOpen;
+		_logicPageOverride = savedPageOverride;
+		ApplyLogicStateToLiveView();
+	}
+
+	public override void DeserializePayload(string payload) {
+		if (!InfopointPayloadCodec.TryDeserialize(payload, this, _linkedSensorIds, out bool forceOpen, out int pageOverride)) {
+			return;
+		}
+		_logicForceOpen = forceOpen;
+		_logicPageOverride = pageOverride;
+		ApplyLogicStateToLiveView();
+	}
+}
+
+/// <summary>Serialises and deserialises <see cref="InfopointCircuitboard"/> payloads.</summary>
+internal static class InfopointPayloadCodec {
+	internal static string Serialize(InfopointCircuitboard board, HashSet<long> sensorIds, bool forceOpen, int pageOverride) {
+		string sensors = string.Join(",", sensorIds);
+		StringBuilder pagesSb = new();
+		for (int i = 0; i < board.PageList.Count; i++) {
+			if (i > 0) pagesSb.Append(';');
+			pagesSb.Append(PayloadEncoding.Encode(board.PageList[i].Title ?? string.Empty))
+				.Append(':')
+				.Append(PayloadEncoding.Encode(board.PageList[i].Body ?? string.Empty));
+		}
+		return $"INFO1|{board.AccentColorIndex}|{PayloadEncoding.Encode(board.Title)}|{sensors}|{pagesSb}|{(forceOpen ? 1 : 0)}|{pageOverride}";
+	}
+
+	internal static bool TryDeserialize(
+		string payload,
+		InfopointCircuitboard board,
+		HashSet<long> sensorIds,
+		out bool forceOpen,
+		out int pageOverride
+	) {
+		forceOpen = false;
+		pageOverride = 0;
+		if (string.IsNullOrEmpty(payload)) return false;
+		string[] parts = payload.Split('|');
+		if (parts.Length < 7 || parts[0] != "INFO1") return false;
+
+		if (int.TryParse(parts[1], out int accent)) {
+			board.AccentColorIndex = TransitPalette.IsValid(accent) ? accent : TransitPalette.DefaultIndex;
+		}
+		board.Title = PayloadEncoding.Decode(parts[2], "INFORMATION");
+		ParseSensors(parts[3], sensorIds);
+		ParsePages(parts[4], board);
+
+		forceOpen = parts[5] == "1";
+		if (int.TryParse(parts[6], out int lo)) {
+			pageOverride = lo <= 0 ? 0 : Mathf.Clamp(lo, 1, board.PageList.Count);
+		}
+		return true;
+	}
+
+	private static void ParsePages(string raw, InfopointCircuitboard board) {
+		board.PageList.Clear();
+		if (!string.IsNullOrEmpty(raw)) {
+			foreach (string tok in raw.Split(';')) {
+				if (board.PageList.Count >= InfopointCircuitboard.MaxPages) break;
+				int sep = tok.IndexOf(':');
+				if (sep < 0) continue;
+				board.PageList.Add(new InfopointCircuitboard.InfoPage {
+					Title = PayloadEncoding.Decode(tok.Substring(0, sep), "Information"),
+					Body = PayloadEncoding.Decode(tok.Substring(sep + 1))
+				});
+			}
+		}
+		board.EnsureAtLeastOnePage();
+	}
+
+	private static void ParseSensors(string raw, HashSet<long> sensorIds) {
+		sensorIds.Clear();
+		if (string.IsNullOrEmpty(raw)) return;
+		foreach (string tok in raw.Split(',')) {
+			if (long.TryParse(tok, out long id)) sensorIds.Add(id);
+		}
 	}
 }

@@ -26,47 +26,47 @@ public static class MonorailTopologyReader {
 	/// Snapshot of a single Mon-O-Rail station stop along a route.
 	/// </summary>
 	public sealed class StationStopInfo {
-		public long ReferenceId;
-		public string Name = string.Empty;
-		public Vector3 WorldPosition;
-		public int RouteJunctionIndex;
-		public float RouteDistance;
+		public long ReferenceId { get; set; }
+		public string Name { get; set; } = string.Empty;
+		public Vector3 WorldPosition { get; set; }
+		public int RouteJunctionIndex { get; set; }
+		public float RouteDistance { get; set; }
 		/// <summary>Underlying Mon-O-Rail <c>ITrainJunction</c> object for native targeting/parked queries.</summary>
-		public object JunctionObject;
+		public object JunctionObject { get; set; }
 	}
 
 	/// <summary>
 	/// Live inbound train arrival estimate for a specific Mon-O-Rail station stop.
 	/// </summary>
 	public sealed class InboundArrivalInfo {
-		public long StationReferenceId;
-		public long TrainId;
-		public string TrainName = string.Empty;
-		public double EtaSeconds;
-		public bool IsBoarding;
+		public long StationReferenceId { get; set; }
+		public long TrainId { get; set; }
+		public string TrainName { get; set; } = string.Empty;
+		public double EtaSeconds { get; set; }
+		public bool IsBoarding { get; set; }
 	}
 
 	/// <summary>
 	/// Snapshot of a configured Mon-O-Rail route and its ordered station stops.
 	/// </summary>
 	public sealed class RouteInfo {
-		public long RouteId;
-		public bool Looping;
-		public float TotalDistance;
-		public readonly List<StationStopInfo> Stops = new();
+		public long RouteId { get; set; }
+		public bool Looping { get; set; }
+		public float TotalDistance { get; set; }
+		public List<StationStopInfo> Stops { get; } = new();
 	}
 
 	/// <summary>
 	/// Live world position, speed, and destination telemetry for an active Mon-O-Rail train consist.
 	/// </summary>
 	public sealed class LiveTrainInfo {
-		public long TrainId;
-		public string TrainName = string.Empty;
-		public long RouteId;
-		public Vector3 WorldPosition;
-		public float SpeedMetersPerSec;
-		public int TargetJunctionIndex;
-		public string TargetStationName = string.Empty;
+		public long TrainId { get; set; }
+		public string TrainName { get; set; } = string.Empty;
+		public long RouteId { get; set; }
+		public Vector3 WorldPosition { get; set; }
+		public float SpeedMetersPerSec { get; set; }
+		public int TargetJunctionIndex { get; set; }
+		public string TargetStationName { get; set; } = string.Empty;
 	}
 
 	private static bool _resolved;
@@ -145,37 +145,8 @@ public static class MonorailTopologyReader {
 			if (_routesField.GetValue(null) is not IEnumerable routes) return results;
 
 			foreach (object routeObj in routes) {
-				if (routeObj == null) continue;
-				RouteInfo info = new() {
-					RouteId = _routeIdProp != null ? Convert.ToInt64(_routeIdProp.GetValue(routeObj)) : 0L,
-					Looping = _routeLoopingProp != null && Convert.ToBoolean(_routeLoopingProp.GetValue(routeObj)),
-					TotalDistance = _routeTotalDistProp != null ? Convert.ToSingle(_routeTotalDistProp.GetValue(routeObj)) : 0f
-				};
-
-				if (_routeJunctionsProp?.GetValue(routeObj) is IEnumerable junctions) {
-					foreach (object rj in junctions) {
-						if (rj == null) continue;
-						long refId = _rjRefIdField != null ? Convert.ToInt64(_rjRefIdField.GetValue(rj)) : 0L;
-						object juncObj = _rjJunctionField?.GetValue(rj);
-						Thing thing = juncObj as Thing;
-						if (!thing.IsAlive()) continue;
-
-						string name = !string.IsNullOrWhiteSpace(thing.CustomName)
-							? thing.CustomName
-							: (!string.IsNullOrWhiteSpace(thing.DisplayName) ? thing.DisplayName : $"Station {refId}");
-
-						info.Stops.Add(new StationStopInfo {
-							ReferenceId = refId != 0L ? refId : thing.ReferenceId,
-							Name = name,
-							WorldPosition = thing.transform.position,
-							RouteJunctionIndex = _rjRouteIdxField != null ? Convert.ToInt32(_rjRouteIdxField.GetValue(rj)) : info.Stops.Count,
-							RouteDistance = _rjRouteDistField != null ? Convert.ToSingle(_rjRouteDistField.GetValue(rj)) : 0f,
-							JunctionObject = juncObj
-						});
-					}
-				}
-
-				if (info.Stops.Count > 0) {
+				RouteInfo info = ReadSingleRoute(routeObj);
+				if (info != null && info.Stops.Count > 0) {
 					results.Add(info);
 				}
 			}
@@ -184,6 +155,46 @@ public static class MonorailTopologyReader {
 		}
 
 		return results;
+	}
+
+	private static RouteInfo ReadSingleRoute(object routeObj) {
+		if (routeObj == null) return null;
+
+		RouteInfo info = new() {
+			RouteId = _routeIdProp != null ? Convert.ToInt64(_routeIdProp.GetValue(routeObj)) : 0L,
+			Looping = _routeLoopingProp != null && Convert.ToBoolean(_routeLoopingProp.GetValue(routeObj)),
+			TotalDistance = _routeTotalDistProp != null ? Convert.ToSingle(_routeTotalDistProp.GetValue(routeObj)) : 0f
+		};
+
+		if (_routeJunctionsProp?.GetValue(routeObj) is not IEnumerable junctions) return info;
+
+		foreach (object rj in junctions) {
+			StationStopInfo stop = ReadRouteStop(rj, info.Stops.Count);
+			if (stop != null) info.Stops.Add(stop);
+		}
+		return info;
+	}
+
+	private static StationStopInfo ReadRouteStop(object rj, int fallbackIndex) {
+		if (rj == null) return null;
+		long refId = _rjRefIdField != null ? Convert.ToInt64(_rjRefIdField.GetValue(rj)) : 0L;
+		object juncObj = _rjJunctionField?.GetValue(rj);
+		if (juncObj is not Thing thing || !thing.IsAlive()) return null;
+
+		return new StationStopInfo {
+			ReferenceId = refId != 0L ? refId : thing.ReferenceId,
+			Name = ResolveThingLabel(thing, $"Station {refId}"),
+			WorldPosition = thing.transform.position,
+			RouteJunctionIndex = _rjRouteIdxField != null ? Convert.ToInt32(_rjRouteIdxField.GetValue(rj)) : fallbackIndex,
+			RouteDistance = _rjRouteDistField != null ? Convert.ToSingle(_rjRouteDistField.GetValue(rj)) : 0f,
+			JunctionObject = juncObj
+		};
+	}
+
+	private static string ResolveThingLabel(Thing thing, string fallback) {
+		if (!string.IsNullOrWhiteSpace(thing.CustomName)) return thing.CustomName.Trim();
+		if (!string.IsNullOrWhiteSpace(thing.DisplayName)) return thing.DisplayName.Trim();
+		return fallback;
 	}
 
 	/// <summary>
@@ -198,53 +209,60 @@ public static class MonorailTopologyReader {
 			HashSet<long> seenTrainIds = new();
 
 			foreach (object net in networks) {
-				if (net == null) continue;
-				if (_dockListField.GetValue(net) is not IEnumerable docks) continue;
-
-				foreach (object dockObj in docks) {
-					if (dockObj is not Thing dockThing || !dockThing.IsAlive()) continue;
-					if (!seenTrainIds.Add(dockThing.ReferenceId)) continue;
-
-					object moveNet = _dockMovementNetProp?.GetValue(dockObj) ?? net;
-					long routeId = 0L;
-					if (moveNet != null && _getRouteMethod != null) {
-						object routeObj = _getRouteMethod.Invoke(null, new[] { moveNet });
-						if (routeObj != null && _routeIdProp != null) {
-							routeId = Convert.ToInt64(_routeIdProp.GetValue(routeObj));
-						}
-					}
-
-					float speed = 0f;
-					if (_dockComputeSpeedMethod != null) {
-						speed = Mathf.Abs(Convert.ToSingle(_dockComputeSpeedMethod.Invoke(dockObj, null)));
-					}
-
-					int targetIdx = _dockTargetIdxProp != null ? Convert.ToInt32(_dockTargetIdxProp.GetValue(dockObj)) : -1;
-					string targetName = _dockTargetNameProp?.GetValue(dockObj) as string ?? string.Empty;
-
-					// TrainDock itself stays static at the dock structure; the moving train's actual
-					// world position is tracked in TrainDock.TrainWorldPosition (network-synced).
-					Vector3 worldPos = dockThing.transform.position;
-					if (_dockTrainWorldPosProp != null && _dockTrainWorldPosProp.GetValue(dockObj) is Vector3 livePos && livePos.sqrMagnitude > 0.001f) {
-						worldPos = livePos;
-					}
-
-					results.Add(new LiveTrainInfo {
-						TrainId = dockThing.ReferenceId,
-						TrainName = !string.IsNullOrWhiteSpace(dockThing.CustomName) ? dockThing.CustomName : dockThing.DisplayName,
-						RouteId = routeId,
-						WorldPosition = worldPos,
-						SpeedMetersPerSec = speed,
-						TargetJunctionIndex = targetIdx,
-						TargetStationName = targetName
-					});
-				}
+				CollectLiveTrainsFromNetwork(net, seenTrainIds, results);
 			}
 		} catch (Exception ex) {
 			SignagePlugin.Log?.LogWarning($"MonorailTopologyReader.ReadLiveTrains failed: {ex.Message}");
 		}
 
 		return results;
+	}
+
+	private static void CollectLiveTrainsFromNetwork(object net, HashSet<long> seenTrainIds, List<LiveTrainInfo> results) {
+		if (net == null || _dockListField.GetValue(net) is not IEnumerable docks) return;
+
+		foreach (object dockObj in docks) {
+			if (dockObj is not Thing dockThing || !dockThing.IsAlive()) continue;
+			if (!seenTrainIds.Add(dockThing.ReferenceId)) continue;
+			results.Add(ReadLiveTrain(dockObj, dockThing, net));
+		}
+	}
+
+	private static LiveTrainInfo ReadLiveTrain(object dockObj, Thing dockThing, object fallbackNet) {
+		object moveNet = _dockMovementNetProp?.GetValue(dockObj) ?? fallbackNet;
+		long routeId = ResolveRouteId(moveNet);
+		float speed = _dockComputeSpeedMethod != null
+			? Mathf.Abs(Convert.ToSingle(_dockComputeSpeedMethod.Invoke(dockObj, null)))
+			: 0f;
+		int targetIdx = _dockTargetIdxProp != null ? Convert.ToInt32(_dockTargetIdxProp.GetValue(dockObj)) : -1;
+		string targetName = _dockTargetNameProp?.GetValue(dockObj) as string ?? string.Empty;
+
+		return new LiveTrainInfo {
+			TrainId = dockThing.ReferenceId,
+			TrainName = ResolveThingLabel(dockThing, "Train"),
+			RouteId = routeId,
+			WorldPosition = ResolveTrainWorldPosition(dockObj, dockThing),
+			SpeedMetersPerSec = speed,
+			TargetJunctionIndex = targetIdx,
+			TargetStationName = targetName
+		};
+	}
+
+	private static long ResolveRouteId(object moveNet) {
+		if (moveNet == null || _getRouteMethod == null || _routeIdProp == null) return 0L;
+		object routeObj = _getRouteMethod.Invoke(null, new[] { moveNet });
+		return routeObj != null ? Convert.ToInt64(_routeIdProp.GetValue(routeObj)) : 0L;
+	}
+
+	private static Vector3 ResolveTrainWorldPosition(object dockObj, Thing dockThing) {
+		// TrainDock itself stays static at the dock structure; the moving train's actual
+		// world position is tracked in TrainDock.TrainWorldPosition (network-synced).
+		if (_dockTrainWorldPosProp != null
+			&& _dockTrainWorldPosProp.GetValue(dockObj) is Vector3 livePos
+			&& livePos.sqrMagnitude > 0.001f) {
+			return livePos;
+		}
+		return dockThing.transform.position;
 	}
 
 	/// <summary>
@@ -260,9 +278,7 @@ public static class MonorailTopologyReader {
 	/// </summary>
 	public static List<InboundArrivalInfo> ReadInboundArrivals(IReadOnlyDictionary<long, object> watchedJunctions) {
 		List<InboundArrivalInfo> results = new();
-		if (watchedJunctions == null || watchedJunctions.Count == 0) return results;
-		if (!EnsureResolved() || _allNetworksField == null || _dockListField == null) return results;
-		if (_dockIsTargetingJunctionMethod == null || _dockIsParkedAtJunctionMethod == null) return results;
+		if (watchedJunctions == null || watchedJunctions.Count == 0 || !CanReadArrivals()) return results;
 
 		try {
 			if (_allNetworksField.GetValue(null) is not IEnumerable networks) return results;
@@ -270,53 +286,86 @@ public static class MonorailTopologyReader {
 			object[] juncArgs = new object[1];
 
 			foreach (object net in networks) {
-				if (net == null) continue;
-				if (_dockListField.GetValue(net) is not IEnumerable docks) continue;
-
-				foreach (object dockObj in docks) {
-					if (dockObj is not Device dockDevice || !dockDevice.IsAlive()) continue;
-					if (!seenTrainIds.Add(dockDevice.ReferenceId)) continue;
-
-					double etaSec = dockDevice.GetLogicValue(TrainEtaLogicType);
-					bool isIdle = _dockIsIdleProp != null && Convert.ToBoolean(_dockIsIdleProp.GetValue(dockObj));
-					string trainName = !string.IsNullOrWhiteSpace(dockDevice.CustomName)
-						? dockDevice.CustomName.Trim()
-						: (!string.IsNullOrWhiteSpace(dockDevice.DisplayName) ? dockDevice.DisplayName.Trim() : "Train");
-
-					foreach (var kv in watchedJunctions) {
-						object juncObj = kv.Value;
-						if (!IsJunctionAlive(juncObj)) continue;
-
-						juncArgs[0] = juncObj;
-						if (!Convert.ToBoolean(_dockIsTargetingJunctionMethod.Invoke(dockObj, juncArgs))) {
-							continue;
-						}
-
-						bool isParked = Convert.ToBoolean(_dockIsParkedAtJunctionMethod.Invoke(dockObj, juncArgs));
-						if ((etaSec <= 0.1 || isIdle) && isParked) {
-							results.Add(new InboundArrivalInfo {
-								StationReferenceId = kv.Key,
-								TrainId = dockDevice.ReferenceId,
-								TrainName = trainName,
-								EtaSeconds = 0.0,
-								IsBoarding = true
-							});
-						} else if (etaSec > 0.1 && (!isParked || etaSec >= 45.0)) {
-							results.Add(new InboundArrivalInfo {
-								StationReferenceId = kv.Key,
-								TrainId = dockDevice.ReferenceId,
-								TrainName = trainName,
-								EtaSeconds = etaSec,
-								IsBoarding = false
-							});
-						}
-					}
-				}
+				CollectArrivalsFromNetwork(net, watchedJunctions, seenTrainIds, juncArgs, results);
 			}
 		} catch (Exception ex) {
 			SignagePlugin.Log?.LogWarning($"MonorailTopologyReader.ReadInboundArrivals failed: {ex.Message}");
 		}
 
 		return results;
+	}
+
+	private static bool CanReadArrivals() =>
+		EnsureResolved()
+		&& _allNetworksField != null
+		&& _dockListField != null
+		&& _dockIsTargetingJunctionMethod != null
+		&& _dockIsParkedAtJunctionMethod != null;
+
+	private static void CollectArrivalsFromNetwork(
+		object net,
+		IReadOnlyDictionary<long, object> watchedJunctions,
+		HashSet<long> seenTrainIds,
+		object[] juncArgs,
+		List<InboundArrivalInfo> results
+	) {
+		if (net == null || _dockListField.GetValue(net) is not IEnumerable docks) return;
+
+		foreach (object dockObj in docks) {
+			if (dockObj is not Device dockDevice || !dockDevice.IsAlive()) continue;
+			if (!seenTrainIds.Add(dockDevice.ReferenceId)) continue;
+			CollectArrivalsForDock(dockObj, dockDevice, watchedJunctions, juncArgs, results);
+		}
+	}
+
+	private static void CollectArrivalsForDock(
+		object dockObj,
+		Device dockDevice,
+		IReadOnlyDictionary<long, object> watchedJunctions,
+		object[] juncArgs,
+		List<InboundArrivalInfo> results
+	) {
+		double etaSec = dockDevice.GetLogicValue(TrainEtaLogicType);
+		bool isIdle = _dockIsIdleProp != null && Convert.ToBoolean(_dockIsIdleProp.GetValue(dockObj));
+		string trainName = ResolveThingLabel(dockDevice, "Train");
+
+		foreach (var kv in watchedJunctions) {
+			TryAddArrivalForJunction(dockObj, dockDevice, kv.Key, kv.Value, etaSec, isIdle, trainName, juncArgs, results);
+		}
+	}
+
+	private static void TryAddArrivalForJunction(
+		object dockObj,
+		Device dockDevice,
+		long stationId,
+		object junction,
+		double etaSec,
+		bool isIdle,
+		string trainName,
+		object[] juncArgs,
+		List<InboundArrivalInfo> results
+	) {
+		if (!IsJunctionAlive(junction)) return;
+		juncArgs[0] = junction;
+		if (!Convert.ToBoolean(_dockIsTargetingJunctionMethod.Invoke(dockObj, juncArgs))) return;
+
+		bool isParked = Convert.ToBoolean(_dockIsParkedAtJunctionMethod.Invoke(dockObj, juncArgs));
+		if ((etaSec <= 0.1 || isIdle) && isParked) {
+			results.Add(new InboundArrivalInfo {
+				StationReferenceId = stationId,
+				TrainId = dockDevice.ReferenceId,
+				TrainName = trainName,
+				EtaSeconds = 0.0,
+				IsBoarding = true
+			});
+		} else if (etaSec > 0.1 && (!isParked || etaSec >= 45.0)) {
+			results.Add(new InboundArrivalInfo {
+				StationReferenceId = stationId,
+				TrainId = dockDevice.ReferenceId,
+				TrainName = trainName,
+				EtaSeconds = etaSec,
+				IsBoarding = false
+			});
+		}
 	}
 }

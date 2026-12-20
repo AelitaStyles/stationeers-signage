@@ -34,6 +34,60 @@ public static class PhosphorPaintPatches {
 		return supportsPhosphor;
 	}
 
+	private readonly struct PaintRequest {
+		public readonly SignController Sign;
+		public readonly ITapeColorChannels Tape;
+		public readonly bool SupportsSecondary;
+		public readonly SprayCan SecondaryCan;
+		public readonly PhosphorColorId DesiredP1;
+		public readonly PhosphorColorId DesiredP2;
+		public readonly int DesiredPrimarySwatch;
+		public readonly int DesiredSecondarySwatch;
+		public readonly int CurrentPrimarySwatch;
+		public readonly int CurrentSecondarySwatch;
+		public readonly PhosphorColorId CurrentP1;
+		public readonly PhosphorColorId CurrentP2;
+
+		public PaintRequest(
+			Thing target,
+			SignController sign,
+			ITapeColorChannels tape,
+			bool supportsSecondary,
+			SprayCan primaryCan,
+			SprayCan secondaryCan,
+			PhosphorSprayCan primaryPhosphorCan,
+			PhosphorSprayCan secondaryPhosphorCan
+		) {
+			Sign = sign;
+			Tape = tape;
+			SupportsSecondary = supportsSecondary;
+			SecondaryCan = secondaryCan;
+			DesiredP1 = ResolveDesiredPhosphor(primaryCan, primaryPhosphorCan);
+			DesiredP2 = supportsSecondary ? ResolveDesiredPhosphor(secondaryCan, secondaryPhosphorCan) : PhosphorColorId.None;
+			DesiredPrimarySwatch = DesiredP1 == PhosphorColorId.None ? GetCanSwatchIndex(primaryCan) : -1;
+			DesiredSecondarySwatch = supportsSecondary && DesiredP2 == PhosphorColorId.None ? GetCanSwatchIndex(secondaryCan) : -1;
+			CurrentPrimarySwatch = TextureUtility.GetCustomColorIndex(target);
+			CurrentSecondarySwatch = sign != null ? sign.SecondaryColorIndex : tape.SecondaryColorIndex;
+			CurrentP1 = sign != null ? sign.PrimaryPhosphor : tape.PrimaryPhosphor;
+			CurrentP2 = sign != null ? sign.SecondaryPhosphor : tape.SecondaryPhosphor;
+		}
+
+		private static PhosphorColorId ResolveDesiredPhosphor(SprayCan can, PhosphorSprayCan phosphor) =>
+			phosphor != null && !can.IsEmpty ? phosphor.PhosphorId : PhosphorColorId.None;
+
+		public bool CurrentlyHasPhosphor => CurrentP1 != PhosphorColorId.None || CurrentP2 != PhosphorColorId.None;
+
+		public bool PrimaryMatches => DesiredP1 != PhosphorColorId.None
+			? CurrentP1 == DesiredP1
+			: CurrentP1 == PhosphorColorId.None && CurrentPrimarySwatch == DesiredPrimarySwatch;
+
+		public bool SecondaryMatches => !SupportsSecondary || (
+			DesiredP2 != PhosphorColorId.None
+				? CurrentP2 == DesiredP2
+				: CurrentP2 == PhosphorColorId.None && CurrentSecondarySwatch == DesiredSecondarySwatch
+		);
+	}
+
 	[HarmonyPrefix]
 	[HarmonyBefore(SprayerMkIICompat.SprayerMkIIGuid)]
 	[HarmonyPatch(typeof(Thing), nameof(Thing.AttackWith))]
@@ -46,116 +100,109 @@ public static class PhosphorPaintPatches {
 	) {
 		__state = false;
 #pragma warning disable Harmony003
-		if (attack.SourceItem is not ISprayer sprayer) {
-			return true;
-		}
-		if (!SprayerMkIICompat.TryGetSprayCans(attack.SourceItem, out SprayCan primaryCan, out SprayCan secondaryCan)) {
+		if (attack.SourceItem is not ISprayer sprayer
+			|| !SprayerMkIICompat.TryGetSprayCans(attack.SourceItem, out SprayCan primaryCan, out SprayCan secondaryCan)) {
 			return true;
 		}
 
-		PhosphorSprayCan primaryPhosphorCan = primaryCan != null ? primaryCan.GetComponent<PhosphorSprayCan>() : null;
-		PhosphorSprayCan secondaryPhosphorCan = secondaryCan != null ? secondaryCan.GetComponent<PhosphorSprayCan>() : null;
+		PhosphorSprayCan primaryPhosphorCan = GetPhosphorComponent(primaryCan);
+		PhosphorSprayCan secondaryPhosphorCan = GetPhosphorComponent(secondaryCan);
 		bool usesAnyPhosphorCan = primaryPhosphorCan != null || secondaryPhosphorCan != null;
 
 		ResolvePaintTarget(__instance, out SignController sign, out ITapeColorChannels tape, out bool supportsPhosphor, out bool supportsSecondary);
 
 		if (usesAnyPhosphorCan && !supportsPhosphor) {
-			Thing.DelayedActionInstance blocked = new() {
-				Duration = sprayer.TimeToUse(),
-				ActionMessage = ActionStrings.Paint
-			};
-			__result = blocked.Fail(PhosphorUnsupportedMessage);
+			__result = CreateBlockedPhosphorAction(sprayer);
 			__state = true;
 			return false;
 		}
 
-		if (sign == null && tape == null) {
-			return true;
-		}
+		if (sign == null && tape == null) return true;
 
-		PhosphorColorId desiredP1 = (primaryPhosphorCan != null && !primaryCan.IsEmpty)
-			? primaryPhosphorCan.PhosphorId
-			: PhosphorColorId.None;
-		PhosphorColorId desiredP2 = (supportsSecondary && secondaryPhosphorCan != null && !secondaryCan.IsEmpty)
-			? secondaryPhosphorCan.PhosphorId
-			: PhosphorColorId.None;
-
-		int desiredPrimarySwatch = desiredP1 == PhosphorColorId.None ? GetCanSwatchIndex(primaryCan) : -1;
-		int desiredSecondarySwatch = (supportsSecondary && desiredP2 == PhosphorColorId.None) ? GetCanSwatchIndex(secondaryCan) : -1;
-
-		int currentPrimarySwatch = TextureUtility.GetCustomColorIndex(__instance);
-		int currentSecondarySwatch = sign != null ? sign.SecondaryColorIndex : tape.SecondaryColorIndex;
-		PhosphorColorId currentP1 = sign != null ? sign.PrimaryPhosphor : tape.PrimaryPhosphor;
-		PhosphorColorId currentP2 = sign != null ? sign.SecondaryPhosphor : tape.SecondaryPhosphor;
-
-		bool currentlyHasPhosphor = currentP1 != PhosphorColorId.None || currentP2 != PhosphorColorId.None;
-		Material paintMat = sprayer.GetPaintMaterial();
-		bool sameVanillaPrimary = paintMat != null && (
-			(__instance.CustomColor?.Normal != null && __instance.CustomColor.Normal == paintMat)
-			|| (__instance.CustomColor?.Normal == null && __instance.PaintableMaterial == paintMat)
-		);
-
-		bool mustIntercept = usesAnyPhosphorCan
-			|| currentlyHasPhosphor
-			|| tape != null
-			|| (sign != null && sign.IsStripLabel && !__instance.IsPaintable)
-			|| (sameVanillaPrimary && supportsSecondary && currentSecondarySwatch != desiredSecondarySwatch);
-
-		if (!mustIntercept) {
-			return true;
-		}
+		PaintRequest req = new(__instance, sign, tape, supportsSecondary, primaryCan, secondaryCan, primaryPhosphorCan, secondaryPhosphorCan);
+		if (!ShouldInterceptPaint(__instance, sprayer, usesAnyPhosphorCan, req)) return true;
 
 		__state = true;
+		__result = ExecuteInterceptedPaint(__instance, attack.SourceItem, sprayer, req, doAction);
+		return false;
+#pragma warning restore Harmony003
+	}
 
+	private static PhosphorSprayCan GetPhosphorComponent(SprayCan can) =>
+		can != null ? can.GetComponent<PhosphorSprayCan>() : null;
+
+	private static Thing.DelayedActionInstance CreateBlockedPhosphorAction(ISprayer sprayer) =>
+		new Thing.DelayedActionInstance {
+			Duration = sprayer.TimeToUse(),
+			ActionMessage = ActionStrings.Paint
+		}.Fail(PhosphorUnsupportedMessage);
+
+	private static bool ShouldInterceptPaint(Thing target, ISprayer sprayer, bool usesAnyPhosphorCan, in PaintRequest req) {
+		if (usesAnyPhosphorCan || req.CurrentlyHasPhosphor || req.Tape != null) return true;
+		if (req.Sign != null && req.Sign.IsStripLabel && !target.IsPaintable) return true;
+		return IsSameVanillaPrimary(target, sprayer) && req.SupportsSecondary && req.CurrentSecondarySwatch != req.DesiredSecondarySwatch;
+	}
+
+	private static bool IsSameVanillaPrimary(Thing target, ISprayer sprayer) {
+		Material paintMat = sprayer.GetPaintMaterial();
+		if (paintMat == null) return false;
+		Material currentMat = target.CustomColor?.Normal != null ? target.CustomColor.Normal : target.PaintableMaterial;
+		return currentMat == paintMat;
+	}
+
+	private static Thing.DelayedActionInstance ExecuteInterceptedPaint(
+		Thing target,
+		DynamicThing sourceItem,
+		ISprayer sprayer,
+		in PaintRequest req,
+		bool doAction
+	) {
 		Thing.DelayedActionInstance action = new() {
 			Duration = sprayer.TimeToUse(),
 			ActionMessage = ActionStrings.Paint
 		};
 
-		if (attack.SourceItem is Tool { OnOff: false } tool) {
-			__result = action.Fail(GameStrings.CannotUseWhenNotOn, tool.ToTooltip());
-			return false;
+		if (sourceItem is Tool { OnOff: false } tool) {
+			return action.Fail(GameStrings.CannotUseWhenNotOn, tool.ToTooltip());
 		}
 		if (sprayer.IsEmpty) {
-			__result = action.Fail(GameStrings.NotEnoughSprayPaint, sprayer.ToTooltip());
-			return false;
+			return action.Fail(GameStrings.NotEnoughSprayPaint, sprayer.ToTooltip());
 		}
 
-		bool primaryMatches = desiredP1 != PhosphorColorId.None
-			? currentP1 == desiredP1
-			: (currentP1 == PhosphorColorId.None && currentPrimarySwatch == desiredPrimarySwatch);
-		bool secondaryMatches = !supportsSecondary || (
-			desiredP2 != PhosphorColorId.None
-				? currentP2 == desiredP2
-				: (currentP2 == PhosphorColorId.None && currentSecondarySwatch == desiredSecondarySwatch)
-		);
-
+		bool primaryMatches = req.PrimaryMatches;
+		bool secondaryMatches = req.SecondaryMatches;
 		if (primaryMatches && secondaryMatches) {
-			__result = action.Fail(GameStrings.CantPaintSameColour);
-			return false;
+			return action.Fail(GameStrings.CantPaintSameColour);
 		}
 
 		if (doAction && GameManager.RunSimulation) {
-			SprayGun gun = attack.SourceItem as SprayGun;
-			if (!primaryMatches) {
-				sprayer.OnUseItem(sprayer.GetUseAmount(), __instance);
-			}
-			if (supportsSecondary && !secondaryMatches && secondaryCan != null && !secondaryCan.IsEmpty) {
-				SprayerMkIICompat.TryConsumeSprayCan(gun, secondaryCan, __instance);
-			} else if (primaryMatches) {
-				sprayer.OnUseItem(sprayer.GetUseAmount(), __instance);
-			}
+			ApplyInterceptedPaintOnServer(target, sourceItem as SprayGun, sprayer, req, primaryMatches, secondaryMatches);
+		}
+		return action;
+	}
 
-			if (desiredP1 == PhosphorColorId.None && desiredPrimarySwatch >= 0 && currentPrimarySwatch != desiredPrimarySwatch) {
-				OnServer.SetCustomColor(__instance, desiredPrimarySwatch);
-			}
-
-			ApplyPaintChannels(__instance, sign, tape, desiredSecondarySwatch, desiredP1, desiredP2);
+	private static void ApplyInterceptedPaintOnServer(
+		Thing target,
+		SprayGun gun,
+		ISprayer sprayer,
+		in PaintRequest req,
+		bool primaryMatches,
+		bool secondaryMatches
+	) {
+		if (!primaryMatches) {
+			sprayer.OnUseItem(sprayer.GetUseAmount(), target);
+		}
+		if (req.SupportsSecondary && !secondaryMatches && req.SecondaryCan != null && !req.SecondaryCan.IsEmpty) {
+			SprayerMkIICompat.TryConsumeSprayCan(gun, req.SecondaryCan, target);
+		} else if (primaryMatches) {
+			sprayer.OnUseItem(sprayer.GetUseAmount(), target);
 		}
 
-		__result = action;
-		return false;
-#pragma warning restore Harmony003
+		if (req.DesiredP1 == PhosphorColorId.None && req.DesiredPrimarySwatch >= 0 && req.CurrentPrimarySwatch != req.DesiredPrimarySwatch) {
+			OnServer.SetCustomColor(target, req.DesiredPrimarySwatch);
+		}
+
+		ApplyPaintChannels(target, req.Sign, req.Tape, req.DesiredSecondarySwatch, req.DesiredP1, req.DesiredP2);
 	}
 
 	[HarmonyPostfix]
@@ -167,33 +214,45 @@ public static class PhosphorPaintPatches {
 		Thing.DelayedActionInstance __result,
 		bool __state
 	) {
-		if (__state || !doAction || !GameManager.RunSimulation) return;
-		if (__result == null || __result.IsDisabled) return;
+		if (!ShouldRunPaintPostfix(__state, doAction, __result)) return;
 
 		ResolvePaintTarget(__instance, out SignController sign, out ITapeColorChannels tape, out _, out bool supportsSecondary);
 		if (sign == null && tape == null) return;
 
 #pragma warning disable Harmony003
 		if (attack.SourceItem is SprayGun gun) {
-			SprayerMkIICompat.TryGetSprayCans(gun, out SprayCan primary, out SprayCan secondary);
-			if (primary?.GetComponent<PhosphorSprayCan>() != null || secondary?.GetComponent<PhosphorSprayCan>() != null) {
-				return; // Handled in Prefix
-			}
-
-			int newSecondary = supportsSecondary ? GetCanSwatchIndex(secondary) : -1;
-			int currentSecondary = sign != null ? sign.SecondaryColorIndex : tape.SecondaryColorIndex;
-			if (supportsSecondary && secondary != null && !secondary.IsEmpty && newSecondary >= 0 && newSecondary != currentSecondary) {
-				SprayerMkIICompat.TryConsumeSprayCan(gun, secondary, __instance);
-			}
-			ApplyPaintChannels(__instance, sign, tape, newSecondary, PhosphorColorId.None, PhosphorColorId.None);
-		} else if (attack.SourceItem is SprayCan can) {
-			if (can.GetComponent<PhosphorSprayCan>() != null) {
-				return; // Handled in Prefix
-			}
+			HandleSprayGunPostfix(__instance, gun, sign, tape, supportsSecondary);
+		} else if (attack.SourceItem is SprayCan can && GetPhosphorComponent(can) == null) {
 			ApplyPaintChannels(__instance, sign, tape, -1, PhosphorColorId.None, PhosphorColorId.None);
 		}
 #pragma warning restore Harmony003
 	}
+
+	private static bool ShouldRunPaintPostfix(bool handledInPrefix, bool doAction, Thing.DelayedActionInstance result) =>
+		!handledInPrefix && doAction && GameManager.RunSimulation && result != null && !result.IsDisabled;
+
+	private static void HandleSprayGunPostfix(
+		Thing target,
+		SprayGun gun,
+		SignController sign,
+		ITapeColorChannels tape,
+		bool supportsSecondary
+	) {
+		SprayerMkIICompat.TryGetSprayCans(gun, out SprayCan primary, out SprayCan secondary);
+		if (GetPhosphorComponent(primary) != null || GetPhosphorComponent(secondary) != null) {
+			return; // Handled in Prefix
+		}
+
+		int newSecondary = supportsSecondary ? GetCanSwatchIndex(secondary) : -1;
+		int currentSecondary = sign != null ? sign.SecondaryColorIndex : tape.SecondaryColorIndex;
+		if (ShouldConsumeSecondaryCan(supportsSecondary, secondary, newSecondary, currentSecondary)) {
+			SprayerMkIICompat.TryConsumeSprayCan(gun, secondary, target);
+		}
+		ApplyPaintChannels(target, sign, tape, newSecondary, PhosphorColorId.None, PhosphorColorId.None);
+	}
+
+	private static bool ShouldConsumeSecondaryCan(bool supportsSecondary, SprayCan secondary, int newSecondary, int currentSecondary) =>
+		supportsSecondary && secondary != null && !secondary.IsEmpty && newSecondary >= 0 && newSecondary != currentSecondary;
 
 	private static void ResolvePaintTarget(
 		Thing thing,
@@ -223,28 +282,47 @@ public static class PhosphorPaintPatches {
 		PhosphorColorId secondaryPhosphor
 	) {
 		if (sign != null) {
-			bool changed = sign.SecondaryColorIndex != secondaryColorIndex
-				|| sign.PrimaryPhosphor != primaryPhosphor
-				|| sign.SecondaryPhosphor != secondaryPhosphor;
-			if (changed) {
-				sign.SecondaryColorIndex = secondaryColorIndex;
-				sign.PrimaryPhosphor = primaryPhosphor;
-				sign.SecondaryPhosphor = secondaryPhosphor;
-				sign.ApplyAndSyncConfig();
-			}
+			ApplySignPaintChannels(sign, secondaryColorIndex, primaryPhosphor, secondaryPhosphor);
 		} else if (tape != null) {
-			int secIdx = tape.SupportsSecondary ? secondaryColorIndex : -1;
-			PhosphorColorId p2 = tape.SupportsSecondary ? secondaryPhosphor : PhosphorColorId.None;
-			bool changed = tape.SecondaryColorIndex != secIdx
-				|| tape.PrimaryPhosphor != primaryPhosphor
-				|| tape.SecondaryPhosphor != p2;
-			if (changed) {
-				tape.SecondaryColorIndex = secIdx;
-				tape.PrimaryPhosphor = primaryPhosphor;
-				tape.SecondaryPhosphor = p2;
-				tape.RefreshColors();
-				SignageNetwork.SendTapeColor(owner, secIdx, primaryPhosphor, p2);
-			}
+			ApplyTapePaintChannels(owner, tape, secondaryColorIndex, primaryPhosphor, secondaryPhosphor);
 		}
+	}
+
+	private static void ApplySignPaintChannels(
+		SignController sign,
+		int secondaryColorIndex,
+		PhosphorColorId primaryPhosphor,
+		PhosphorColorId secondaryPhosphor
+	) {
+		if (sign.SecondaryColorIndex == secondaryColorIndex
+			&& sign.PrimaryPhosphor == primaryPhosphor
+			&& sign.SecondaryPhosphor == secondaryPhosphor) {
+			return;
+		}
+		sign.SecondaryColorIndex = secondaryColorIndex;
+		sign.PrimaryPhosphor = primaryPhosphor;
+		sign.SecondaryPhosphor = secondaryPhosphor;
+		sign.ApplyAndSyncConfig();
+	}
+
+	private static void ApplyTapePaintChannels(
+		Thing owner,
+		ITapeColorChannels tape,
+		int secondaryColorIndex,
+		PhosphorColorId primaryPhosphor,
+		PhosphorColorId secondaryPhosphor
+	) {
+		int secIdx = tape.SupportsSecondary ? secondaryColorIndex : -1;
+		PhosphorColorId p2 = tape.SupportsSecondary ? secondaryPhosphor : PhosphorColorId.None;
+		if (tape.SecondaryColorIndex == secIdx
+			&& tape.PrimaryPhosphor == primaryPhosphor
+			&& tape.SecondaryPhosphor == p2) {
+			return;
+		}
+		tape.SecondaryColorIndex = secIdx;
+		tape.PrimaryPhosphor = primaryPhosphor;
+		tape.SecondaryPhosphor = p2;
+		tape.RefreshColors();
+		SignageNetwork.SendTapeColor(owner, secIdx, primaryPhosphor, p2);
 	}
 }

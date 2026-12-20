@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
+using System.Linq;
 using Assets.Scripts;
 using Signage.Icons;
 using Stationeers.PrefabKit;
@@ -21,14 +22,12 @@ internal static class DoorLabelIcon {
 	private const float InwardOffsetMetres = 0.05f;
 	private const float SurfaceOffsetMetres = 0.003f;
 
-	private static readonly Dictionary<string, Texture2D> MaskTextures = new(System.StringComparer.Ordinal);
-
 	/// <summary>Shows <paramref name="iconKey"/> beside <paramref name="label"/>, or hides the icon if empty.</summary>
 	public static void Show(TextMesh label, string iconKey) {
 		if (GameManager.IsBatchMode || label == null) {
 			return;
 		}
-		Texture2D mask = string.IsNullOrEmpty(iconKey) ? null : GetMask(iconKey);
+		Texture2D mask = string.IsNullOrEmpty(iconKey) ? null : DoorLabelIconMaskCache.GetMask(iconKey);
 		if (mask == null) {
 			Hide(label);
 			return;
@@ -56,40 +55,7 @@ internal static class DoorLabelIcon {
 	}
 
 	/// <summary>Destroys cached icon textures on plugin teardown.</summary>
-	internal static void Shutdown() {
-		foreach (Texture2D tex in MaskTextures.Values) {
-			if (tex != null) Object.Destroy(tex);
-		}
-		MaskTextures.Clear();
-	}
-
-	/// <summary>
-	/// Returns a white copy of the icon that keeps only its alpha, so the quad can be tinted to match the label text.
-	/// </summary>
-	private static Texture2D GetMask(string iconKey) {
-		if (MaskTextures.TryGetValue(iconKey, out Texture2D cached) && cached != null) {
-			return cached;
-		}
-		Texture2D source = IconRegistry.GetIconTexture(iconKey);
-		if (source == null) {
-			return null;
-		}
-
-		Color32[] pixels = source.GetPixels32();
-		for (int i = 0; i < pixels.Length; i++) {
-			pixels[i] = new Color32(255, 255, 255, pixels[i].a);
-		}
-		Texture2D mask = new(source.width, source.height, TextureFormat.RGBA32, mipChain: true) {
-			name = $"SignageDoorIcon_{iconKey}",
-			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Bilinear,
-			hideFlags = HideFlags.HideAndDontSave
-		};
-		mask.SetPixels32(pixels);
-		mask.Apply(updateMipmaps: true, makeNoLongerReadable: true);
-		MaskTextures[iconKey] = mask;
-		return mask;
-	}
+	internal static void Shutdown() => DoorLabelIconMaskCache.Shutdown();
 
 	private static DoorIconQuad GetOrCreate(TextMesh label) {
 		Transform existing = label.transform.Find(QuadName);
@@ -165,5 +131,42 @@ internal sealed class DoorIconQuad : MonoBehaviour {
 	private void OnDestroy() {
 		if (Mesh != null) Destroy(Mesh);
 		if (Material != null) Destroy(Material);
+	}
+}
+
+/// <summary>Caches white-alpha icon mask textures used by <see cref="DoorLabelIcon"/>.</summary>
+internal static class DoorLabelIconMaskCache {
+	private static readonly Dictionary<string, Texture2D> MaskTextures = new(System.StringComparer.Ordinal);
+
+	internal static Texture2D GetMask(string iconKey) {
+		if (MaskTextures.TryGetValue(iconKey, out Texture2D cached) && cached != null) {
+			return cached;
+		}
+		Texture2D source = IconRegistry.GetIconTexture(iconKey);
+		if (source == null) {
+			return null;
+		}
+
+		Color32[] pixels = source.GetPixels32();
+		for (int i = 0; i < pixels.Length; i++) {
+			pixels[i] = new Color32(255, 255, 255, pixels[i].a);
+		}
+		Texture2D mask = new(source.width, source.height, TextureFormat.RGBA32, mipChain: true) {
+			name = $"SignageDoorIcon_{iconKey}",
+			wrapMode = TextureWrapMode.Clamp,
+			filterMode = FilterMode.Bilinear,
+			hideFlags = HideFlags.HideAndDontSave
+		};
+		mask.SetPixels32(pixels);
+		mask.Apply(updateMipmaps: true, makeNoLongerReadable: true);
+		MaskTextures[iconKey] = mask;
+		return mask;
+	}
+
+	internal static void Shutdown() {
+		foreach (Texture2D tex in MaskTextures.Values.Where(t => t != null)) {
+			Object.Destroy(tex);
+		}
+		MaskTextures.Clear();
 	}
 }

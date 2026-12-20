@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Assets.Scripts;
 using UnityEngine;
 
@@ -31,12 +32,23 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 	/// Lightweight snapshot of a scene point or spot light used for phosphor charging calculations.
 	/// </summary>
 	public struct CachedLight {
-		public Vector3 Position;
-		public Vector3 Forward;
-		public float RangeSq;
-		public float InvRange;
-		public float Intensity;
-		public float SpotCosThreshold; // <= -1f for point lights
+		/// <summary>World-space position of the light source.</summary>
+		public Vector3 Position { readonly get; set; }
+
+		/// <summary>World-space forward direction of the light source.</summary>
+		public Vector3 Forward { readonly get; set; }
+
+		/// <summary>Squared effective range of the light.</summary>
+		public float RangeSq { readonly get; set; }
+
+		/// <summary>Reciprocal effective range of the light.</summary>
+		public float InvRange { readonly get; set; }
+
+		/// <summary>Light intensity multiplier.</summary>
+		public float Intensity { readonly get; set; }
+
+		/// <summary>Cosine cone threshold for spot lights, or &lt;= -1 for point lights.</summary>
+		public float SpotCosThreshold { readonly get; set; }
 	}
 
 	private static PhosphorSimulationManager _instance;
@@ -116,9 +128,8 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 		List<CachedLight> list = new(sceneLights.Length);
 		for (int i = 0; i < sceneLights.Length; i++) {
 			Light light = sceneLights[i];
-			if (light == null || !light.enabled || !light.gameObject.activeInHierarchy || light.type == LightType.Directional || light.intensity <= 0.05f || light.range <= 0.1f) {
-				continue;
-			}
+			if (!IsEligibleSceneLight(light)) continue;
+
 			float spotCos = light.type == LightType.Spot
 				? Mathf.Cos(light.spotAngle * 0.65f * Mathf.Deg2Rad)
 				: -2f;
@@ -134,7 +145,18 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 		_lights = list.ToArray();
 	}
 
-	private void Update() {
+	private static bool IsEligibleSceneLight(Light light) =>
+		light != null
+		&& light.enabled
+		&& light.gameObject.activeInHierarchy
+		&& light.type != LightType.Directional
+		&& light.intensity > 0.05f
+		&& light.range > 0.1f;
+
+	[SuppressMessage("SonarAnalyzer.CSharp", "S2325", Justification = "Unity MonoBehaviour lifecycle callback cannot be static.")]
+	private void Update() => TickSurfaces();
+
+	private static void TickSurfaces() {
 		if (GameManager.IsBatchMode || ActiveSurfaces.Count == 0) return;
 
 		Camera cam = Camera.main;
@@ -149,25 +171,36 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 		Vector3 sunDir = solarIntensity > 0.05f ? OrbitalSimulation.WorldSunVector.normalized : Vector3.up;
 
 		int budget = Mathf.Min(MaxSurfacesPerFrame, ActiveSurfaces.Count);
-		for (int n = 0; n < budget; n++) {
-			if (ActiveSurfaces.Count == 0) break;
-			if (_roundRobinCursor >= ActiveSurfaces.Count) _roundRobinCursor = 0;
-
-			IPhosphorSurface surface = ActiveSurfaces[_roundRobinCursor];
-			if (surface == null || !surface.IsSurfaceAlive) {
-				ActiveSurfaces.RemoveAt(_roundRobinCursor);
-				continue;
-			}
-			_roundRobinCursor++;
-
-			if (!surface.IsReadyToStep(now)) continue;
-
-			if (hasCam && (surface.WorldPosition - camPos).sqrMagnitude > ActiveRadiusSq) {
-				surface.DeferNextStep(now + 2.5f);
-				continue;
-			}
-
-			surface.StepPhosphor(now, invGameHourSec, solarIntensity, sunDir, lights);
+		for (int n = 0; n < budget && ActiveSurfaces.Count > 0; n++) {
+			TickNextSurface(now, invGameHourSec, solarIntensity, sunDir, lights, hasCam, camPos);
 		}
+	}
+
+	private static void TickNextSurface(
+		float now,
+		float invGameHourSec,
+		float solarIntensity,
+		Vector3 sunDir,
+		CachedLight[] lights,
+		bool hasCam,
+		Vector3 camPos
+	) {
+		if (_roundRobinCursor >= ActiveSurfaces.Count) _roundRobinCursor = 0;
+
+		IPhosphorSurface surface = ActiveSurfaces[_roundRobinCursor];
+		if (surface == null || !surface.IsSurfaceAlive) {
+			ActiveSurfaces.RemoveAt(_roundRobinCursor);
+			return;
+		}
+		_roundRobinCursor++;
+
+		if (!surface.IsReadyToStep(now)) return;
+
+		if (hasCam && (surface.WorldPosition - camPos).sqrMagnitude > ActiveRadiusSq) {
+			surface.DeferNextStep(now + 2.5f);
+			return;
+		}
+
+		surface.StepPhosphor(now, invGameHourSec, solarIntensity, sunDir, lights);
 	}
 }

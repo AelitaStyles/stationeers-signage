@@ -21,12 +21,15 @@ public enum PictureSourceKind : byte {
 /// </summary>
 [XmlInclude(typeof(PictureFrameSaveData))]
 public class SignagePictureSaveData : PictureFrameSaveData {
+	/// <summary>Serialised <see cref="PictureSourceKind"/> value.</summary>
 	[XmlElement]
-	public int SourceKind;
+	public int SourceKind { get; set; }
 
+	/// <summary>Custom blob SHA-256 hash or mod artwork key.</summary>
 	[XmlElement]
-	public string ImageHash = string.Empty;
+	public string ImageHash { get; set; } = string.Empty;
 
+	/// <summary>Uniform scale factor for flush-mounted picture decals.</summary>
 	[XmlElement]
-	public float DecalScale = 1f;
+	public float DecalScale { get; set; } = 1f;
 }

@@ -6,17 +6,29 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Structures;
 using LaunchPadBooster.Networking;
 using Signage.Doors;
+using Stationeers.ModKit;
 
 namespace Signage.Networking.Messages;
 
 /// <summary>Network message carrying the back label, per-side display kinds, and icon keys of a two-sided door.</summary>
 public sealed class DoorLabelsMessage : INetworkMessage {
-	public long ThingId;
-	public string Back = string.Empty;
-	public byte FrontKind;
-	public byte BackKind;
-	public string FrontIconKey = string.Empty;
-	public string BackIconKey = string.Empty;
+	/// <summary>Reference ID of the target door.</summary>
+	public long ThingId { get; set; }
+
+	/// <summary>Back-side text override (empty repeats the front).</summary>
+	public string Back { get; set; } = string.Empty;
+
+	/// <summary>Front-side <see cref="DoorLabelKind"/> value.</summary>
+	public byte FrontKind { get; set; }
+
+	/// <summary>Back-side <see cref="DoorLabelKind"/> value.</summary>
+	public byte BackKind { get; set; }
+
+	/// <summary>Front-side icon key when showing an icon.</summary>
+	public string FrontIconKey { get; set; } = string.Empty;
+
+	/// <summary>Back-side icon key when showing an icon.</summary>
+	public string BackIconKey { get; set; } = string.Empty;
 
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
@@ -39,9 +51,8 @@ public sealed class DoorLabelsMessage : INetworkMessage {
 	}
 
 	/// <inheritdoc />
-	public void Process(long hostId) {
-		Door door = Thing.Find<Door>(ThingId);
-		if (!DoorLabelText.IsTwoSided(door)) {
+	public void Process(long clientId) {
+		if (!ThingLifetime.TryFindAlive(ThingId, out Door door) || !DoorLabelText.IsTwoSided(door)) {
 			return;
 		}
 
@@ -53,7 +64,7 @@ public sealed class DoorLabelsMessage : INetworkMessage {
 			BackIconKey = BackIconKey
 		}, broadcast: false);
 		if (NetworkManager.IsServer) {
-			SignageNetwork.SendDoorLabels(door, exceptHostId: hostId);
+			SignageNetwork.SendDoorLabels(door, exceptHostId: clientId);
 		}
 	}
 }

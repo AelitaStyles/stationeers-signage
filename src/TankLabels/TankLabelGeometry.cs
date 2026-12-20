@@ -39,8 +39,8 @@ public readonly struct TankProfile {
 }
 
 /// <summary>
-/// Pure-C# tank profile lookup, belly clamping, and cylinder arc math for <see cref="TankLabel"/>.
-/// Kept Unity-free so it can be verified directly by unit tests.
+/// Pure C# tank profile lookup, belly clamping, and cylinder arc math for <see cref="TankLabel"/>
+/// so it can be unit-tested directly.
 /// </summary>
 public static class TankLabelGeometry {
 	/// <summary>Border margin in metres extending the backing bezel around the front label face.</summary>
@@ -113,40 +113,55 @@ public static class TankLabelGeometry {
 		float measuredMinY = 0f,
 		float measuredMaxY = 0f
 	) {
-		if (!string.IsNullOrEmpty(prefabName)) {
-			bool isInsulated = prefabName.IndexOf("Insulated", StringComparison.OrdinalIgnoreCase) >= 0;
-			bool isLiquid = prefabName.IndexOf("Liquid", StringComparison.OrdinalIgnoreCase) >= 0;
-			bool isTank = prefabName.IndexOf("Tank", StringComparison.OrdinalIgnoreCase) >= 0;
-			if (isTank) {
-				if (prefabName.IndexOf("Big", StringComparison.OrdinalIgnoreCase) >= 0) {
-					if (!isInsulated) return BigTank;
-					return isLiquid ? BigInsulatedLiquidTank : BigInsulatedTank;
-				}
-				if (prefabName.IndexOf("Small", StringComparison.OrdinalIgnoreCase) >= 0) {
-					return isInsulated ? SmallInsulatedTank : SmallTank;
-				}
-			}
+		if (TryResolveKnownTankProfile(prefabName, out TankProfile known)) {
+			return known;
+		}
+		return BuildFallbackProfile(measuredRadius, measuredMinY, measuredMaxY);
+	}
+
+	private static bool TryResolveKnownTankProfile(string prefabName, out TankProfile profile) {
+		profile = default;
+		if (string.IsNullOrEmpty(prefabName) || !ContainsIgnoreCase(prefabName, "Tank")) {
+			return false;
 		}
 
-		// Fallback for modded or non-standard cylindrical tanks
+		bool isInsulated = ContainsIgnoreCase(prefabName, "Insulated");
+		if (ContainsIgnoreCase(prefabName, "Big")) {
+			if (!isInsulated) {
+				profile = BigTank;
+				return true;
+			}
+			profile = ContainsIgnoreCase(prefabName, "Liquid") ? BigInsulatedLiquidTank : BigInsulatedTank;
+			return true;
+		}
+
+		if (ContainsIgnoreCase(prefabName, "Small")) {
+			profile = isInsulated ? SmallInsulatedTank : SmallTank;
+			return true;
+		}
+
+		return false;
+	}
+
+	private static TankProfile BuildFallbackProfile(float measuredRadius, float measuredMinY, float measuredMaxY) {
 		float radius = Clamp(measuredRadius > 0.15f ? measuredRadius : SmallTank.Radius, 0.25f, 4.0f);
 		float arcWidth = Clamp(radius * 0.95f, 0.45f, 1.80f);
 		float height = arcWidth / TargetStripAspect;
 
 		float spanY = measuredMaxY - measuredMinY;
-		float bellyMinY;
-		float bellyMaxY;
+		float bellyMinY = SmallTank.BellyMinY;
+		float bellyMaxY = SmallTank.BellyMaxY;
 		if (spanY > height + 0.1f) {
 			float capInset = spanY * 0.18f;
 			bellyMinY = measuredMinY + capInset;
 			bellyMaxY = measuredMaxY - capInset;
-		} else {
-			bellyMinY = SmallTank.BellyMinY;
-			bellyMaxY = SmallTank.BellyMaxY;
 		}
 
 		return new TankProfile(radius - 0.008f, radius + 0.012f, bellyMinY, bellyMaxY, arcWidth, height);
 	}
+
+	private static bool ContainsIgnoreCase(string value, string token) =>
+		value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0;
 
 	/// <summary>
 	/// Clamps a candidate label centre height in tank-local Y so the label's top and bottom edges
@@ -193,6 +208,9 @@ public static class TankLabelGeometry {
 		z = centerZ + nz * radius;
 	}
 
-	private static float Clamp(float value, float min, float max) =>
-		value < min ? min : (value > max ? max : value);
+	private static float Clamp(float value, float min, float max) {
+		if (value < min) return min;
+		if (value > max) return max;
+		return value;
+	}
 }

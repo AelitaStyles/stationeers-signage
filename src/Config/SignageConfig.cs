@@ -10,7 +10,6 @@ using Assets.Scripts;
 using Assets.Scripts.Networking;
 using BepInEx;
 using BepInEx.Configuration;
-using Brutal.RakNetApi;
 using HarmonyLib;
 using Signage.Pictures;
 using UnityEngine;
@@ -115,44 +114,8 @@ public static class SignageConfig {
 	/// Attempts to resolve the remote IP address of a connected <see cref="Client"/> via RakNet
 	/// (falling back to <see cref="Client.address"/> if populated). Steam P2P peers do not expose a raw IP.
 	/// </summary>
-	public static bool TryGetClientIp(Client client, out IPAddress ip) {
-		ip = null;
-		if (client == null || client.IsHost) {
-			return false;
-		}
-
-		if (client.connectionMethod == ConnectionMethod.RocketNet
-			&& NetworkManager.Instance != null
-			&& !NetworkManager.Instance.rakNet.IsNull()) {
-			try {
-				RakNetGUID guid = new() { G = (ulong)client.connectionId };
-				SystemAddress addr = NetworkManager.Instance.rakNet.GetSystemAddressFromGuid(guid);
-				if (addr.SystemIndex != ushort.MaxValue) {
-					string raw = addr.ToString(includePort: false);
-					if (UploadAccessList.TryParseStrictIp(raw, out IPAddress parsed)
-						&& !IPAddress.Any.Equals(parsed)
-						&& !IPAddress.IPv6Any.Equals(parsed)
-						&& !IPAddress.None.Equals(parsed)) {
-						ip = parsed;
-						return true;
-					}
-				}
-			} catch (Exception ex) {
-				SignagePlugin.Log?.LogDebug($"Could not resolve RakNet IP for client {client.ClientId}: {ex.Message}");
-			}
-		}
-
-		if (!string.IsNullOrWhiteSpace(client.address)
-			&& UploadAccessList.TryParseStrictIp(client.address, out IPAddress fallback)
-			&& !IPAddress.Any.Equals(fallback)
-			&& !IPAddress.IPv6Any.Equals(fallback)
-			&& !IPAddress.None.Equals(fallback)) {
-			ip = fallback;
-			return true;
-		}
-
-		return false;
-	}
+	public static bool TryGetClientIp(Client client, out IPAddress ip) =>
+		ClientIpResolver.TryGetClientIp(client, out ip);
 
 	/// <summary>
 	/// Applies server-replicated custom picture upload limits received on join or via live policy update.

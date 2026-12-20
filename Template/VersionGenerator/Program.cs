@@ -4,9 +4,12 @@
 
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
+
+namespace VersionGenerator;
 
 /// <summary>
 /// Build-time code generator that writes <c>VersionInfo.g.cs</c> from git tags.
@@ -15,6 +18,7 @@ internal static class Program {
 	/// <summary>
 	/// Runs <c>git describe --tags --dirty --always</c>, returning a dev sentinel if git is unavailable.
 	/// </summary>
+	[SuppressMessage("SonarAnalyzer.CSharp", "S4036", Justification = "git is invoked from PATH cross-platform at build time.")]
 	private static string RunGitDescribe() {
 		var psi = new ProcessStartInfo {
 			FileName = "git",
@@ -49,7 +53,7 @@ internal static class Program {
 	private static string ParseVersion(string describe) {
 		var parts = describe.Split('-');
 		var version = parts[0];
-		if (version.StartsWith("v"))
+		if (version.StartsWith('v'))
 			version = version.Substring(1);
 		var leadingToken = version.Split('.')[0];
 		if (!int.TryParse(leadingToken, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))

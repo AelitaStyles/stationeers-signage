@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Linq;
 using System.Reflection;
 using Stationeers.ModKit;
 using UnityEngine;
@@ -36,14 +37,9 @@ public static class MonorailCompat {
 	/// <summary>
 	/// Returns the loaded <c>monorail.assets</c> AssetBundle if present, or null.
 	/// </summary>
-	public static AssetBundle FindBundle() {
-		foreach (AssetBundle bundle in AssetBundle.GetAllLoadedAssetBundles()) {
-			if (bundle != null && string.Equals(bundle.name, "monorail.assets", StringComparison.OrdinalIgnoreCase)) {
-				return bundle;
-			}
-		}
-		return null;
-	}
+	public static AssetBundle FindBundle() =>
+		AssetBundle.GetAllLoadedAssetBundles()
+			.FirstOrDefault(bundle => bundle != null && string.Equals(bundle.name, "monorail.assets", StringComparison.OrdinalIgnoreCase));
 
 	private static bool DetectMonorail() {
 		if (FindBundle() != null) {

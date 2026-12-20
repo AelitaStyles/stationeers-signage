@@ -1,0 +1,134 @@
+// Copyright (c) 2026 Aelita Styles
+// SPDX-License-Identifier: MIT
+
+using System.Collections.Generic;
+using Assets.Scripts;
+using Assets.Scripts.Networking;
+using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Items;
+using Assets.Scripts.Objects.Structures;
+using Signage.Circuitboards;
+using Signage.Doors;
+using Signage.Patches;
+using Signage.Pictures;
+using Signage.Tape;
+using Stationeers.ModKit;
+
+namespace Signage.Networking;
+
+/// <summary>
+/// Per-category binary join-suffix readers and writers for tape channels, picture frames,
+/// circuitboards, and two-sided door labels.
+/// </summary>
+internal static class JoinStateBlocks {
+	/// <summary>Writes all active tape strip and tape roll colour/phosphor channels to the join stream.</summary>
+	internal static void WriteTapes(RocketBinaryWriter writer, List<(long id, ITapeColorChannels tape)> tapes) {
+		writer.WriteInt32(tapes.Count);
+		for (int i = 0; i < tapes.Count; i++) {
+			writer.WriteInt64(tapes[i].id);
+			writer.WriteInt32(tapes[i].tape.SecondaryColorIndex);
+			writer.WriteByte((byte)tapes[i].tape.PrimaryPhosphor);
+			writer.WriteByte((byte)tapes[i].tape.SecondaryPhosphor);
+		}
+	}
+
+	/// <summary>Reads and applies tape colour/phosphor channels from the join stream.</summary>
+	internal static void ReadTapes(RocketBinaryReader reader) {
+		int count = reader.ReadInt32();
+		for (int i = 0; i < count; i++) {
+			long id = reader.ReadInt64();
+			int secondaryColor = reader.ReadInt32();
+			byte p1 = reader.ReadByte();
+			byte p2 = reader.ReadByte();
+			if (ThingLifetime.TryFindAlive(id, out Thing thing) && thing.TryGetComponent(out ITapeColorChannels target)) {
+				TapePatches.ApplySavedChannels(target, secondaryColor, p1, p2);
+			}
+		}
+	}
+
+	/// <summary>Writes all active picture frame and decal selections to the join stream.</summary>
+	internal static void WriteFrames(RocketBinaryWriter writer, List<(long id, PictureFrameController frame)> frames) {
+		writer.WriteInt32(frames.Count);
+		for (int i = 0; i < frames.Count; i++) {
+			writer.WriteInt64(frames[i].id);
+			writer.WriteByte((byte)frames[i].frame.SourceKind);
+			writer.WriteString(frames[i].frame.ImageHash ?? string.Empty);
+			writer.WriteSingle(frames[i].frame.DecalScale);
+		}
+	}
+
+	/// <summary>Reads and applies picture frame and decal selections from the join stream.</summary>
+	internal static void ReadFrames(RocketBinaryReader reader) {
+		int count = reader.ReadInt32();
+		for (int i = 0; i < count; i++) {
+			long id = reader.ReadInt64();
+			PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(reader.ReadByte());
+			string hash = reader.ReadString() ?? string.Empty;
+			float decalScale = reader.ReadSingle();
+			if (ThingLifetime.TryFindAlive(id, out PictureFrame pf) && pf.TryGetComponent(out PictureFrameController controller)) {
+				controller.SourceKind = kind;
+				controller.ImageHash = hash;
+				controller.DecalScale = DecalVisuals.ClampScale(decalScale);
+				if (kind == PictureSourceKind.CustomBlob || kind == PictureSourceKind.ModArtwork || controller.IsDecal) {
+					controller.ApplyCurrentPicture();
+				}
+			}
+		}
+	}
+
+	/// <summary>Writes all active Signage circuitboard payloads to the join stream.</summary>
+	internal static void WriteBoards(RocketBinaryWriter writer, List<(long id, CircuitboardBase board)> boards) {
+		writer.WriteInt32(boards.Count);
+		for (int i = 0; i < boards.Count; i++) {
+			writer.WriteInt64(boards[i].id);
+			writer.WriteString(boards[i].board.SerializePayload() ?? string.Empty);
+		}
+	}
+
+	/// <summary>Reads and applies Signage circuitboard payloads from the join stream.</summary>
+	internal static void ReadBoards(RocketBinaryReader reader) {
+		int count = reader.ReadInt32();
+		for (int i = 0; i < count; i++) {
+			long id = reader.ReadInt64();
+			string payload = reader.ReadString() ?? string.Empty;
+			if (ThingLifetime.TryFindAlive(id, out Circuitboard cb) && cb.TryGetComponent(out CircuitboardBase board)) {
+				board.DeserializePayload(payload);
+				if (!GameManager.IsBatchMode) {
+					board.RefreshAfterExternalUpdate();
+				}
+			}
+		}
+	}
+
+	/// <summary>Writes all two-sided door label states to the join stream.</summary>
+	internal static void WriteDoors(RocketBinaryWriter writer, List<(long id, DoorLabelState state)> doors) {
+		writer.WriteInt32(doors.Count);
+		for (int i = 0; i < doors.Count; i++) {
+			DoorLabelState state = doors[i].state;
+			writer.WriteInt64(doors[i].id);
+			writer.WriteString(state.Back ?? string.Empty);
+			writer.WriteByte((byte)state.FrontKind);
+			writer.WriteByte((byte)state.BackKind);
+			writer.WriteString(state.FrontIconKey ?? string.Empty);
+			writer.WriteString(state.BackIconKey ?? string.Empty);
+		}
+	}
+
+	/// <summary>Reads and applies two-sided door label states from the join stream.</summary>
+	internal static void ReadDoors(RocketBinaryReader reader) {
+		int count = reader.ReadInt32();
+		for (int i = 0; i < count; i++) {
+			long id = reader.ReadInt64();
+			DoorLabelState state = new() {
+				Back = reader.ReadString(),
+				FrontKind = (DoorLabelKind)reader.ReadByte(),
+				BackKind = (DoorLabelKind)reader.ReadByte(),
+				FrontIconKey = reader.ReadString(),
+				BackIconKey = reader.ReadString()
+			};
+			if (ThingLifetime.TryFindAlive(id, out Door door) && DoorLabelText.IsTwoSided(door)) {
+				DoorSideLabels.Set(door, state, broadcast: false);
+			}
+		}
+	}
+}

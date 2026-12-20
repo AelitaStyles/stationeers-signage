@@ -8,6 +8,7 @@ using LaunchPadBooster.Networking;
 using Signage.Config;
 using Signage.Pictures;
 using Signage.Signs;
+using Stationeers.ModKit;
 
 namespace Signage.Networking.Messages;
 
@@ -15,30 +16,30 @@ namespace Signage.Networking.Messages;
 /// Network message synchronising a sign or strip label's face content, paint channels, and picture state.
 /// </summary>
 public sealed class SignConfigMessage : INetworkMessage {
-	public long ThingId;
-	public bool FrontEnabled;
-	public string FrontIconKey;
-	public int FrontArrow;
-	public string FrontText;
-	public int FrontBadgeColor = -1;
-	public string FrontBadgeCode;
-	public byte FrontBorderStyle;
-	public bool BackEnabled;
-	public string BackIconKey;
-	public int BackArrow;
-	public string BackText;
-	public int BackBadgeColor = -1;
-	public string BackBadgeCode;
-	public byte BackBorderStyle;
-	public int SecondaryColorIndex = -1;
-	public byte PrimaryPhosphor;
-	public byte SecondaryPhosphor;
-	public byte FrontPictureSource;
-	public int FrontPictureIndex;
-	public string FrontPictureHash;
-	public byte BackPictureSource;
-	public int BackPictureIndex;
-	public string BackPictureHash;
+	public long ThingId { get; set; }
+	public bool FrontEnabled { get; set; }
+	public string FrontIconKey { get; set; }
+	public int FrontArrow { get; set; }
+	public string FrontText { get; set; }
+	public int FrontBadgeColor { get; set; } = -1;
+	public string FrontBadgeCode { get; set; }
+	public byte FrontBorderStyle { get; set; }
+	public bool BackEnabled { get; set; }
+	public string BackIconKey { get; set; }
+	public int BackArrow { get; set; }
+	public string BackText { get; set; }
+	public int BackBadgeColor { get; set; } = -1;
+	public string BackBadgeCode { get; set; }
+	public byte BackBorderStyle { get; set; }
+	public int SecondaryColorIndex { get; set; } = -1;
+	public byte PrimaryPhosphor { get; set; }
+	public byte SecondaryPhosphor { get; set; }
+	public byte FrontPictureSource { get; set; }
+	public int FrontPictureIndex { get; set; }
+	public string FrontPictureHash { get; set; }
+	public byte BackPictureSource { get; set; }
+	public int BackPictureIndex { get; set; }
+	public string BackPictureHash { get; set; }
 
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
@@ -97,34 +98,36 @@ public sealed class SignConfigMessage : INetworkMessage {
 	}
 
 	/// <inheritdoc />
-	public void Process(long hostId) {
-		Structure structure = Thing.Find<Structure>(ThingId);
-		SignController sign = structure != null ? structure.GetComponent<SignController>() : null;
-		if (sign == null) return;
+	public void Process(long clientId) {
+		if (!ThingLifetime.TryFindAlive(ThingId, out Structure structure)
+			|| !structure.TryGetComponent(out SignController sign)) {
+			return;
+		}
 
-		if (NetworkManager.IsServer && sign.IsPictureSign) {
-			if (!ValidatePictureFaceOnServer(hostId, FrontPictureSource, FrontPictureHash)
-				|| (sign.IsFlagSign && !ValidatePictureFaceOnServer(hostId, BackPictureSource, BackPictureHash))) {
-				Client sender = Client.Find(hostId);
-				if (sender != null) {
-					SignSerialization.CreateMessage(sign).SendToClient(sender);
-				}
-				return;
+		if (NetworkManager.IsServer && sign.IsPictureSign && !ArePictureFacesValidOnServer(sign, clientId)) {
+			Client sender = Client.Find(clientId);
+			if (sender != null) {
+				SignSerialization.CreateMessage(sign).SendToClient(sender);
 			}
+			return;
 		}
 
 		SignSerialization.ApplyMessage(sign, this);
 
 		if (NetworkManager.IsServer) {
-			SignSerialization.CreateMessage(sign).SendAll(hostId);
+			SignSerialization.CreateMessage(sign).SendAll(clientId);
 		}
 	}
 
-	private static bool ValidatePictureFaceOnServer(long hostId, byte rawSource, string hash) {
+	private bool ArePictureFacesValidOnServer(SignController sign, long clientId) =>
+		ValidatePictureFaceOnServer(clientId, FrontPictureSource, FrontPictureHash)
+		&& (!sign.IsFlagSign || ValidatePictureFaceOnServer(clientId, BackPictureSource, BackPictureHash));
+
+	private static bool ValidatePictureFaceOnServer(long clientId, byte rawSource, string hash) {
 		if ((PictureSourceKind)rawSource != PictureSourceKind.CustomBlob) {
 			return true;
 		}
-		if (!SignageConfig.IsConnectionAllowedToUpload(hostId)) {
+		if (!SignageConfig.IsConnectionAllowedToUpload(clientId)) {
 			return false;
 		}
 		return PictureSanitizer.IsValidHash(hash)

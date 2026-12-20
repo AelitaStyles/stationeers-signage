@@ -5,8 +5,8 @@ using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Signage.Compat;
 using Signage.Signs;
+using Stationeers.ModKit;
 using Stationeers.PrefabKit;
-using UnityEngine;
 
 namespace Signage.Prefabs;
 
@@ -14,6 +14,14 @@ namespace Signage.Prefabs;
 /// Builds and registers Standard and Backlit Sign kits and all flat/flag layout variants.
 /// </summary>
 internal static class SignPrefabBuilder {
+	private struct LayoutSpec {
+		public SignLayoutMode Layout;
+		public SignMountMode Mount;
+		public Sign Source;
+		public string NameKey;
+		public string Display;
+	}
+
 	/// <summary>
 	/// Builds and registers all standard and backlit sign kits and layout variants.
 	/// </summary>
@@ -28,60 +36,68 @@ internal static class SignPrefabBuilder {
 		}
 
 		MultiConstructor backlitKit = PrefabRegistryHelper.CloneKit(baseKit, PrefabRegistry.KitSignBacklit, "Kit (Backlit Sign)");
-		List<Structure> stdConstructables = new();
-		List<Structure> backlitConstructables = new();
-
-		var lightingSets = new (SignLightingMode mode, string suffix, string labelPrefix, MultiConstructor kit, List<Structure> list)[] {
-			(SignLightingMode.Standard, "", "", baseKit, stdConstructables),
-			(SignLightingMode.Backlit, "Backlit", "Backlit ", backlitKit, backlitConstructables)
-		};
-
-		var layouts = new (SignLayoutMode layout, SignMountMode mount, Sign source, string nameKey, string display)[] {
-			(SignLayoutMode.Text1x1,      SignMountMode.Flat, baseSign1x1, "StructureSign1x1",          "Sign 1x1"),
-			(SignLayoutMode.Text2x1,      SignMountMode.Flat, baseSign2x1, "StructureSign2x1",          "Sign 2x1"),
-			(SignLayoutMode.Icon1x1,      SignMountMode.Flat, baseSign1x1, "StructureSign1x1Icon",      "Icon Sign"),
-			(SignLayoutMode.IconArrow2x1, SignMountMode.Flat, baseSign2x1, "StructureSign2x1IconArrow", "Navigation Sign"),
-			(SignLayoutMode.Picture1x1,   SignMountMode.Flat, baseSign1x1, "StructureSign1x1Picture",   "Picture Sign 1x1"),
-			(SignLayoutMode.Picture2x1,   SignMountMode.Flat, baseSign2x1, "StructureSign2x1Picture",   "Picture Sign 2x1"),
-			(SignLayoutMode.Station2x1,   SignMountMode.Flat, baseSign2x1, "StructureSign2x1Station",   "Station Sign"),
-			(SignLayoutMode.Text1x1,      SignMountMode.Flag, baseSign1x1, "StructureSign1x1Flag",          "Flag Sign 1x1"),
-			(SignLayoutMode.Text2x1,      SignMountMode.Flag, baseSign2x1, "StructureSign2x1Flag",          "Flag Sign 2x1"),
-			(SignLayoutMode.Icon1x1,      SignMountMode.Flag, baseSign1x1, "StructureSign1x1IconFlag",      "Icon Flag Sign"),
-			(SignLayoutMode.IconArrow2x1, SignMountMode.Flag, baseSign2x1, "StructureSign2x1IconArrowFlag", "Navigation Flag Sign"),
-			(SignLayoutMode.Picture1x1,   SignMountMode.Flag, baseSign1x1, "StructureSign1x1PictureFlag",   "Picture Flag Sign 1x1"),
-			(SignLayoutMode.Picture2x1,   SignMountMode.Flag, baseSign2x1, "StructureSign2x1PictureFlag",   "Picture Flag Sign 2x1"),
-			(SignLayoutMode.Station2x1,   SignMountMode.Flag, baseSign2x1, "StructureSign2x1StationFlag",   "Station Flag Sign")
-		};
-
+		LayoutSpec[] layouts = BuildLayoutSpecs(baseSign1x1, baseSign2x1);
 		bool hasMonorail = MonorailCompat.IsInstalled;
-		foreach (var (lighting, suffix, labelPrefix, kit, targetList) in lightingSets) {
-			foreach (var (layout, mount, source, nameKey, display) in layouts) {
-				if (layout == SignLayoutMode.Station2x1 && !hasMonorail) {
-					continue;
-				}
-				if (lighting == SignLightingMode.Standard && mount == SignMountMode.Flat
-					&& (layout == SignLayoutMode.Text1x1 || layout == SignLayoutMode.Text2x1)) {
-					SignController vanillaCtrl = source.GetComponent<SignController>() ?? source.gameObject.AddComponent<SignController>();
-					vanillaCtrl.LayoutMode = layout;
-					vanillaCtrl.MountMode = SignMountMode.Flat;
-					vanillaCtrl.LightingMode = SignLightingMode.Standard;
-					targetList.Add(source);
-					continue;
-				}
 
-				string prefabName = nameKey + suffix;
-				string displayName = string.IsNullOrEmpty(labelPrefix) ? display : $"{labelPrefix}{display}";
-				Sign variant = CreateVariant(source, kit, prefabName, displayName, layout, mount, lighting);
-				if (variant != null) {
-					targetList.Add(variant);
-				}
-			}
-		}
-
-		baseKit.Constructables = stdConstructables;
-		backlitKit.Constructables = backlitConstructables;
+		baseKit.Constructables = PopulateKitVariants(baseKit, layouts, SignLightingMode.Standard, "", "", hasMonorail);
+		backlitKit.Constructables = PopulateKitVariants(backlitKit, layouts, SignLightingMode.Backlit, "Backlit", "Backlit ", hasMonorail);
 		PrefabRegistryHelper.RegisterCraftableDynamicThing(backlitKit, MachineTier.TierOne);
 	}
+
+	private static LayoutSpec[] BuildLayoutSpecs(Sign baseSign1x1, Sign baseSign2x1) => new[] {
+		new LayoutSpec { Layout = SignLayoutMode.Text1x1,      Mount = SignMountMode.Flat, Source = baseSign1x1, NameKey = "StructureSign1x1",              Display = "Sign 1x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Text2x1,      Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1",              Display = "Sign 2x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Icon1x1,      Mount = SignMountMode.Flat, Source = baseSign1x1, NameKey = "StructureSign1x1Icon",          Display = "Icon Sign" },
+		new LayoutSpec { Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1IconArrow",     Display = "Navigation Sign" },
+		new LayoutSpec { Layout = SignLayoutMode.Picture1x1,   Mount = SignMountMode.Flat, Source = baseSign1x1, NameKey = "StructureSign1x1Picture",       Display = "Picture Sign 1x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Picture2x1,   Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1Picture",       Display = "Picture Sign 2x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Station2x1,   Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1Station",       Display = "Station Sign" },
+		new LayoutSpec { Layout = SignLayoutMode.Text1x1,      Mount = SignMountMode.Flag, Source = baseSign1x1, NameKey = "StructureSign1x1Flag",          Display = "Flag Sign 1x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Text2x1,      Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1Flag",          Display = "Flag Sign 2x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Icon1x1,      Mount = SignMountMode.Flag, Source = baseSign1x1, NameKey = "StructureSign1x1IconFlag",      Display = "Icon Flag Sign" },
+		new LayoutSpec { Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1IconArrowFlag", Display = "Navigation Flag Sign" },
+		new LayoutSpec { Layout = SignLayoutMode.Picture1x1,   Mount = SignMountMode.Flag, Source = baseSign1x1, NameKey = "StructureSign1x1PictureFlag",   Display = "Picture Flag Sign 1x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Picture2x1,   Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1PictureFlag",   Display = "Picture Flag Sign 2x1" },
+		new LayoutSpec { Layout = SignLayoutMode.Station2x1,   Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1StationFlag",   Display = "Station Flag Sign" }
+	};
+
+	private static List<Structure> PopulateKitVariants(
+		MultiConstructor kit,
+		LayoutSpec[] layouts,
+		SignLightingMode lighting,
+		string suffix,
+		string labelPrefix,
+		bool hasMonorail
+	) {
+		List<Structure> targetList = new();
+		foreach (LayoutSpec spec in layouts) {
+			if (spec.Layout == SignLayoutMode.Station2x1 && !hasMonorail) continue;
+
+			Sign entry = IsVanillaBaseSign(lighting, spec)
+				? ConfigureVanillaSign(spec)
+				: CreateVariant(spec.Source, kit, spec.NameKey + suffix, FormatDisplayName(labelPrefix, spec.Display), spec.Layout, spec.Mount, lighting);
+			if (entry != null) {
+				targetList.Add(entry);
+			}
+		}
+		return targetList;
+	}
+
+	private static bool IsVanillaBaseSign(SignLightingMode lighting, LayoutSpec spec) =>
+		lighting == SignLightingMode.Standard
+		&& spec.Mount == SignMountMode.Flat
+		&& (spec.Layout == SignLayoutMode.Text1x1 || spec.Layout == SignLayoutMode.Text2x1);
+
+	private static Sign ConfigureVanillaSign(LayoutSpec spec) {
+		SignController vanillaCtrl = ComponentLookup.GetOrAdd<SignController>(spec.Source.gameObject);
+		vanillaCtrl.LayoutMode = spec.Layout;
+		vanillaCtrl.MountMode = SignMountMode.Flat;
+		vanillaCtrl.LightingMode = SignLightingMode.Standard;
+		return spec.Source;
+	}
+
+	private static string FormatDisplayName(string labelPrefix, string display) =>
+		string.IsNullOrEmpty(labelPrefix) ? display : $"{labelPrefix}{display}";
 
 	private static Sign CreateVariant(
 		Sign source,
@@ -99,9 +115,8 @@ internal static class SignPrefabBuilder {
 			}
 		});
 		if (sign == null) return null;
-		GameObject go = sign.gameObject;
 
-		SignController controller = go.GetComponent<SignController>() ?? go.AddComponent<SignController>();
+		SignController controller = ComponentLookup.GetOrAdd<SignController>(sign.gameObject);
 		controller.LayoutMode = layout;
 		controller.MountMode = mount;
 		controller.LightingMode = lighting;
@@ -111,36 +126,10 @@ internal static class SignPrefabBuilder {
 		}
 
 		if (lighting == SignLightingMode.Backlit) {
-			ConfigureBacklitPower(sign, controller, layout, mount);
+			SignBacklitSetup.Configure(sign, controller, layout, mount);
 		}
 
 		PrefabRegistryHelper.RegisterStructurePrefab(sign);
 		return sign;
-	}
-
-	private static void ConfigureBacklitPower(Sign sign, SignController controller, SignLayoutMode layout, SignMountMode mount) {
-		sign.UsedPower = 5f;
-		controller.BacklitPower.MaxBatteryCharge = SignBacklitPower.DefaultMaxBatteryCharge;
-		controller.BacklitPower.BatteryChargeRate = SignBacklitPower.DefaultBatteryChargeRate;
-		controller.BacklitPower.InternalBatteryCharge = SignBacklitPower.DefaultMaxBatteryCharge;
-
-		// Flat 1x2 backlit signs connect on the -X edge; all other backlit signs connect on the bottom (-Y) edge.
-		bool isFlatWide = mount == SignMountMode.Flat
-			&& layout is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.Picture2x1 or SignLayoutMode.Station2x1;
-		PrefabRegistryHelper.AddFaceConnection(sign, isFlatWide ? Vector3.left : Vector3.down);
-
-		GameObject lightGo = new GameObject("BacklightGlow");
-		lightGo.transform.SetParent(sign.transform, false);
-		lightGo.transform.localPosition = mount == SignMountMode.Flag
-			? new Vector3(0f, 0f, 0.30f)
-			: new Vector3(0f, 0f, 0.14f);
-
-		Light light = lightGo.AddComponent<Light>();
-		light.type = LightType.Point;
-		light.range = 2.5f;
-		light.intensity = 0.65f;
-		light.shadows = LightShadows.None;
-		light.enabled = false;
-		controller.BacklightGlow = light;
 	}
 }

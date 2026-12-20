@@ -3,7 +3,7 @@
 ## Build & Deploy
 - Imports ../stationeers-uikit/StationeersUiKit.props; reusable UI belongs in ../stationeers-uikit, Signage-specific code in src/.
 - Build: dotnet build Signage.csproj -c Release --no-restore (VersionGenerator stamps VersionInfo.g.cs from git describe --tags --dirty --always).
-- Deploy: build.sh replaces Signage.dll via .tmp + mv -f (avoids Mono mmap corruption). Assets/signage.assets embeds as Signage.Assets.signage.assets; delete loose Assets/.
+- Deploy: build.sh replaces Signage.dll via .tmp + mv -f (avoids Mono mmap corruption). Assets/Build/ (.glb.gz/.glb, .dds.gz/.dds/.png, .wav) embeds as Signage.Assets.<RelativePath> and loads via EmbeddedAssetPack; delete loose Assets/.
 
 ## Optional Mod Compat
 - Zero third-party compile-time refs or BepInDependency; keep all reflection in src/Compat/ via AccessTools.TypeByName.

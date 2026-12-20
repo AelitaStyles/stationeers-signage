@@ -3,11 +3,10 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Reflection;
 using System.Text;
-using Signage.Utilities;
-using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Icons;
@@ -115,9 +114,8 @@ public static partial class IconRegistry {
 	/// survive temporary removal of an icon-pack mod without losing data.
 	/// </summary>
 	public static string SanitizeKey(string raw) {
-		if (string.IsNullOrWhiteSpace(raw)) {
-			return string.Empty;
-		}
+		if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+
 		string trimmed = raw.Trim();
 		if (trimmed.Length > MaxKeyLength) {
 			trimmed = trimmed.Substring(0, MaxKeyLength);
@@ -125,17 +123,22 @@ public static partial class IconRegistry {
 		if (LegacyIdsByKey.ContainsKey(trimmed)) {
 			return trimmed;
 		}
+
 		int colon = trimmed.IndexOf(':');
-		if (colon <= 0 || colon >= trimmed.Length - 1) {
+		if (colon <= 0 || colon >= trimmed.Length - 1 || HasDisallowedKeyChar(trimmed)) {
 			return string.Empty;
 		}
-		for (int i = 0; i < trimmed.Length; i++) {
-			char c = trimmed[i];
+		return trimmed;
+	}
+
+	private static bool HasDisallowedKeyChar(string value) {
+		for (int i = 0; i < value.Length; i++) {
+			char c = value[i];
 			if (char.IsControl(c) || c == '|' || c == ',' || char.IsWhiteSpace(c)) {
-				return string.Empty;
+				return true;
 			}
 		}
-		return trimmed;
+		return false;
 	}
 
 	/// <summary>Returns <c>true</c> if <paramref name="key"/> is currently registered (built-in or custom).</summary>
@@ -171,10 +174,7 @@ public static partial class IconRegistry {
 	/// </summary>
 	public static bool RegisterCustomIcon(string key, byte[] pngBytes, string displayLabel, string searchText = null) {
 		string cleanKey = SanitizeKey(key);
-		if (string.IsNullOrEmpty(cleanKey)
-			|| cleanKey.StartsWith(BuiltinPrefix, StringComparison.OrdinalIgnoreCase)
-			|| pngBytes == null
-			|| pngBytes.Length == 0) {
+		if (!IsValidCustomRegistration(cleanKey, pngBytes)) {
 			return false;
 		}
 
@@ -188,24 +188,16 @@ public static partial class IconRegistry {
 		byte[] copy = new byte[pngBytes.Length];
 		Buffer.BlockCopy(pngBytes, 0, copy, 0, pngBytes.Length);
 
-		bool isNew = !CustomIcons.ContainsKey(cleanKey);
+		if (!CustomIcons.ContainsKey(cleanKey)) {
+			CustomKeyOrder.Add(cleanKey);
+		}
 		CustomIcons[cleanKey] = new CustomIconEntry {
 			PngBytes = copy,
 			Label = label,
 			Keywords = keywords
 		};
-		if (isNew) {
-			CustomKeyOrder.Add(cleanKey);
-		}
 
-		if (CustomIconTextures.TryGetValue(cleanKey, out Texture2D oldTex) && oldTex != null) {
-			UnityEngine.Object.Destroy(oldTex);
-		}
-		CustomIconTextures.Remove(cleanKey);
-		if (CustomPickerThumbnails.TryGetValue(cleanKey, out Texture2D oldThumb) && oldThumb != null) {
-			UnityEngine.Object.Destroy(oldThumb);
-		}
-		CustomPickerThumbnails.Remove(cleanKey);
+		InvalidateCustomCache(cleanKey);
 		return true;
 	}
 
@@ -213,27 +205,25 @@ public static partial class IconRegistry {
 	/// Registers a custom monochrome icon from an existing <see cref="Texture2D"/>.
 	/// </summary>
 	public static bool RegisterCustomIcon(string key, Texture2D texture, string displayLabel, string searchText = null) {
-		if (texture == null) {
-			return false;
-		}
-		Texture2D readable = texture;
-		bool createdTemp = false;
-		if (!texture.isReadable) {
-			readable = TextureUtility.BlitToReadable(texture, texture.width, texture.height, mipChain: false, makeNoLongerReadable: false);
-			if (readable == null) {
-				return false;
-			}
-			createdTemp = true;
-		}
+		byte[] png = IconTextureLoader.EncodeTextureToPng(texture);
+		return png.Length > 0 && RegisterCustomIcon(key, png, displayLabel, searchText);
+	}
 
-		try {
-			byte[] png = ImageConversion.EncodeToPNG(readable);
-			return RegisterCustomIcon(key, png, displayLabel, searchText);
-		} finally {
-			if (createdTemp && readable != null) {
-				UnityEngine.Object.Destroy(readable);
-			}
+	private static bool IsValidCustomRegistration(string cleanKey, byte[] pngBytes) =>
+		!string.IsNullOrEmpty(cleanKey)
+		&& !cleanKey.StartsWith(BuiltinPrefix, StringComparison.OrdinalIgnoreCase)
+		&& pngBytes != null
+		&& pngBytes.Length > 0;
+
+	private static void InvalidateCustomCache(string key) {
+		if (CustomIconTextures.TryGetValue(key, out Texture2D oldTex) && oldTex != null) {
+			UnityEngine.Object.Destroy(oldTex);
 		}
+		CustomIconTextures.Remove(key);
+		if (CustomPickerThumbnails.TryGetValue(key, out Texture2D oldThumb) && oldThumb != null) {
+			UnityEngine.Object.Destroy(oldThumb);
+		}
+		CustomPickerThumbnails.Remove(key);
 	}
 
 	/// <summary>
@@ -273,54 +263,74 @@ public static partial class IconRegistry {
 			Keywords = circleKeywords
 		};
 
+		List<string> extraKeys = DiscoverResourceIcons();
+		BuildOrderedBuiltinKeyList(extraKeys);
+	}
+
+	private static List<string> DiscoverResourceIcons() {
 		List<string> extraKeys = new();
-		if (_allResources != null && _allResources.Length > 0) {
-			string[] sorted = new string[_allResources.Length];
-			Array.Copy(_allResources, sorted, _allResources.Length);
-			Array.Sort(sorted, StringComparer.OrdinalIgnoreCase);
-
-			for (int i = 0; i < sorted.Length; i++) {
-				string res = sorted[i];
-				if (!res.StartsWith(EmbeddedIconResourcePrefix, StringComparison.OrdinalIgnoreCase)
-					|| !res.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) {
-					continue;
-				}
-
-				string fileName = res.Substring(EmbeddedIconResourcePrefix.Length);
-				if (fileName.StartsWith(ArrowFilePrefix, StringComparison.OrdinalIgnoreCase)) {
-					continue;
-				}
-
-				string stem = Path.GetFileNameWithoutExtension(fileName);
-				if (stem.StartsWith(IconFilePrefix, StringComparison.OrdinalIgnoreCase)) {
-					stem = stem.Substring(IconFilePrefix.Length);
-				}
-				if (string.IsNullOrWhiteSpace(stem)) continue;
-
-				StringBuilder cleanStem = new(stem.Length);
-				for (int c = 0; c < stem.Length; c++) {
-					char ch = stem[c];
-					cleanStem.Append(char.IsControl(ch) || ch == '|' || ch == ',' || char.IsWhiteSpace(ch) ? '_' : ch);
-				}
-
-				string key = SanitizeKey(BuiltinPrefix + cleanStem);
-				if (string.IsNullOrEmpty(key) || BuiltinIcons.ContainsKey(key)) {
-					continue;
-				}
-
-				(string label, string keywords) = ResolveBuiltinMetadata(key, stem);
-				BuiltinIcons[key] = new BuiltinIconEntry {
-					ResourceName = res,
-					Label = label,
-					Keywords = keywords
-				};
-
-				if (!LegacyIdsByKey.ContainsKey(key)) {
-					extraKeys.Add(key);
-				}
-			}
+		if (_allResources == null || _allResources.Length == 0) {
+			return extraKeys;
 		}
 
+		string[] sorted = new string[_allResources.Length];
+		Array.Copy(_allResources, sorted, _allResources.Length);
+		Array.Sort(sorted, StringComparer.OrdinalIgnoreCase);
+
+		for (int i = 0; i < sorted.Length; i++) {
+			TryRegisterEmbeddedResourceIcon(sorted[i], extraKeys);
+		}
+		return extraKeys;
+	}
+
+	private static void TryRegisterEmbeddedResourceIcon(string resourceName, List<string> extraKeys) {
+		if (!resourceName.StartsWith(EmbeddedIconResourcePrefix, StringComparison.OrdinalIgnoreCase)
+			|| !resourceName.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) {
+			return;
+		}
+
+		string fileName = resourceName.Substring(EmbeddedIconResourcePrefix.Length);
+		if (fileName.StartsWith(ArrowFilePrefix, StringComparison.OrdinalIgnoreCase)) {
+			return;
+		}
+
+		string stem = ExtractIconStem(fileName);
+		if (string.IsNullOrWhiteSpace(stem)) return;
+
+		string key = SanitizeKey(BuiltinPrefix + ReplaceDisallowedKeyChars(stem));
+		if (string.IsNullOrEmpty(key) || BuiltinIcons.ContainsKey(key)) {
+			return;
+		}
+
+		(string label, string keywords) = ResolveBuiltinMetadata(key, stem);
+		BuiltinIcons[key] = new BuiltinIconEntry {
+			ResourceName = resourceName,
+			Label = label,
+			Keywords = keywords
+		};
+
+		if (!LegacyIdsByKey.ContainsKey(key)) {
+			extraKeys.Add(key);
+		}
+	}
+
+	private static string ExtractIconStem(string fileName) {
+		string stem = Path.GetFileNameWithoutExtension(fileName);
+		return stem.StartsWith(IconFilePrefix, StringComparison.OrdinalIgnoreCase)
+			? stem.Substring(IconFilePrefix.Length)
+			: stem;
+	}
+
+	private static string ReplaceDisallowedKeyChars(string stem) {
+		StringBuilder clean = new(stem.Length);
+		for (int i = 0; i < stem.Length; i++) {
+			char ch = stem[i];
+			clean.Append(char.IsControl(ch) || ch == '|' || ch == ',' || char.IsWhiteSpace(ch) ? '_' : ch);
+		}
+		return clean.ToString();
+	}
+
+	private static void BuildOrderedBuiltinKeyList(List<string> extraKeys) {
 		// Preserve curated ordering for catalogued icons, then append any newly added icons alphabetically.
 		for (int i = 0; i < LegacyKeyOrder.Count; i++) {
 			string key = LegacyKeyOrder[i];
@@ -349,22 +359,15 @@ public static partial class IconRegistry {
 		bool startOfWord = true;
 		for (int i = 0; i < stem.Length; i++) {
 			char ch = stem[i];
-			if (ch == '_' || ch == '-' || char.IsWhiteSpace(ch)) {
-				if (sb.Length > 0 && sb[sb.Length - 1] != ' ') {
-					sb.Append(' ');
-				}
+			if (IsLabelSeparator(ch)) {
+				AppendSeparatorSpace(sb);
 				startOfWord = true;
 				continue;
 			}
 
-			if (!startOfWord && char.IsUpper(ch) && i > 0) {
-				char prev = stem[i - 1];
-				bool prevLowerOrDigit = char.IsLower(prev) || char.IsDigit(prev);
-				bool nextLower = i + 1 < stem.Length && char.IsLower(stem[i + 1]);
-				if (prevLowerOrDigit || (char.IsUpper(prev) && nextLower)) {
-					sb.Append(' ');
-					startOfWord = true;
-				}
+			if (!startOfWord && IsCamelCaseBoundary(stem, i)) {
+				sb.Append(' ');
+				startOfWord = true;
 			}
 
 			sb.Append(startOfWord ? char.ToUpperInvariant(ch) : ch);
@@ -374,34 +377,37 @@ public static partial class IconRegistry {
 		return sb.ToString().Trim();
 	}
 
+	private static bool IsLabelSeparator(char ch) => ch == '_' || ch == '-' || char.IsWhiteSpace(ch);
+
+	private static void AppendSeparatorSpace(StringBuilder sb) {
+		if (sb.Length > 0 && sb[sb.Length - 1] != ' ') {
+			sb.Append(' ');
+		}
+	}
+
+	private static bool IsCamelCaseBoundary(string stem, int index) {
+		if (index <= 0 || !char.IsUpper(stem[index])) return false;
+		char prev = stem[index - 1];
+		if (char.IsLower(prev) || char.IsDigit(prev)) return true;
+		return char.IsUpper(prev) && index + 1 < stem.Length && char.IsLower(stem[index + 1]);
+	}
+
 	/// <summary>
 	/// Destroys all lazily decoded icon, thumbnail, and arrow textures on plugin teardown.
 	/// </summary>
 	internal static void Shutdown() {
-		foreach (Texture2D tex in BuiltinIconTextures.Values) {
-			if (tex != null) UnityEngine.Object.Destroy(tex);
-		}
-		BuiltinIconTextures.Clear();
+		DestroyTextureCache(BuiltinIconTextures);
+		DestroyTextureCache(BuiltinPickerThumbnails);
+		DestroyTextureCache(ArrowTextures);
+		DestroyTextureCache(CustomIconTextures);
+		DestroyTextureCache(CustomPickerThumbnails);
+	}
 
-		foreach (Texture2D tex in BuiltinPickerThumbnails.Values) {
-			if (tex != null) UnityEngine.Object.Destroy(tex);
+	private static void DestroyTextureCache<TKey>(Dictionary<TKey, Texture2D> cache) {
+		foreach (Texture2D tex in cache.Values.Where(t => t != null)) {
+			UnityEngine.Object.Destroy(tex);
 		}
-		BuiltinPickerThumbnails.Clear();
-
-		foreach (Texture2D tex in ArrowTextures.Values) {
-			if (tex != null) UnityEngine.Object.Destroy(tex);
-		}
-		ArrowTextures.Clear();
-
-		foreach (Texture2D tex in CustomIconTextures.Values) {
-			if (tex != null) UnityEngine.Object.Destroy(tex);
-		}
-		CustomIconTextures.Clear();
-
-		foreach (Texture2D tex in CustomPickerThumbnails.Values) {
-			if (tex != null) UnityEngine.Object.Destroy(tex);
-		}
-		CustomPickerThumbnails.Clear();
+		cache.Clear();
 	}
 
 	private static readonly Dictionary<SignIconId, (string Label, string Keywords)> IconCatalog = new() {

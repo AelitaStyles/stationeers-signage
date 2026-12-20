@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace Signage.TankLabels;
@@ -87,8 +88,8 @@ internal static class TankLabelMeshBuilder {
 	/// Destroys all cached procedural tank label meshes on <see cref="Assets.Scripts.Objects.Prefab.Clear"/>.
 	/// </summary>
 	internal static void ResetCache() {
-		foreach (Mesh m in Cache.Values) {
-			if (m != null) UnityEngine.Object.Destroy(m);
+		foreach (Mesh m in Cache.Values.Where(mesh => mesh != null)) {
+			UnityEngine.Object.Destroy(m);
 		}
 		Cache.Clear();
 		if (_kitPreviewMesh != null) {

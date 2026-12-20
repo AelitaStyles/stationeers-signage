@@ -189,7 +189,7 @@ public class PictureFrameController : MonoBehaviour {
 	/// <summary>Binds the cloned decal material to <see cref="PictureFrame.PictureImage"/>.</summary>
 	internal void BindDecalMaterialToFrame() {
 		if (GameManager.IsBatchMode || !IsDecal) return;
-		_frame ??= GetComponent<PictureFrame>();
+		if (_frame == null) _frame = GetComponent<PictureFrame>();
 		if (_frame == null) return;
 		Material mat = ResolvePictureMaterial();
 		if (mat != null) {
@@ -243,46 +243,44 @@ public class PictureFrameController : MonoBehaviour {
 
 	private Material ResolvePictureMaterial() {
 		if (_frame == null) return null;
-		if (IsDecal) {
-			MeshRenderer mr = DecalRenderer;
-			if (mr == null || !mr.transform.IsChildOf(transform)) {
-				Transform quad = transform.Find("FlushDecalQuad");
-				if (quad != null) {
-					mr = quad.GetComponent<MeshRenderer>();
-					DecalRenderer = mr;
-				}
-			}
-			if (mr != null) {
-				mr.SetPropertyBlock(null);
-				Material mat = TrackOwnedPictureMaterial(mr.material);
-				Material[] shared = mr.sharedMaterials;
-				if (shared == null || shared.Length < 2 || shared[0] != mat || shared[1] != mat) {
-					mr.sharedMaterials = new[] { mat, mat };
-				}
-				_frame.PictureImage = mat;
-				return mat;
-			}
-			return _frame.PictureImage;
-		}
+		return IsDecal ? ResolveDecalMaterial() : ResolveStandardFrameMaterial();
+	}
 
-		if (_frame.Renderers != null && _frame.Renderers.Count > 0) {
-			Renderer r = _frame.Renderers[0].GetRenderer();
-			if (r != null) {
-				Material[] mats = r.materials;
-				if (mats != null && mats.Length > 1) {
-					Material mat = TrackOwnedPictureMaterial(mats[1]);
-					_frame.PictureImage = mat;
-					return mat;
-				}
-				if (mats != null && mats.Length == 1) {
-					Material mat = TrackOwnedPictureMaterial(mats[0]);
-					_frame.PictureImage = mat;
-					return mat;
-				}
-			}
-		}
+	private Material ResolveDecalMaterial() {
+		MeshRenderer mr = ResolveDecalRenderer();
+		if (mr == null) return _frame.PictureImage;
 
-		return _frame.PictureImage;
+		mr.SetPropertyBlock(null);
+		Material mat = TrackOwnedPictureMaterial(mr.material);
+		Material[] shared = mr.sharedMaterials;
+		if (shared == null || shared.Length < 2 || shared[0] != mat || shared[1] != mat) {
+			mr.sharedMaterials = new[] { mat, mat };
+		}
+		_frame.PictureImage = mat;
+		return mat;
+	}
+
+	private MeshRenderer ResolveDecalRenderer() {
+		if (DecalRenderer != null && DecalRenderer.transform.IsChildOf(transform)) {
+			return DecalRenderer;
+		}
+		Transform quad = transform.Find("FlushDecalQuad");
+		if (quad != null) {
+			DecalRenderer = quad.GetComponent<MeshRenderer>();
+		}
+		return DecalRenderer;
+	}
+
+	private Material ResolveStandardFrameMaterial() {
+		if (_frame.Renderers == null || _frame.Renderers.Count == 0) return _frame.PictureImage;
+
+		Renderer r = _frame.Renderers[0].GetRenderer();
+		Material[] mats = r != null ? r.materials : null;
+		if (mats == null || mats.Length == 0) return _frame.PictureImage;
+
+		Material mat = TrackOwnedPictureMaterial(mats.Length > 1 ? mats[1] : mats[0]);
+		_frame.PictureImage = mat;
+		return mat;
 	}
 
 	private Material TrackOwnedPictureMaterial(Material next) {

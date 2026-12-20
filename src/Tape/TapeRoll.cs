@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
+using System.Linq;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Paint;
@@ -29,20 +30,11 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 
 	internal static readonly Vector3 RollThumbViewDir = new(-0.45f, 0.78f, 0.44f);
 	internal const float RollThumbRollDeg = -22f;
-	private static readonly Dictionary<(TapeStyle style, int c1, int c2, PhosphorColorId p1, PhosphorColorId p2), Sprite> RollThumbnailCache = new();
 
 	/// <summary>
 	/// Destroys cached dynamically rendered tape roll thumbnail sprites and textures on <see cref="Prefab.Clear"/> or teardown.
 	/// </summary>
-	internal static void ResetThumbnailCache() {
-		foreach (Sprite sprite in RollThumbnailCache.Values) {
-			if (sprite == null) continue;
-			Texture2D tex = sprite.texture;
-			Destroy(sprite);
-			if (tex != null) Destroy(tex);
-		}
-		RollThumbnailCache.Clear();
-	}
+	internal static void ResetThumbnailCache() => TapeRollThumbnailCache.Reset();
 
 	private void Awake() {
 		_owner = GetComponent<Thing>();
@@ -51,10 +43,8 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 	}
 
 	private void OnDestroy() {
-		foreach (Material mat in _ownedMaterials) {
-			if (mat != null) {
-				Destroy(mat);
-			}
+		foreach (Material mat in _ownedMaterials.Where(m => m != null)) {
+			Destroy(mat);
 		}
 		_ownedMaterials.Clear();
 	}
@@ -64,7 +54,7 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 	/// </summary>
 	public void RefreshColors() {
 		if (GameManager.IsBatchMode) return;
-		_owner ??= GetComponent<Thing>();
+		if (_owner == null) _owner = GetComponent<Thing>();
 		if (_owner == null) return;
 
 		int colorIdx = TextureUtility.GetCustomColorIndex(_owner);
@@ -73,30 +63,40 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 		PhosphorColorId p1 = PrimaryPhosphor;
 		PhosphorColorId p2 = SupportsSecondary ? SecondaryPhosphor : PhosphorColorId.None;
 
-		Color sideColor;
-		Color sideGlowColor = Color.black;
-		if (p1 != PhosphorColorId.None) {
-			sideColor = PhosphorPalette.GetDaylightColor(p1);
-			sideGlowColor = PhosphorPalette.GetGlowColor(p1);
-		} else if (SupportsSecondary) {
-			if (secondary.HasValue || p2 != PhosphorColorId.None) {
-				sideColor = painted ?? TapeStrip.DefaultDaylight;
-			} else if (painted.HasValue) {
-				sideColor = TextureUtility.GetLuminance(painted.Value) > 0.52f ? painted.Value : TapeStrip.DefaultDaylight;
-			} else {
-				sideColor = TapeStrip.DefaultDaylight;
-			}
-		} else {
-			sideColor = painted ?? TapeStrip.DefaultDaylight;
-		}
-
+		ResolveSideColors(painted, secondary, p1, p2, out Color sideColor, out Color sideGlowColor);
 		(Texture2D patternTex, Texture2D patternMask) = SupportsSecondary
 			? TapeStrip.GetOrCreatePatternTextures(RollStyle, colorIdx, painted, secIdx, secondary, p1, p2)
 			: (null, null);
 
 		TapeRollModelLoader.ApplyRollMaterials(gameObject, SupportsSecondary, sideColor, sideGlowColor, p1, p2, patternTex, patternMask, _ownedMaterials);
+		RefreshVisibleSlotThumbnail();
+	}
 
-		if (_owner is DynamicThing dt && dt.ParentSlot?.Display?.DisplayImage != null) {
+	private void ResolveSideColors(
+		Color? painted,
+		Color? secondary,
+		PhosphorColorId p1,
+		PhosphorColorId p2,
+		out Color sideColor,
+		out Color sideGlowColor
+	) {
+		sideGlowColor = Color.black;
+		if (p1 != PhosphorColorId.None) {
+			sideColor = PhosphorPalette.GetDaylightColor(p1);
+			sideGlowColor = PhosphorPalette.GetGlowColor(p1);
+			return;
+		}
+		if (!SupportsSecondary || secondary.HasValue || p2 != PhosphorColorId.None) {
+			sideColor = painted ?? TapeStrip.DefaultDaylight;
+			return;
+		}
+		sideColor = painted.HasValue && TextureUtility.GetLuminance(painted.Value) > 0.52f
+			? painted.Value
+			: TapeStrip.DefaultDaylight;
+	}
+
+	private void RefreshVisibleSlotThumbnail() {
+		if (_owner is DynamicThing dt && dt.ParentSlot != null && dt.ParentSlot.Display != null && dt.ParentSlot.Display.DisplayImage != null) {
 			Sprite thumb = GetOrCreateRollThumbnail();
 			if (thumb != null) {
 				dt.ParentSlot.Display.DisplayImage.sprite = thumb;
@@ -108,8 +108,8 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 	/// Returns a cached 3D-rendered sprite matching the roll's current painted and phosphor state.
 	/// </summary>
 	public Sprite GetOrCreateRollThumbnail() {
-		if (GameManager.IsBatchMode) return _owner?.Thumbnail;
-		_owner ??= GetComponent<Thing>();
+		if (GameManager.IsBatchMode) return _owner != null ? _owner.Thumbnail : null;
+		if (_owner == null) _owner = GetComponent<Thing>();
 		if (_owner == null) return null;
 
 		int c1 = TextureUtility.GetCustomColorIndex(_owner);
@@ -117,20 +117,47 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 		PhosphorColorId p1 = PrimaryPhosphor;
 		PhosphorColorId p2 = SupportsSecondary ? SecondaryPhosphor : PhosphorColorId.None;
 
+		return TapeRollThumbnailCache.GetOrCreate(_owner, RollStyle, c1, c2, p1, p2);
+	}
+}
+
+/// <summary>
+/// Caches dynamically rendered 3D inventory sprites for painted and phosphor-sprayed <see cref="TapeRoll"/> items.
+/// </summary>
+internal static class TapeRollThumbnailCache {
+	private static readonly Dictionary<(TapeStyle style, int c1, int c2, PhosphorColorId p1, PhosphorColorId p2), Sprite> Cache = new();
+
+	internal static void Reset() {
+		foreach (Sprite sprite in Cache.Values) {
+			if (sprite == null) continue;
+			Texture2D tex = sprite.texture;
+			Object.Destroy(sprite);
+			if (tex != null) Object.Destroy(tex);
+		}
+		Cache.Clear();
+	}
+
+	internal static Sprite GetOrCreate(Thing owner, TapeStyle style, int c1, int c2, PhosphorColorId p1, PhosphorColorId p2) {
 		if (c1 < 0 && c2 < 0 && p1 == PhosphorColorId.None && p2 == PhosphorColorId.None) {
-			return _owner.Thumbnail;
+			return owner.Thumbnail;
 		}
 
-		var key = (RollStyle, c1, c2, p1, p2);
-		if (RollThumbnailCache.TryGetValue(key, out Sprite cached) && cached != null) {
+		var key = (style, c1, c2, p1, p2);
+		if (Cache.TryGetValue(key, out Sprite cached) && cached != null) {
 			return cached;
 		}
 
-		Sprite rendered = PrefabThumbnailRenderer.RenderSprite(_owner, RollThumbViewDir, cameraRollDeg: RollThumbRollDeg, padRatio: 0.04f, renderSize: 256);
+		Sprite rendered = PrefabThumbnailRenderer.RenderSprite(
+			owner,
+			TapeRoll.RollThumbViewDir,
+			cameraRollDeg: TapeRoll.RollThumbRollDeg,
+			padRatio: 0.04f,
+			renderSize: 256
+		);
 		if (rendered != null) {
-			RollThumbnailCache[key] = rendered;
+			Cache[key] = rendered;
 			return rendered;
 		}
-		return _owner.Thumbnail;
+		return owner.Thumbnail;
 	}
 }

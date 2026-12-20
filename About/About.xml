@@ -6,7 +6,7 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>2.1.0</Version>
+	<Version>2.2.0</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
@@ -49,6 +49,11 @@
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 2.2.0:[/h3]
+		[list]
+		[*]Minor backend changes
+		[/list]
+
 		[h3]Version 2.1.0:[/h3]
 		[list]
 		[*]Added curved Tank Labels (craftable in the Hydraulic Pipe Bender) that automatically fit Small and Big cylindrical gas, liquid, insulated, and inline tanks with full strip-label icons, arrows, badges, tape borders, painting, and phosphor glow

@@ -27,6 +27,7 @@
 		<ProjectReference
 			Include="Template/VersionGenerator/VersionGenerator.csproj"
 			ReferenceOutputAssembly="false"
+			SkipGetTargetFrameworkProperties="true"
 		/>
 
 		<PackageReference Include="BepInEx.Core" Version="5.*" />

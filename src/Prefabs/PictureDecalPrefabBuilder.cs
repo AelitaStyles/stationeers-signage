@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
-using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Pictures;
+using Stationeers.ModKit;
 using Stationeers.PrefabKit;
 using UnityEngine;
 
@@ -29,32 +29,10 @@ internal static class PictureDecalPrefabBuilder {
 			return;
 		}
 
-		PictureFrame landscapeSmall = null;
-		PictureFrame portraitSmall = null;
 		HashSet<PictureFrame> processed = new();
+		PictureFrame decalBase = EnhanceKitConstructables(picKit, processed);
+		EnhanceRemainingPrefabs(processed);
 
-		if (picKit.Constructables != null) {
-			for (int i = 0; i < picKit.Constructables.Count; i++) {
-				if (picKit.Constructables[i] is PictureFrame pf) {
-					PictureFrame registered = Prefab.Find<PictureFrame>(pf.PrefabHash) ?? pf;
-					EnhancePictureFrame(registered);
-					picKit.Constructables[i] = registered;
-					processed.Add(registered);
-
-					if (landscapeSmall == null && registered.Orientation == FrameOrientation.Landscape) landscapeSmall = registered;
-					if (portraitSmall == null && registered.Orientation == FrameOrientation.Portrait) portraitSmall = registered;
-				}
-			}
-		}
-
-		foreach (Thing t in Prefab.AllPrefabs) {
-			if (t is PictureFrame pf && !processed.Contains(pf)) {
-				EnhancePictureFrame(pf);
-				processed.Add(pf);
-			}
-		}
-
-		PictureFrame decalBase = landscapeSmall ?? portraitSmall;
 		if (decalBase == null) return;
 
 		PictureFrame decal = CreateFlushDecalPrefab(decalBase, "StructurePictureDecal", "Picture Decal");
@@ -67,12 +45,43 @@ internal static class PictureDecalPrefabBuilder {
 		picKit.CustomName = "Kit (Picture Frame)";
 	}
 
+	private static PictureFrame EnhanceKitConstructables(MultiConstructor picKit, HashSet<PictureFrame> processed) {
+		PictureFrame landscapeSmall = null;
+		PictureFrame portraitSmall = null;
+		if (picKit.Constructables == null) return null;
+
+		for (int i = 0; i < picKit.Constructables.Count; i++) {
+			if (picKit.Constructables[i] is not PictureFrame pf) continue;
+			PictureFrame found = Prefab.Find<PictureFrame>(pf.PrefabHash);
+			PictureFrame registered = found != null ? found : pf;
+			EnhancePictureFrame(registered);
+			picKit.Constructables[i] = registered;
+			processed.Add(registered);
+
+			if (landscapeSmall == null && registered.Orientation == FrameOrientation.Landscape) {
+				landscapeSmall = registered;
+			} else if (portraitSmall == null && registered.Orientation == FrameOrientation.Portrait) {
+				portraitSmall = registered;
+			}
+		}
+
+		return landscapeSmall != null ? landscapeSmall : portraitSmall;
+	}
+
+	private static void EnhanceRemainingPrefabs(HashSet<PictureFrame> processed) {
+		foreach (Thing t in Prefab.AllPrefabs) {
+			if (t is PictureFrame pf && processed.Add(pf)) {
+				EnhancePictureFrame(pf);
+			}
+		}
+	}
+
 	private static void EnhancePictureFrame(PictureFrame pf) {
 		if (pf.GetComponent<PictureFrameController>() == null) {
 			pf.gameObject.AddComponent<PictureFrameController>();
 		}
-		RemoveCornerButtons(pf);
-		StripCornerArrowMeshes(pf);
+		PictureFrameCleaner.RemoveCornerButtons(pf);
+		PictureFrameCleaner.StripCornerArrowMeshes(pf);
 	}
 
 	private static PictureFrame CreateFlushDecalPrefab(PictureFrame source, string prefabName, string displayName) {
@@ -81,187 +90,111 @@ internal static class PictureDecalPrefabBuilder {
 			clone.Orientation = FrameOrientation.Landscape;
 		});
 		if (pf == null) return null;
-		GameObject go = pf.gameObject;
 
-		PictureFrameController controller = go.GetComponent<PictureFrameController>() ?? go.AddComponent<PictureFrameController>();
+		GameObject go = pf.gameObject;
+		PictureFrameController controller = go.GetComponent<PictureFrameController>();
+		if (controller == null) controller = go.AddComponent<PictureFrameController>();
 		controller.IsDecal = true;
 		controller.DecalScale = 1f;
 
-		Vector3 localCenter = new(0f, 0f, 0.128f);
-		bool facingNegZ = false;
-		Material sourcePicMat = null;
-
-		MeshRenderer srcMr = go.GetComponentInChildren<MeshRenderer>(true);
-		if (srcMr != null) {
-			if (srcMr.sharedMaterials != null && srcMr.sharedMaterials.Length > 1 && srcMr.sharedMaterials[1] != null) {
-				sourcePicMat = srcMr.sharedMaterials[1];
-			}
-			MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
-			if (srcMf != null && srcMf.sharedMesh != null) {
-				Bounds localBounds = PrefabRegistryHelper.TransformBounds(srcMr.transform, go.transform, srcMf.sharedMesh.bounds);
-				facingNegZ = Mathf.Abs(localBounds.min.z) > Mathf.Abs(localBounds.max.z);
-				float decalZ = facingNegZ ? -DecalSurfaceOffset : DecalSurfaceOffset;
-				localCenter = new Vector3(localBounds.center.x, localBounds.center.y, decalZ);
-			}
-		}
-
+		ExtractSourcePlacement(go, out Vector3 localCenter, out bool facingNegZ, out Material sourcePicMat);
 		PrefabRegistryHelper.StripMeshComponents(go);
 
-		GameObject quadGo = new GameObject("FlushDecalQuad");
-		quadGo.layer = go.layer;
-		quadGo.transform.SetParent(go.transform, false);
-		quadGo.transform.localPosition = localCenter;
-		quadGo.transform.localScale = new Vector3(DecalVisuals.BaseDecalSize, DecalVisuals.BaseDecalSize, 1f);
-		quadGo.AddComponent<MeshFilter>().sharedMesh = CreateQuad(1f, 1f, flipNormal: facingNegZ);
-
-		MeshRenderer quadMr = quadGo.AddComponent<MeshRenderer>();
-		Material decalMat = CreateCutoutDecalMaterial(sourcePicMat);
-		if (decalMat != null) {
-			// Two slots satisfy vanilla PictureFrame.Awake's Renderers[0].Materials[1] lookup
-			quadMr.sharedMaterials = new[] { decalMat, decalMat };
-		}
+		MeshRenderer quadMr = PictureDecalQuadBuilder.CreateFrontQuad(go, localCenter, facingNegZ, sourcePicMat);
+		MeshRenderer backMr = PictureDecalQuadBuilder.CreateBackQuad(quadMr.gameObject, go.layer, facingNegZ, sourcePicMat);
 		controller.DecalRenderer = quadMr;
-
-		GameObject backGo = new GameObject("FlushDecalBack");
-		backGo.layer = go.layer;
-		backGo.transform.SetParent(quadGo.transform, false);
-		backGo.transform.localPosition = new Vector3(0f, 0f, facingNegZ ? 0.0005f : -0.0005f);
-		backGo.transform.localScale = Vector3.one;
-		backGo.AddComponent<MeshFilter>().sharedMesh = CreateQuad(1f, 1f, flipNormal: !facingNegZ);
-		MeshRenderer backMr = backGo.AddComponent<MeshRenderer>();
-		Material backMat = CreateCutoutDecalMaterial(sourcePicMat);
-		if (backMat != null) {
-			backMat.name = "SignageDecalBacking";
-			backMat.color = new Color(0.92f, 0.92f, 0.92f, 1f);
-			backMr.sharedMaterial = backMat;
-		}
 		controller.DecalBackRenderer = backMr;
-		RemoveCornerButtons(pf);
 
-		Vector3 colSize = new(DecalVisuals.BaseDecalSize, DecalVisuals.BaseDecalSize, 0.02f);
-		BoxCollider col = go.GetComponent<BoxCollider>() ?? go.GetComponentInChildren<BoxCollider>(true);
-		if (col != null) {
-			col.center = localCenter;
-			col.size = colSize;
-		}
-		pf.Bounds = new Bounds(localCenter, colSize);
+		PictureFrameCleaner.RemoveCornerButtons(pf);
+		PictureDecalQuadBuilder.ConfigureDecalBounds(pf, go, localCenter);
 
 		pf.Blueprint = null;
 		pf.PaintableMaterial = null;
 		PrefabRegistryHelper.ClearVanillaBuildStateVisuals(pf, quadMr);
 		PrefabRegistryHelper.RebuildThingRenderers(pf, quadMr, backMr);
-
 		PrefabRegistryHelper.RegisterStructurePrefab(pf);
 		return pf;
 	}
 
-	private static Mesh CreateQuad(float width, float height, bool flipNormal) {
-		float hw = width * 0.5f;
-		float hh = height * 0.5f;
+	private static void ExtractSourcePlacement(
+		GameObject go,
+		out Vector3 localCenter,
+		out bool facingNegZ,
+		out Material sourcePicMat
+	) {
+		localCenter = new Vector3(0f, 0f, 0.128f);
+		facingNegZ = false;
+		sourcePicMat = null;
 
-		Mesh mesh = new Mesh {
-			name = $"SignageQuad_{width:0.##}x{height:0.##}",
-			vertices = new[] {
-				new Vector3(-hw, -hh, 0f),
-				new Vector3( hw, -hh, 0f),
-				new Vector3( hw,  hh, 0f),
-				new Vector3(-hw,  hh, 0f)
-			},
-			normals = flipNormal
-				? new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back }
-				: new[] { Vector3.forward, Vector3.forward, Vector3.forward, Vector3.forward },
-			uv = flipNormal
-				? new[] { new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(0f, 1f) }
-				: new[] { new Vector2(1f, 0f), new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f) },
-			triangles = flipNormal
-				? new[] { 0, 2, 1, 0, 3, 2 }
-				: new[] { 0, 1, 2, 0, 2, 3 }
-		};
-		mesh.RecalculateBounds();
-		return mesh;
+		MeshRenderer srcMr = go.GetComponentInChildren<MeshRenderer>(true);
+		if (srcMr == null) return;
+
+		if (srcMr.sharedMaterials != null && srcMr.sharedMaterials.Length > 1 && srcMr.sharedMaterials[1] != null) {
+			sourcePicMat = srcMr.sharedMaterials[1];
+		}
+
+		MeshFilter srcMf = srcMr.GetComponent<MeshFilter>();
+		if (srcMf == null || srcMf.sharedMesh == null) return;
+
+		Bounds localBounds = PrefabRegistryHelper.TransformBounds(srcMr.transform, go.transform, srcMf.sharedMesh.bounds);
+		facingNegZ = Mathf.Abs(localBounds.min.z) > Mathf.Abs(localBounds.max.z);
+		float decalZ = facingNegZ ? -DecalSurfaceOffset : DecalSurfaceOffset;
+		localCenter = new Vector3(localBounds.center.x, localBounds.center.y, decalZ);
+	}
+}
+
+/// <summary>Builds front/back flush decal quads and collider bounds for <see cref="PictureDecalPrefabBuilder"/>.</summary>
+internal static class PictureDecalQuadBuilder {
+	internal static MeshRenderer CreateFrontQuad(
+		GameObject root,
+		Vector3 localCenter,
+		bool facingNegZ,
+		Material sourcePicMat
+	) {
+		GameObject quadGo = new GameObject("FlushDecalQuad") { layer = root.layer };
+		quadGo.transform.SetParent(root.transform, false);
+		quadGo.transform.localPosition = localCenter;
+		quadGo.transform.localScale = new Vector3(DecalVisuals.BaseDecalSize, DecalVisuals.BaseDecalSize, 1f);
+		quadGo.AddComponent<MeshFilter>().sharedMesh = PictureFrameCleaner.CreateQuad(1f, 1f, flipNormal: facingNegZ);
+
+		MeshRenderer quadMr = quadGo.AddComponent<MeshRenderer>();
+		Material decalMat = PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat);
+		if (decalMat != null) {
+			// Two slots satisfy vanilla PictureFrame.Awake's Renderers[0].Materials[1] lookup.
+			quadMr.sharedMaterials = new[] { decalMat, decalMat };
+		}
+		return quadMr;
 	}
 
-	private static Material CreateCutoutDecalMaterial(Material sourcePicMat) =>
-		Stationeers.PrefabKit.PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat);
+	internal static MeshRenderer CreateBackQuad(
+		GameObject frontQuadGo,
+		int layer,
+		bool facingNegZ,
+		Material sourcePicMat
+	) {
+		GameObject backGo = new GameObject("FlushDecalBack") { layer = layer };
+		backGo.transform.SetParent(frontQuadGo.transform, false);
+		backGo.transform.localPosition = new Vector3(0f, 0f, facingNegZ ? 0.0005f : -0.0005f);
+		backGo.transform.localScale = Vector3.one;
+		backGo.AddComponent<MeshFilter>().sharedMesh = PictureFrameCleaner.CreateQuad(1f, 1f, flipNormal: !facingNegZ);
 
-	private static void RemoveCornerButtons(PictureFrame pf) {
-		if (pf == null) return;
-
-		HashSet<Collider> removedColliders = new();
-		StripCornerInteractables(pf.Interactables, removedColliders);
-
-		if (pf.BuildStates != null) {
-			foreach (BuildState bs in pf.BuildStates) {
-				if (bs == null) continue;
-				StripCornerInteractables(bs.Interactables, removedColliders);
-				if (bs.Colliders != null && removedColliders.Count > 0) {
-					for (int i = bs.Colliders.Count - 1; i >= 0; i--) {
-						if (removedColliders.Contains(bs.Colliders[i])) {
-							bs.Colliders.RemoveAt(i);
-						}
-					}
-				}
-			}
+		MeshRenderer backMr = backGo.AddComponent<MeshRenderer>();
+		Material backMat = PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat);
+		if (backMat != null) {
+			backMat.name = "SignageDecalBacking";
+			backMat.color = new Color(0.92f, 0.92f, 0.92f, 1f);
+			backMr.sharedMaterial = backMat;
 		}
-
-		foreach (Collider col in removedColliders) {
-			if (col == null) continue;
-			col.enabled = false;
-			if (col.gameObject != pf.gameObject && col.GetComponent<MeshRenderer>() == null) {
-				col.gameObject.SetActive(false);
-			}
-		}
+		return backMr;
 	}
 
-	private static void StripCornerInteractables(List<Interactable> list, HashSet<Collider> removedColliders) {
-		if (list == null) return;
-		for (int i = list.Count - 1; i >= 0; i--) {
-			Interactable inter = list[i];
-			if (inter != null && (inter.Action == InteractableType.Button1 || inter.Action == InteractableType.Button2)) {
-				if (inter.Collider != null) removedColliders.Add(inter.Collider);
-				list.RemoveAt(i);
-			}
+	internal static void ConfigureDecalBounds(PictureFrame pf, GameObject go, Vector3 localCenter) {
+		Vector3 colSize = new(DecalVisuals.BaseDecalSize, DecalVisuals.BaseDecalSize, 0.02f);
+		BoxCollider col = ComponentLookup.FindBoxCollider(go);
+		if (col != null) {
+			col.center = localCenter;
+			col.size = colSize;
 		}
-	}
-
-	/// <summary>
-	/// Replaces vanilla PictureFrame meshes (which have <c>isReadable == false</c>) with arrow-stripped
-	/// versions from <see cref="SignageAssetBundle"/> and switches off vanilla GPU batch DrawData so the
-	/// cleaned mesh renders directly.
-	/// </summary>
-	private static void StripCornerArrowMeshes(PictureFrame pf) {
-		if (pf == null || GameManager.IsBatchMode) return;
-
-		MeshFilter[] filters = pf.GetComponentsInChildren<MeshFilter>(includeInactive: true);
-		for (int i = 0; i < filters.Length; i++) {
-			MeshFilter mf = filters[i];
-			Mesh src = mf != null ? mf.sharedMesh : null;
-			if (src == null || src.subMeshCount < 2) continue;
-
-			string baseName = !string.IsNullOrEmpty(src.name) ? src.name : pf.PrefabName;
-			if (string.IsNullOrEmpty(baseName)) continue;
-
-			Mesh replacement = SignageAssetBundle.LoadMesh(
-				$"pictureframes/{baseName}_NoArrows",
-				$"{baseName}_NoArrows"
-			);
-			if (replacement == null || replacement.subMeshCount < 2) continue;
-
-			mf.sharedMesh = replacement;
-
-			MeshRenderer mr = mf.GetComponent<MeshRenderer>();
-			if (mr != null) {
-				mr.enabled = true;
-				PrefabRegistryHelper.ClearVanillaBuildStateVisuals(
-					pf,
-					mr,
-					preserveLinkedObjects: true,
-					visualizerOnAllStates: true,
-					clearBlueprint: false
-				);
-				PrefabRegistryHelper.RebuildThingRenderers(pf, mr);
-				PrefabRegistryHelper.EnsureRendererPropertyDictionaries(pf);
-			}
-		}
+		pf.Bounds = new Bounds(localCenter, colSize);
 	}
 }

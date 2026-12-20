@@ -104,9 +104,14 @@ public static class TransitPalette {
 /// Picture source configuration for a single face of a Picture Sign.
 /// </summary>
 public struct SignPictureFaceState {
-	public PictureSourceKind Source;
-	public int BuiltinIndex;
-	public string ImageHash;
+	/// <summary>Picture source category for this face.</summary>
+	public PictureSourceKind Source { get; set; }
+
+	/// <summary>Built-in picture index when <see cref="Source"/> is <see cref="PictureSourceKind.Builtin"/>.</summary>
+	public int BuiltinIndex { get; set; }
+
+	/// <summary>Custom blob SHA-256 hash or mod artwork key.</summary>
+	public string ImageHash { get; set; }
 
 	public static SignPictureFaceState Default => new() {
 		Source = PictureSourceKind.Builtin,
@@ -128,18 +133,28 @@ public enum SignBorderStyle : byte {
 /// Editable content for a single face of a sign or strip label.
 /// </summary>
 public struct SignFaceState {
-	public bool Enabled;
-	public string IconKey;
-	public ArrowDirection Arrow;
-	public string Text;
-	public int BadgeColorIndex;
+	/// <summary>Whether this face is rendered and editable.</summary>
+	public bool Enabled { get; set; }
+
+	/// <summary>Icon key resolved via <see cref="IconRegistry"/>.</summary>
+	public string IconKey { get; set; }
+
+	/// <summary>Directional arrow overlay.</summary>
+	public ArrowDirection Arrow { get; set; }
+
+	/// <summary>Display text rendered on this face.</summary>
+	public string Text { get; set; }
+
+	/// <summary>Palette index for the line badge (-1 when disabled).</summary>
+	public int BadgeColorIndex { get; set; }
 
 	/// <summary>
 	/// Short badge code (1-3 chars for Line Circle) or packed "circleCode|lineLabel" for Station signs.
 	/// </summary>
-	public string BadgeCode;
+	public string BadgeCode { get; set; }
 
-	public SignBorderStyle BorderStyle;
+	/// <summary>Optional tape border style around the face perimeter.</summary>
+	public SignBorderStyle BorderStyle { get; set; }
 
 	public bool HasIcon => !string.IsNullOrEmpty(IconKey);
 	public bool IsCircleIcon => string.Equals(IconKey, IconRegistry.CircleKey, StringComparison.Ordinal);

@@ -15,9 +15,14 @@ namespace Signage.Circuitboards;
 /// Single slide entry stored by a <see cref="PictureCircuitboard"/>.
 /// </summary>
 public struct PictureSlide : IEquatable<PictureSlide> {
-	public PictureSourceKind Source;
-	public int BuiltinIndex;
-	public string Key;
+	/// <summary>Source category of this slide.</summary>
+	public PictureSourceKind Source { get; set; }
+
+	/// <summary>Zero-based built-in picture index when <see cref="Source"/> is <see cref="PictureSourceKind.Builtin"/>.</summary>
+	public int BuiltinIndex { get; set; }
+
+	/// <summary>Artwork key or SHA-256 hash when <see cref="Source"/> is not built-in.</summary>
+	public string Key { get; set; }
 
 	/// <summary>Creates a built-in slide referencing <paramref name="index"/>.</summary>
 	public static PictureSlide FromBuiltin(int index) => new() {
@@ -44,23 +49,27 @@ public struct PictureSlide : IEquatable<PictureSlide> {
 	/// Returns a concise human-readable label for the config screen slide list.
 	/// </summary>
 	public string GetDisplayLabel(int oneBasedNumber) {
-		switch (Source) {
-			case PictureSourceKind.CustomBlob: {
-				string shortHash = !string.IsNullOrEmpty(Key) && Key.Length > 8 ? Key.Substring(0, 8) : (Key ?? string.Empty);
-				return $"{oneBasedNumber}. Custom ({shortHash})";
-			}
-			case PictureSourceKind.ModArtwork: {
-				string name = Key ?? string.Empty;
-				int colon = name.IndexOf(':');
-				if (colon >= 0 && colon + 1 < name.Length) {
-					name = name.Substring(colon + 1);
-				}
-				name = name.Replace('_', ' ').Trim();
-				return string.IsNullOrEmpty(name) ? $"{oneBasedNumber}. Artwork" : $"{oneBasedNumber}. {name}";
-			}
-			default:
-				return $"{oneBasedNumber}. Built-in #{BuiltinIndex + 1}";
+		return Source switch {
+			PictureSourceKind.CustomBlob => FormatCustomLabel(oneBasedNumber, Key),
+			PictureSourceKind.ModArtwork => FormatModArtworkLabel(oneBasedNumber, Key),
+			_ => $"{oneBasedNumber}. Built-in #{BuiltinIndex + 1}"
+		};
+	}
+
+	private static string FormatCustomLabel(int oneBasedNumber, string key) {
+		string value = key ?? string.Empty;
+		string shortHash = value.Length > 8 ? value.Substring(0, 8) : value;
+		return $"{oneBasedNumber}. Custom ({shortHash})";
+	}
+
+	private static string FormatModArtworkLabel(int oneBasedNumber, string key) {
+		string name = key ?? string.Empty;
+		int colon = name.IndexOf(':');
+		if (colon >= 0 && colon + 1 < name.Length) {
+			name = name.Substring(colon + 1);
 		}
+		name = name.Replace('_', ' ').Trim();
+		return string.IsNullOrEmpty(name) ? $"{oneBasedNumber}. Artwork" : $"{oneBasedNumber}. {name}";
 	}
 
 	/// <inheritdoc />
@@ -80,8 +89,8 @@ public struct PictureSlide : IEquatable<PictureSlide> {
 }
 
 /// <summary>
-/// Pure-C# state, Cover UV calculation, and payload serialization for <see cref="PictureCircuitboard"/>.
-/// Kept Unity-free so it can be verified directly by unit tests.
+/// Pure C# state, Cover UV calculation, and payload serialization for <see cref="PictureCircuitboard"/>
+/// so it can be unit-tested directly.
 /// </summary>
 public static class PictureBoardState {
 	public const int MaxSlides = 16;
@@ -153,23 +162,38 @@ public static class PictureBoardState {
 		string[] parts = payload.Split('|');
 		if (parts.Length < 7 || parts[0] != "PIC1") return false;
 
-		if (int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int iv)) intervalIndex = Clamp(iv, 0, IntervalPresetsSeconds.Length - 1);
-		if (int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int tr)) transitionMode = Clamp(tr, 0, TransitionLabels.Length - 1);
-		if (int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int pm)) playbackMode = Clamp(pm, 0, PlaybackModeLabels.Length - 1);
-		if (int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int lm)) logicModeOverride = lm < 0 ? -1 : Clamp(lm, 0, PlaybackModeLabels.Length - 1);
-		if (int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ls)) logicSlideOverride = ls < 0 ? -1 : Clamp(ls, 0, MaxSlides - 1);
+		ParseClampedInt(parts[1], 0, IntervalPresetsSeconds.Length - 1, ref intervalIndex);
+		ParseClampedInt(parts[2], 0, TransitionLabels.Length - 1, ref transitionMode);
+		ParseClampedInt(parts[3], 0, PlaybackModeLabels.Length - 1, ref playbackMode);
+		ParseOptionalOverride(parts[4], PlaybackModeLabels.Length - 1, ref logicModeOverride);
+		ParseOptionalOverride(parts[5], MaxSlides - 1, ref logicSlideOverride);
+		ParseSlideEntries(parts, slides);
+		return true;
+	}
 
+	private static void ParseClampedInt(string token, int min, int max, ref int target) {
+		if (int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) {
+			target = Clamp(value, min, max);
+		}
+	}
+
+	private static void ParseOptionalOverride(string token, int max, ref int target) {
+		if (int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) {
+			target = value < 0 ? -1 : Clamp(value, 0, max);
+		}
+	}
+
+	private static void ParseSlideEntries(string[] parts, List<PictureSlide> slides) {
 		slides.Clear();
-		if (int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int expectedCount) && expectedCount > 0) {
-			int maxToRead = Math.Min(expectedCount, MaxSlides);
-			for (int i = 0; i < maxToRead && 7 + i < parts.Length; i++) {
-				if (TryParseSlide(parts[7 + i], out PictureSlide slide)) {
-					slides.Add(slide);
-				}
+		if (!int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int expectedCount) || expectedCount <= 0) {
+			return;
+		}
+		int maxToRead = Math.Min(expectedCount, MaxSlides);
+		for (int i = 0; i < maxToRead && 7 + i < parts.Length; i++) {
+			if (TryParseSlide(parts[7 + i], out PictureSlide slide)) {
+				slides.Add(slide);
 			}
 		}
-
-		return true;
 	}
 
 	private static bool TryParseSlide(string token, out PictureSlide slide) {
@@ -177,24 +201,14 @@ public static class PictureBoardState {
 		if (string.IsNullOrEmpty(token)) return false;
 
 		string[] fields = token.Split('~');
-		if (fields.Length < 3) return false;
-		if (!int.TryParse(fields[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int srcRaw)
-			|| srcRaw < 0 || srcRaw > byte.MaxValue
-			|| !Enum.IsDefined(typeof(PictureSourceKind), (byte)srcRaw)) {
+		if (fields.Length < 3 || !TryParseSourceKind(fields[0], out PictureSourceKind src)) {
 			return false;
 		}
 
-		PictureSourceKind src = (PictureSourceKind)(byte)srcRaw;
-		int builtinIdx = int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx) ? Math.Max(0, idx) : 0;
 		string key = PayloadEncoding.Decode(fields[2]);
+		if (!IsValidSlideKey(src, key)) return false;
 
-		if (src == PictureSourceKind.CustomBlob && !PictureSanitizer.IsValidHash(key)) {
-			return false;
-		}
-		if (src == PictureSourceKind.ModArtwork && string.IsNullOrEmpty(key)) {
-			return false;
-		}
-
+		int builtinIdx = int.TryParse(fields[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int idx) ? Math.Max(0, idx) : 0;
 		slide = new PictureSlide {
 			Source = src,
 			BuiltinIndex = src == PictureSourceKind.Builtin ? builtinIdx : 0,
@@ -203,6 +217,26 @@ public static class PictureBoardState {
 		return true;
 	}
 
-	private static int Clamp(int value, int min, int max) =>
-		value < min ? min : (value > max ? max : value);
+	private static bool TryParseSourceKind(string token, out PictureSourceKind source) {
+		source = default;
+		if (!int.TryParse(token, NumberStyles.Integer, CultureInfo.InvariantCulture, out int raw)
+			|| raw < 0 || raw > byte.MaxValue
+			|| !Enum.IsDefined(typeof(PictureSourceKind), (byte)raw)) {
+			return false;
+		}
+		source = (PictureSourceKind)(byte)raw;
+		return true;
+	}
+
+	private static bool IsValidSlideKey(PictureSourceKind source, string key) {
+		if (source == PictureSourceKind.CustomBlob) return PictureSanitizer.IsValidHash(key);
+		if (source == PictureSourceKind.ModArtwork) return !string.IsNullOrEmpty(key);
+		return true;
+	}
+
+	private static int Clamp(int value, int min, int max) {
+		if (value < min) return min;
+		if (value > max) return max;
+		return value;
+	}
 }

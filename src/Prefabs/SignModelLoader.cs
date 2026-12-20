@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Signage.Signs;
 using Signage.Utilities;
@@ -14,11 +13,19 @@ using Object = UnityEngine.Object;
 namespace Signage.Prefabs;
 
 /// <summary>
-/// Binds custom Flag and Backlit sign 3D models from signage.assets onto cloned Sign prefabs
+/// Binds custom Flag and Backlit sign 3D models from the embedded asset pack onto cloned Sign prefabs
 /// and normalises sign label face materials onto the player-build Standard shader.
 /// </summary>
 public static class SignModelLoader {
 	private static readonly ConcurrentDictionary<(Mesh Mesh, int Submesh), float> SubmeshAspectCache = new();
+
+	private sealed class ModelScanResult {
+		public MeshRenderer FrontMr;
+		public MeshRenderer BackMr;
+		public int FrontMatIdx;
+		public int BackMatIdx;
+		public bool FoundCasingAtlas;
+	}
 
 	/// <summary>
 	/// Clears cached submesh aspect ratios on <see cref="Assets.Scripts.Objects.Prefab.Clear"/>.
@@ -38,7 +45,7 @@ public static class SignModelLoader {
 	) => PrefabRegistryHelper.MeasureSubmeshUvAspect(renderer, submeshIndex, minAspect, maxAspect, defaultAspect);
 
 	/// <summary>
-	/// Replaces the vanilla flat Sign mesh with the matching Flag or Backlit model from signage.assets.
+	/// Replaces the vanilla flat Sign mesh with the matching Flag or Backlit model from the embedded asset pack.
 	/// </summary>
 	public static bool TryApplyBundleModel(
 		Sign sign,
@@ -47,112 +54,22 @@ public static class SignModelLoader {
 		SignMountMode mount,
 		SignLightingMode lighting
 	) {
-		bool isWide = layout is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.Picture2x1 or SignLayoutMode.Station2x1;
+		bool isWide = IsWideLayout(layout);
 		bool isFlag = mount == SignMountMode.Flag;
 		bool isBacklit = lighting == SignLightingMode.Backlit;
 
-		string[] candidates = (isFlag, isBacklit, isWide) switch {
-			(false, true,  false) => new[] { "Backlit1x1", "BacklitSign1x1" },
-			(false, true,  true)  => new[] { "Backlit1x2", "Backlit2x1", "BacklitSign1x2", "BacklitSign2x1" },
-			(true,  false, false) => new[] { "FlagSign1x1", "Flag1x1" },
-			(true,  false, true)  => new[] { "FlagSign1x2", "FlagSign2x1", "Flag1x2", "Flag2x1" },
-			(true,  true,  false) => new[] { "BacklitFlagSign1x1", "BacklitFlag1x1" },
-			(true,  true,  true)  => new[] { "BacklitFlagSign1x2", "BacklitFlagSign2x1", "BacklitFlag1x2", "BacklitFlag2x1" },
-			_                     => Array.Empty<string>()
-		};
-
-		GameObject prefabAsset = SignageAssetBundle.LoadModel(candidates);
+		GameObject prefabAsset = SignageAssets.LoadModel(ResolveModelCandidates(isFlag, isBacklit, isWide));
 		if (prefabAsset == null) return false;
 
-		if (sign.MeshRenderer != null) {
-			MeshFilter oldMf = sign.MeshRenderer.GetComponent<MeshFilter>();
-			Object.DestroyImmediate(sign.MeshRenderer);
-			if (oldMf != null) Object.DestroyImmediate(oldMf);
-		}
-
-		GameObject modelRoot = Object.Instantiate(prefabAsset, sign.transform, false);
-		modelRoot.name = SignageAssetBundle.BundleRootName;
-		if (isFlag) {
-			// Flag FBX models sit in local mesh space and need the mount offset + 90 deg yaw to project off the wall.
-			modelRoot.transform.localPosition = new Vector3(0f, 0f, 0.3896f);
-			modelRoot.transform.localRotation = Quaternion.Euler(0f, -90f, 0f);
-		}
-		PrefabRegistryHelper.SetLayerRecursively(modelRoot, sign.gameObject.layer);
-
-		Texture2D casingAtlasTex = SignageAssetBundle.LoadTexture("colours");
+		DestroyVanillaSignMesh(sign);
+		GameObject modelRoot = InstantiateBundleModel(sign, prefabAsset);
 		MeshRenderer[] allRenderers = modelRoot.GetComponentsInChildren<MeshRenderer>(true);
-		MeshRenderer frontMr = FindRendererByChildNames(modelRoot.transform, "FrontFace", "SignFront", "FrontLabel", "LabelFront", "FaceFront");
-		MeshRenderer backMr = FindRendererByChildNames(modelRoot.transform, "BackFace", "SignBack", "BackLabel", "LabelBack", "FaceBack");
-		int frontMatIdx = 0;
-		int backMatIdx = 0;
-		bool foundCasingAtlas = false;
+		ModelScanResult scan = ScanModelRenderers(modelRoot, allRenderers, isFlag);
 
-		foreach (MeshRenderer mr in allRenderers) {
-			if (mr == null) continue;
-			Material[] mats = mr.sharedMaterials;
-			if (mats == null) continue;
-
-			bool matsUpdated = false;
-			for (int i = 0; i < mats.Length; i++) {
-				Material mat = mats[i];
-				if (mat == null) continue;
-
-				if (IsLabelSlotName(mat.name) || IsLabelSlotName(mat.mainTexture?.name)) {
-					if (frontMr == null) {
-						frontMr = mr;
-						frontMatIdx = i;
-					} else if (isFlag && backMr == null && (mr != frontMr || i != frontMatIdx)) {
-						backMr = mr;
-						backMatIdx = i;
-					}
-					continue;
-				}
-
-				if (mr != frontMr && mr != backMr && SignCasingAtlas.IsCasingAtlasMaterial(mat)) {
-					if (casingAtlasTex != null && mat.mainTexture == null) {
-						mat = new Material(mat) {
-							name = mat.name,
-							mainTexture = casingAtlasTex
-						};
-						mats[i] = mat;
-						matsUpdated = true;
-					}
-					SignCasingAtlas.RegisterBaseMaterial(mat);
-					foundCasingAtlas = true;
-				}
-			}
-			if (matsUpdated) {
-				mr.sharedMaterials = mats;
-			}
-		}
-
-		bool frontUvFixed = false;
-		if (frontMr != null) {
-			EnsureLabelMaterialSlot(frontMr, frontMatIdx);
-			if (isFlag) {
-				frontUvFixed = NormalizeLabelFaceUvs(frontMr, frontMatIdx, sign.transform, out bool frontMountOnLeft);
-				if (frontUvFixed) {
-					controller.FlagFrontMountOnLeft = frontMountOnLeft;
-				}
-			}
-			sign.MeshRenderer = frontMr;
-			sign.materialLabelIndex = frontMatIdx;
-		}
-		if (isFlag && backMr != null) {
-			EnsureLabelMaterialSlot(backMr, backMatIdx);
-			if (NormalizeLabelFaceUvs(backMr, backMatIdx, sign.transform, out bool backMountOnLeft)) {
-				controller.FlagBackMountOnLeft = backMountOnLeft;
-			}
-			controller.BackFaceRenderer = backMr;
-			controller.BackMaterialIndex = backMatIdx;
-		}
-		// FlagSign1x1 / BacklitFlagSign1x1 bundle meshes have UVs rotated 90 deg CCW;
-		// if the mesh isn't CPU-readable in the AssetBundle, rotate the composited texture 90 deg CW instead.
-		controller.RotateFaceTexture90CW = isFlag && !isWide && !frontUvFixed;
+		BindSignFaces(sign, controller, scan, isFlag, isWide);
 
 		PrefabRegistryHelper.FitBoundsToModel(sign, modelRoot);
-
-		controller.UsesCustomAtlas = foundCasingAtlas;
+		controller.UsesCustomAtlas = scan.FoundCasingAtlas;
 		MeshRenderer primaryVisualizer = allRenderers.Length > 0 ? allRenderers[0] : null;
 		sign.Blueprint = null;
 		PrefabRegistryHelper.ClearVanillaBuildStateVisuals(sign, primaryVisualizer);
@@ -164,8 +81,161 @@ public static class SignModelLoader {
 
 	/// <summary>
 	/// Normalises a sign label material onto the player-build Standard shader with uniform matte-satin
-	/// properties so dynamic _EMISSION keywords are never stripped by an AssetBundle.
+	/// properties so dynamic _EMISSION keywords are always available on imported model materials.
 	/// </summary>
+	internal static void NormalizeLabelMaterial(Material mat) => SignLabelMaterialHelper.NormalizeLabelMaterial(mat);
+
+	private static bool IsWideLayout(SignLayoutMode layout) =>
+		layout is SignLayoutMode.Text2x1
+			or SignLayoutMode.IconArrow2x1
+			or SignLayoutMode.Picture2x1
+			or SignLayoutMode.Station2x1;
+
+	private static string[] ResolveModelCandidates(bool isFlag, bool isBacklit, bool isWide) => (isFlag, isBacklit, isWide) switch {
+		(false, true,  false) => new[] { "Backlit1x1", "BacklitSign1x1" },
+		(false, true,  true)  => new[] { "Backlit1x2", "Backlit2x1", "BacklitSign1x2", "BacklitSign2x1" },
+		(true,  false, false) => new[] { "FlagSign1x1", "Flag1x1" },
+		(true,  false, true)  => new[] { "FlagSign1x2", "FlagSign2x1", "Flag1x2", "Flag2x1" },
+		(true,  true,  false) => new[] { "BacklitFlagSign1x1", "BacklitFlag1x1" },
+		(true,  true,  true)  => new[] { "BacklitFlagSign1x2", "BacklitFlagSign2x1", "BacklitFlag1x2", "BacklitFlag2x1" },
+		_                     => Array.Empty<string>()
+	};
+
+	private static void DestroyVanillaSignMesh(Sign sign) {
+		if (sign.MeshRenderer == null) return;
+		MeshFilter oldMf = sign.MeshRenderer.GetComponent<MeshFilter>();
+		Object.DestroyImmediate(sign.MeshRenderer);
+		if (oldMf != null) Object.DestroyImmediate(oldMf);
+	}
+
+	private static GameObject InstantiateBundleModel(Sign sign, GameObject prefabAsset) {
+		GameObject modelRoot = Object.Instantiate(prefabAsset, sign.transform, false);
+		modelRoot.name = SignageAssets.ModelRootName;
+		PrefabRegistryHelper.SetLayerRecursively(modelRoot, sign.gameObject.layer);
+		return modelRoot;
+	}
+
+	private static ModelScanResult ScanModelRenderers(GameObject modelRoot, MeshRenderer[] allRenderers, bool isFlag) {
+		ModelScanResult scan = new() {
+			FrontMr = PrefabRegistryHelper.FindRendererByChildNames(modelRoot.transform, "FrontFace", "SignFront", "FrontLabel", "LabelFront", "FaceFront"),
+			BackMr = PrefabRegistryHelper.FindRendererByChildNames(modelRoot.transform, "BackFace", "SignBack", "BackLabel", "LabelBack", "FaceBack")
+		};
+		Texture2D casingAtlasTex = SignageAssets.LoadTexture("colours");
+
+		foreach (MeshRenderer mr in allRenderers) {
+			ScanRendererMaterials(mr, isFlag, casingAtlasTex, scan);
+		}
+		return scan;
+	}
+
+	private static void ScanRendererMaterials(
+		MeshRenderer mr,
+		bool isFlag,
+		Texture2D casingAtlasTex,
+		ModelScanResult scan
+	) {
+		if (mr == null || mr.sharedMaterials == null) return;
+		Material[] mats = mr.sharedMaterials;
+		bool matsUpdated = false;
+
+		for (int i = 0; i < mats.Length; i++) {
+			if (mats[i] == null) continue;
+			if (TryAssignLabelSlot(mr, i, mats[i], isFlag, scan)) continue;
+			if (TryRegisterCasingSlot(mr, mats, i, casingAtlasTex, scan)) {
+				matsUpdated = true;
+			}
+		}
+
+		if (matsUpdated) {
+			mr.sharedMaterials = mats;
+		}
+	}
+
+	private static bool TryAssignLabelSlot(MeshRenderer mr, int slot, Material mat, bool isFlag, ModelScanResult scan) {
+		if (!IsLabelSlotName(mat.name) && !IsLabelSlotName(mat.mainTexture != null ? mat.mainTexture.name : null)) {
+			return false;
+		}
+
+		if (scan.FrontMr == null) {
+			scan.FrontMr = mr;
+			scan.FrontMatIdx = slot;
+		} else if (isFlag && scan.BackMr == null && (mr != scan.FrontMr || slot != scan.FrontMatIdx)) {
+			scan.BackMr = mr;
+			scan.BackMatIdx = slot;
+		}
+		return true;
+	}
+
+	private static bool TryRegisterCasingSlot(
+		MeshRenderer mr,
+		Material[] mats,
+		int slot,
+		Texture2D casingAtlasTex,
+		ModelScanResult scan
+	) {
+		if (mr == scan.FrontMr || mr == scan.BackMr || !SignCasingAtlas.IsCasingAtlasMaterial(mats[slot])) {
+			return false;
+		}
+
+		bool updated = false;
+		Material mat = mats[slot];
+		if (casingAtlasTex != null && mat.mainTexture == null) {
+			mat = new Material(mat) { name = mat.name, mainTexture = casingAtlasTex };
+			mats[slot] = mat;
+			updated = true;
+		}
+		SignCasingAtlas.RegisterBaseMaterial(mat);
+		scan.FoundCasingAtlas = true;
+		return updated;
+	}
+
+	private static void BindSignFaces(
+		Sign sign,
+		SignController controller,
+		ModelScanResult scan,
+		bool isFlag,
+		bool isWide
+	) {
+		bool frontUvFixed = false;
+		if (scan.FrontMr != null) {
+			EnsureLabelMaterialSlot(scan.FrontMr, scan.FrontMatIdx);
+			if (isFlag && SignFaceUvNormalizer.NormalizeLabelFaceUvs(scan.FrontMr, scan.FrontMatIdx, sign.transform, out bool frontMountOnLeft)) {
+				frontUvFixed = true;
+				controller.FlagFrontMountOnLeft = frontMountOnLeft;
+			}
+			sign.MeshRenderer = scan.FrontMr;
+			sign.materialLabelIndex = scan.FrontMatIdx;
+		}
+
+		if (isFlag && scan.BackMr != null) {
+			EnsureLabelMaterialSlot(scan.BackMr, scan.BackMatIdx);
+			if (SignFaceUvNormalizer.NormalizeLabelFaceUvs(scan.BackMr, scan.BackMatIdx, sign.transform, out bool backMountOnLeft)) {
+				controller.FlagBackMountOnLeft = backMountOnLeft;
+			}
+			controller.BackFaceRenderer = scan.BackMr;
+			controller.BackMaterialIndex = scan.BackMatIdx;
+		}
+
+		// FlagSign1x1 / BacklitFlagSign1x1 imported meshes have UVs rotated 90 deg CCW;
+		// if the mesh isn't CPU-readable, rotate the composited texture 90 deg CW instead.
+		controller.RotateFaceTexture90CW = isFlag && !isWide && !frontUvFixed;
+	}
+
+	private static void EnsureLabelMaterialSlot(MeshRenderer mr, int slotIndex) =>
+		SignLabelMaterialHelper.EnsureLabelMaterialSlot(mr, slotIndex);
+
+	private static bool IsLabelSlotName(string name) {
+		if (string.IsNullOrEmpty(name)) return false;
+		return name.IndexOf("signmaterial", StringComparison.OrdinalIgnoreCase) >= 0
+			|| name.IndexOf("sign_sample", StringComparison.OrdinalIgnoreCase) >= 0
+			|| name.IndexOf("label", StringComparison.OrdinalIgnoreCase) >= 0
+			|| name.IndexOf("face", StringComparison.OrdinalIgnoreCase) >= 0
+			|| name.IndexOf("screen", StringComparison.OrdinalIgnoreCase) >= 0;
+	}
+}
+
+/// <summary>Normalises sign label face materials onto the player-build Standard shader.</summary>
+internal static class SignLabelMaterialHelper {
 	internal static void NormalizeLabelMaterial(Material mat) {
 		if (mat == null) return;
 
@@ -177,139 +247,21 @@ public static class SignModelLoader {
 		}
 
 		mat.color = Color.white;
-		if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
-		if (mat.HasProperty("_Glossiness")) mat.SetFloat("_Glossiness", 0.22f);
-		if (mat.HasProperty("_GlossMapScale")) mat.SetFloat("_GlossMapScale", 0.22f);
-		if (mat.HasProperty("_BumpMap")) mat.SetTexture("_BumpMap", null);
-		if (mat.HasProperty("_MetallicGlossMap")) mat.SetTexture("_MetallicGlossMap", null);
-		if (mat.HasProperty("_SpecGlossMap")) mat.SetTexture("_SpecGlossMap", null);
-		TextureUtility.ClearEmission(mat);
-		mat.DisableKeyword("_NORMALMAP");
-		mat.DisableKeyword("_METALLICGLOSSMAP");
+		Stationeers.PrefabKit.PrefabMaterialHelper.ConfigureMatteMaterial(mat, glossiness: 0.22f, metallic: 0f, clearMapsAndKeywords: true);
 	}
 
-	private static void EnsureLabelMaterialSlot(MeshRenderer mr, int slotIndex) {
+	internal static void EnsureLabelMaterialSlot(MeshRenderer mr, int slotIndex) {
 		Material[] mats = mr.sharedMaterials;
 		if (mats == null || slotIndex < 0 || slotIndex >= mats.Length) return;
 
 		Shader playerStandard = Shader.Find("Standard");
 		if (playerStandard == null) return;
 
-		Material labelMat = new Material(playerStandard) {
-			name = "SignageLabelFace"
-		};
+		Material labelMat = new Material(playerStandard) { name = "SignageLabelFace" };
 		NormalizeLabelMaterial(labelMat);
 		labelMat.mainTexture = null;
 
 		mats[slotIndex] = labelMat;
 		mr.sharedMaterials = mats;
 	}
-
-	/// <summary>
-	/// Reprojects a flag sign label submesh's UVs directly from its 3D vertex positions and outward normal
-	/// in sign-root space so text and icons are always upright and unmirrored on both 1x1 and 2x1 flag models.
-	/// </summary>
-	private static bool NormalizeLabelFaceUvs(MeshRenderer mr, int submeshIndex, Transform signRoot, out bool mountOnLeft) {
-		mountOnLeft = false;
-		MeshFilter mf = mr != null ? mr.GetComponent<MeshFilter>() : null;
-		Mesh srcMesh = mf != null ? mf.sharedMesh : null;
-		if (srcMesh == null || !srcMesh.isReadable || submeshIndex < 0 || submeshIndex >= srcMesh.subMeshCount) {
-			return false;
-		}
-
-		Vector3[] verts = srcMesh.vertices;
-		int[] tris = srcMesh.GetTriangles(submeshIndex);
-		if (verts == null || tris == null || tris.Length < 3) {
-			return false;
-		}
-
-		Transform meshTf = mf.transform;
-		Vector3 normalSum = Vector3.zero;
-		HashSet<int> faceVerts = new();
-		for (int t = 0; t + 2 < tris.Length; t += 3) {
-			int i0 = tris[t];
-			int i1 = tris[t + 1];
-			int i2 = tris[t + 2];
-			if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= verts.Length || i1 >= verts.Length || i2 >= verts.Length) continue;
-			faceVerts.Add(i0);
-			faceVerts.Add(i1);
-			faceVerts.Add(i2);
-
-			Vector3 p0 = signRoot.InverseTransformPoint(meshTf.TransformPoint(verts[i0]));
-			Vector3 p1 = signRoot.InverseTransformPoint(meshTf.TransformPoint(verts[i1]));
-			Vector3 p2 = signRoot.InverseTransformPoint(meshTf.TransformPoint(verts[i2]));
-			normalSum += Vector3.Cross(p1 - p0, p2 - p0);
-		}
-
-		if (faceVerts.Count < 3 || normalSum.sqrMagnitude < 1e-6f) {
-			return false;
-		}
-
-		Vector3 n = normalSum.normalized;
-		Vector3 up = Vector3.up;
-		Vector3 right = Vector3.Cross(n, up);
-		if (right.sqrMagnitude < 1e-4f) {
-			return false;
-		}
-		right.Normalize();
-
-		float rMin = float.MaxValue, rMax = float.MinValue;
-		float yMin = float.MaxValue, yMax = float.MinValue;
-		foreach (int idx in faceVerts) {
-			Vector3 p = signRoot.InverseTransformPoint(meshTf.TransformPoint(verts[idx]));
-			float r = Vector3.Dot(p, right);
-			float y = Vector3.Dot(p, up);
-			if (r < rMin) rMin = r;
-			if (r > rMax) rMax = r;
-			if (y < yMin) yMin = y;
-			if (y > yMax) yMax = y;
-		}
-
-		float rSpan = rMax - rMin;
-		float ySpan = yMax - yMin;
-		if (rSpan < 1e-4f || ySpan < 1e-4f) {
-			return false;
-		}
-		// The flat wall-mount flange sits on the opposite UV edge from the rounded tip.
-		mountOnLeft = Mathf.Abs(rMin) > Mathf.Abs(rMax);
-
-		// Clone once if this is still the original bundle asset; reuse if front face already cloned it.
-		Mesh targetMesh = srcMesh.name.EndsWith("_UprightUV", StringComparison.Ordinal)
-			? srcMesh
-			: Object.Instantiate(srcMesh);
-		if (!targetMesh.name.EndsWith("_UprightUV", StringComparison.Ordinal)) {
-			targetMesh.name = srcMesh.name + "_UprightUV";
-		}
-
-		Vector2[] uvs = targetMesh.uv;
-		if (uvs == null || uvs.Length != verts.Length) {
-			uvs = new Vector2[verts.Length];
-		}
-
-		foreach (int idx in faceVerts) {
-			Vector3 p = signRoot.InverseTransformPoint(meshTf.TransformPoint(verts[idx]));
-			float u = (Vector3.Dot(p, right) - rMin) / rSpan;
-			float v = (Vector3.Dot(p, up) - yMin) / ySpan;
-			uvs[idx] = new Vector2(u, v);
-		}
-
-		targetMesh.uv = uvs;
-		mf.sharedMesh = targetMesh;
-		return true;
-	}
-
-	private static bool IsLabelSlotName(string name) {
-		if (string.IsNullOrEmpty(name)) return false;
-		return name.IndexOf("signmaterial", StringComparison.OrdinalIgnoreCase) >= 0
-			|| name.IndexOf("sign_sample", StringComparison.OrdinalIgnoreCase) >= 0
-			|| name.IndexOf("label", StringComparison.OrdinalIgnoreCase) >= 0
-			|| name.IndexOf("face", StringComparison.OrdinalIgnoreCase) >= 0
-			|| name.IndexOf("screen", StringComparison.OrdinalIgnoreCase) >= 0;
-	}
-
-	private static MeshRenderer FindRendererByChildNames(Transform root, params string[] names) =>
-		PrefabRegistryHelper.FindRendererByChildNames(root, names);
-
-	private static Transform FindChildByNames(Transform root, params string[] names) =>
-		PrefabRegistryHelper.FindChildByNames(root, names);
 }

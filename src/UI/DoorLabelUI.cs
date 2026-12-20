@@ -1,15 +1,9 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
-using System.Collections.Generic;
-using Assets.Scripts;
-using Assets.Scripts.Networking;
-using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Structures;
 using Signage.Doors;
-using Signage.Icons;
 using Stationeers.ModKit;
 using Stationeers.UiKit;
 using TMPro;
@@ -23,17 +17,13 @@ namespace Signage.UI;
 /// tabs, with a per-side dropdown choosing between Text, Icon, or Blank.
 /// </summary>
 public sealed class DoorLabelUI : ModalWindowBase {
-	private static readonly (string label, Sprite icon)[] ModeOptions = {
-		("Text", null),
-		("Icon", null),
-		("Blank", null)
-	};
+	private static readonly string[] ModeLabels = { "Text", "Icon", "Blank" };
 
 	protected override string InputStateKey => "SignageDoorLabel";
 	protected override void OnEscapePressed() => Close();
 
 	protected override void OnSubmitPressed() {
-		if (_iconSearchInput != null && _iconSearchInput.isFocused) {
+		if (_iconPicker != null && _iconPicker.IsSearchFocused) {
 			return;
 		}
 		ApplyAndClose();
@@ -60,11 +50,7 @@ public sealed class DoorLabelUI : ModalWindowBase {
 	private Button _backTabBtn;
 	private TMP_Dropdown _modeDropdown;
 	private TMP_InputField _textInput;
-	private GameObject _iconSection;
-	private TMP_InputField _iconSearchInput;
-	private Transform _iconContent;
-	private readonly Dictionary<string, Button> _iconButtons = new(StringComparer.Ordinal);
-	private int _builtIconCount;
+	private DoorLabelIconPicker _iconPicker;
 
 	/// <summary>Opens the editor, starting on the side of the door the player is looking at.</summary>
 	public static void Open(Door door, Labeller labeller) {
@@ -83,14 +69,11 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		_instance._backKind = state.BackKind;
 		_instance._frontIconKey = state.FrontIconKey ?? string.Empty;
 		_instance._backIconKey = state.BackIconKey ?? string.Empty;
-		_instance._editingBack = IsViewingBackLabel(door);
+		_instance._editingBack = DoorLabelCommitter.IsViewingBackLabel(door);
 		_instance._modalRoot.SetActive(true);
 		_instance._modalRoot.transform.SetAsLastSibling();
-		_instance.EnsureIconTilesUpToDate();
-		if (_instance._iconSearchInput != null) {
-			_instance._iconSearchInput.SetTextWithoutNotify(string.Empty);
-			_instance.ApplyIconSearchFilter(string.Empty);
-		}
+		_instance._iconPicker.EnsureUpToDate();
+		_instance._iconPicker.ResetSearch();
 		_instance.SyncUi();
 		_instance.AcquireModalInput();
 		_instance.FocusTextInput();
@@ -145,52 +128,22 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		_frontTabBtn = ButtonBuilder.CreateTab(tabBar.transform, "Front", () => SwitchSide(false));
 		_backTabBtn = ButtonBuilder.CreateTab(tabBar.transform, "Back", () => SwitchSide(true));
 
-		_modeDropdown = DropdownBuilder.Create(panel, ModeOptions, OnModeChanged, height: 34f);
+		_modeDropdown = DoorLabelModalLayout.CreateModeDropdown(panel, ModeLabels, OnModeChanged);
 
 		_textInput = InputFieldBuilder.Create(panel, "Label", DoorLabelText.MaxSideLength, height: 40f);
 		_textInput.onValueChanged.AddListener(OnTextChanged);
 
-		BuildIconSection(panel);
+		_iconPicker = new DoorLabelIconPicker(OnIconSelected);
+		_iconPicker.Build(panel);
 
 		ModalBuilder.CreateCancelConfirmFooter(panel, Close, ApplyAndClose);
 		_modalRoot.SetActive(false);
 	}
 
-	private void BuildIconSection(Transform panel) {
-		_iconSection = ModalBuilder.CreateSection(panel, "IconSection");
-		_iconSearchInput = InputFieldBuilder.Create(_iconSection.transform, "Search", 48, height: 32f, multiLine: false);
-		InputFieldBuilder.AttachSearchIcon(_iconSearchInput);
-		_iconSearchInput.onValueChanged.AddListener(ApplyIconSearchFilter);
-
-		var (_, iconContent, _) = ScrollAreaBuilder.Create(
-			_iconSection.transform, 196f, useGrid: true, cellSize: new Vector2(73f, 54f), columns: 6);
-		_iconContent = iconContent;
-		foreach (string key in IconRegistry.GetAllIconKeys()) {
-			if (string.IsNullOrEmpty(key) || key == IconRegistry.CircleKey) continue;
-			AddIconTile(iconContent, key);
-		}
-		_builtIconCount = IconRegistry.TotalIconCount;
-	}
-
-	private void EnsureIconTilesUpToDate() {
-		if (_iconContent == null || _builtIconCount == IconRegistry.TotalIconCount) return;
-		foreach (string key in IconRegistry.GetAllIconKeys()) {
-			if (!string.IsNullOrEmpty(key) && key != IconRegistry.CircleKey && !_iconButtons.ContainsKey(key)) {
-				AddIconTile(_iconContent, key);
-			}
-		}
-		_builtIconCount = IconRegistry.TotalIconCount;
-	}
-
-	private void AddIconTile(Transform iconContent, string iconKey) {
-		string captured = iconKey;
-		Texture2D tex = IconRegistry.GetPickerThumbnail(captured);
-		Button tile = TileBuilder.CreateIcon(iconContent, tex, IconRegistry.GetDisplayLabel(captured), () => {
-			if (_editingBack) _backIconKey = captured;
-			else _frontIconKey = captured;
-			SyncIconSelection();
-		});
-		_iconButtons[captured] = tile;
+	private void OnIconSelected(string key) {
+		if (_editingBack) _backIconKey = key;
+		else _frontIconKey = key;
+		_iconPicker.SyncSelection(key);
 	}
 
 	private void SwitchSide(bool back) {
@@ -205,7 +158,7 @@ public sealed class DoorLabelUI : ModalWindowBase {
 			_backKind = kind;
 			_linked = false;
 			if (kind == DoorLabelKind.Icon && string.IsNullOrEmpty(_backIconKey)) {
-				_backIconKey = FirstSelectableIconKey();
+				_backIconKey = DoorLabelIconPicker.FirstSelectableIconKey();
 			}
 		} else {
 			_frontKind = kind;
@@ -213,22 +166,13 @@ public sealed class DoorLabelUI : ModalWindowBase {
 				_linked = false;
 			}
 			if (kind == DoorLabelKind.Icon && string.IsNullOrEmpty(_frontIconKey)) {
-				_frontIconKey = FirstSelectableIconKey();
+				_frontIconKey = DoorLabelIconPicker.FirstSelectableIconKey();
 			}
 		}
 		SyncUi();
 		if (kind == DoorLabelKind.Text) {
 			FocusTextInput();
 		}
-	}
-
-	private static string FirstSelectableIconKey() {
-		foreach (string key in IconRegistry.GetAllIconKeys()) {
-			if (!string.IsNullOrEmpty(key) && key != IconRegistry.CircleKey) {
-				return key;
-			}
-		}
-		return string.Empty;
 	}
 
 	private void OnTextChanged(string value) {
@@ -239,30 +183,6 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		} else {
 			_front = value;
 			if (_linked) _back = value;
-		}
-	}
-
-	private void ApplyIconSearchFilter(string query) {
-		string trimmed = (query ?? string.Empty).Trim();
-		string[] tokens = string.IsNullOrEmpty(trimmed)
-			? Array.Empty<string>()
-			: trimmed.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-
-		foreach (var kv in _iconButtons) {
-			if (tokens.Length == 0) {
-				kv.Value.gameObject.SetActive(true);
-				continue;
-			}
-
-			string haystack = $"{IconRegistry.GetDisplayLabel(kv.Key).ToLowerInvariant()} {IconRegistry.GetSearchText(kv.Key)}";
-			bool allMatch = true;
-			for (int i = 0; i < tokens.Length; i++) {
-				if (haystack.IndexOf(tokens[i], StringComparison.Ordinal) < 0) {
-					allMatch = false;
-					break;
-				}
-			}
-			kv.Value.gameObject.SetActive(allMatch);
 		}
 	}
 
@@ -282,17 +202,10 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		_textInput.SetTextWithoutNotify(_editingBack ? _back : _front);
 		_textInput.ForceLabelUpdate();
 
-		_iconSection.SetActive(kind == DoorLabelKind.Icon);
-		SyncIconSelection();
+		_iconPicker.SetVisible(kind == DoorLabelKind.Icon);
+		_iconPicker.SyncSelection(_editingBack ? _backIconKey : _frontIconKey);
 
-		LayoutRebuilder.ForceRebuildLayoutImmediate(_panelRt);
-	}
-
-	private void SyncIconSelection() {
-		string selected = (_editingBack ? _backIconKey : _frontIconKey) ?? string.Empty;
-		foreach (var kv in _iconButtons) {
-			TileBuilder.SetSelected(kv.Value, string.Equals(kv.Key, selected, StringComparison.Ordinal));
-		}
+		DoorLabelModalLayout.Rebuild(_panelRt);
 	}
 
 	private void FocusTextInput() {
@@ -307,46 +220,25 @@ public sealed class DoorLabelUI : ModalWindowBase {
 	private void ApplyAndClose() {
 		Door door = _target;
 		Labeller labeller = _labeller;
-		string front = DoorLabelText.Clean(_front);
-		string back = DoorLabelText.Clean(_back);
+		string front = _front;
+		string back = _back;
 		DoorLabelKind frontKind = _frontKind;
 		DoorLabelKind backKind = _backKind;
 		string frontIconKey = _frontIconKey;
 		string backIconKey = _backIconKey;
 		Close();
 
-		if (!door.IsAlive()) return;
-
-		// A back that matches the front is stored as empty, so it keeps following the front.
-		string name = front.Length > 0
-			? front
-			: (door.SourcePrefab != null ? door.SourcePrefab.DisplayName : door.PrefabName);
-		string backText = back == front ? string.Empty : back;
-
-		if (GameManager.RunSimulation) {
-			Thing.RenameThing(door.ReferenceId, name);
-		} else {
-			NetworkClient.RenameThing(door.ReferenceId, name);
-		}
-		DoorSideLabels.Set(door, new DoorLabelState {
-			Back = backText,
-			FrontKind = frontKind,
-			BackKind = backKind,
-			FrontIconKey = frontIconKey,
-			BackIconKey = backIconKey
-		}, broadcast: true);
-		labeller?.PlaySound(Labeller.LabelConfirmHash);
+		DoorLabelCommitter.Apply(door, labeller, front, back, frontKind, backKind, frontIconKey, backIconKey);
 	}
+}
 
-	/// <summary>Returns <c>true</c> when the second label mesh is closer to the camera than the first.</summary>
-	private static bool IsViewingBackLabel(Door door) {
-		Camera cam = Camera.main;
-		if (cam == null || door.DoorLabels.Count < 2 || door.DoorLabels[0] == null || door.DoorLabels[1] == null) {
-			return false;
-		}
-		Vector3 eye = cam.transform.position;
-		float front = (door.DoorLabels[0].transform.position - eye).sqrMagnitude;
-		float back = (door.DoorLabels[1].transform.position - eye).sqrMagnitude;
-		return back < front;
+/// <summary>Layout rebuild and dropdown helper for <see cref="DoorLabelUI"/>.</summary>
+internal static class DoorLabelModalLayout {
+	internal static void Rebuild(RectTransform panelRt) => LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+
+	internal static TMP_Dropdown CreateModeDropdown(Transform panel, string[] labels, System.Action<int> onChanged) {
+		var options = new (string label, Sprite icon)[labels.Length];
+		for (int i = 0; i < labels.Length; i++) options[i] = (labels[i], null);
+		return DropdownBuilder.Create(panel, options, onChanged, height: 34f);
 	}
 }

@@ -11,12 +11,15 @@ namespace Signage.Tape;
 /// </summary>
 [XmlInclude(typeof(StructureSaveData))]
 public class TapeStripSaveData : StructureSaveData {
+	/// <summary>Secondary paint colour index (-1 for default).</summary>
 	[XmlElement]
-	public int SecondaryColorIndex = -1;
+	public int SecondaryColorIndex { get; set; } = -1;
 
+	/// <summary>Primary photoluminescent paint variant.</summary>
 	[XmlElement]
-	public int PrimaryPhosphor;
+	public int PrimaryPhosphor { get; set; }
 
+	/// <summary>Secondary photoluminescent paint variant.</summary>
 	[XmlElement]
-	public int SecondaryPhosphor;
+	public int SecondaryPhosphor { get; set; }
 }

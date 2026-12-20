@@ -57,83 +57,7 @@ public static class TapeMeshBuilder {
 		var uvs = new List<Vector2>();
 		var tris = new List<int>();
 
-		int cells = Mathf.Max(1, lengthCells);
-
-		switch (shape) {
-			case TapeShape.Straight: {
-				// Align both ends to exact 0.50 m SmallGrid cell boundaries:
-				// Odd cell counts (1, 3, 5) centre at x=0; even counts (10) shift +0.25 m so ends land on cell edges.
-				float totalLen = cells * CellSize;
-				float startX = -totalLen * 0.5f + ((cells % 2 == 0) ? HalfCell : 0f);
-				float endX = startX + totalLen;
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(startX, 0f), new Vector2(endX, 0f), TapeWidth, surfaceZ);
-				break;
-			}
-
-			case TapeShape.Corner:
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfWidth, 0f), TapeWidth, surfaceZ, exactUvPitch: true);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
-				break;
-
-			case TapeShape.CornerRight:
-				// Chevron right turn (+Y -> -X), non-overlapping butt joint at x=-HalfWidth
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfCell), new Vector2(0f, -HalfWidth), TapeWidth, surfaceZ, exactUvPitch: true);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfWidth, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
-				break;
-
-			case TapeShape.TJunction:
-				// Chevrons point end -> start: main bar flows +X -> -X, stem merges inward (+Y -> centre)
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
-				break;
-
-			case TapeShape.TJunctionMergeRight:
-				// Chevrons point end -> start: main bar flows -X -> +X, stem merges inward (+Y -> centre)
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(HalfCell, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
-				break;
-
-			case TapeShape.TJunctionToFork:
-				// Chevrons point end -> start: both main arms converge inward (-X -> centre, +X -> centre) and exit outward (+Y)
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfWidth, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(HalfWidth, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfCell), new Vector2(0f, -HalfWidth), TapeWidth, surfaceZ, exactUvPitch: true);
-				break;
-
-			case TapeShape.Cross:
-				// Chevrons point end -> start: 3-to-1 merge (+X, -Y, +Y all flow inward toward centre, exiting along -X)
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, -HalfWidth), new Vector2(0f, -HalfCell), TapeWidth, surfaceZ);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
-				break;
-
-			case TapeShape.Arrow:
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(0.03f, 0f), TapeWidth, surfaceZ, exactUvPitch: true);
-				AddXYTrianglePrism(
-					verts, normals, uvs, tris,
-					new Vector2(0.03f, -0.105f),
-					new Vector2(0.22f, 0f),
-					new Vector2(0.03f, 0.105f),
-					surfaceZ
-				);
-				break;
-
-			case TapeShape.InnerBend: {
-				AddXZStrip(verts, normals, uvs, tris, new Vector2(0f, HalfCell), new Vector2(0f, surfaceZ), TapeWidth, surfaceZ, exactUvPitch: true);
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, surfaceZ), new Vector2(0f, HalfCell), TapeWidth, surfaceZ, exactUvPitch: true);
-				break;
-			}
-
-			case TapeShape.OuterBend: {
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, -HalfCell), new Vector2(0f, surfaceZ), TapeWidth, surfaceZ, exactUvPitch: true);
-				AddXZStrip(verts, normals, uvs, tris, new Vector2(0f, surfaceZ), new Vector2(0f, -HalfCell), TapeWidth, surfaceZ, exactUvPitch: true);
-				break;
-			}
-
-			case TapeShape.End:
-				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfWidth, 0f), TapeWidth, surfaceZ);
-				break;
-		}
+		AddShapeGeometry(shape, surfaceZ, Mathf.Max(1, lengthCells), verts, normals, uvs, tris);
 
 		if (planarHazardUvs && shape is not TapeShape.InnerBend and not TapeShape.OuterBend) {
 			for (int i = 0; i < verts.Count; i++) {
@@ -141,14 +65,109 @@ public static class TapeMeshBuilder {
 			}
 		}
 
+		return BuildMeshAsset($"SignageTape_{shape}", verts, normals, uvs, tris);
+	}
+
+	private static void AddShapeGeometry(
+		TapeShape shape,
+		float surfaceZ,
+		int cells,
+		List<Vector3> verts,
+		List<Vector3> normals,
+		List<Vector2> uvs,
+		List<int> tris
+	) {
+		switch (shape) {
+			case TapeShape.Straight:
+				AddStraightGeometry(cells, surfaceZ, verts, normals, uvs, tris);
+				break;
+			case TapeShape.Corner:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfWidth, 0f), TapeWidth, surfaceZ, exactUvPitch: true);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
+				break;
+			case TapeShape.CornerRight:
+				// Chevron right turn (+Y -> -X), non-overlapping butt joint at x=-HalfWidth
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfCell), new Vector2(0f, -HalfWidth), TapeWidth, surfaceZ, exactUvPitch: true);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfWidth, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
+				break;
+			case TapeShape.Arrow:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(0.03f, 0f), TapeWidth, surfaceZ, exactUvPitch: true);
+				AddXYTrianglePrism(verts, normals, uvs, tris, new Vector2(0.03f, -0.105f), new Vector2(0.22f, 0f), new Vector2(0.03f, 0.105f), surfaceZ);
+				break;
+			case TapeShape.End:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfWidth, 0f), TapeWidth, surfaceZ);
+				break;
+			default:
+				AddJunctionOrBendGeometry(shape, surfaceZ, verts, normals, uvs, tris);
+				break;
+		}
+	}
+
+	private static void AddStraightGeometry(
+		int cells,
+		float surfaceZ,
+		List<Vector3> verts,
+		List<Vector3> normals,
+		List<Vector2> uvs,
+		List<int> tris
+	) {
+		// Odd cell counts (1, 3, 5) centre at x=0; even counts (10) shift +0.25 m so ends land on cell edges.
+		float totalLen = cells * CellSize;
+		float startX = -totalLen * 0.5f + ((cells % 2 == 0) ? HalfCell : 0f);
+		AddXYStrip(verts, normals, uvs, tris, new Vector2(startX, 0f), new Vector2(startX + totalLen, 0f), TapeWidth, surfaceZ);
+	}
+
+	private static void AddJunctionOrBendGeometry(
+		TapeShape shape,
+		float surfaceZ,
+		List<Vector3> verts,
+		List<Vector3> normals,
+		List<Vector2> uvs,
+		List<int> tris
+	) {
+		switch (shape) {
+			case TapeShape.TJunction:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
+				break;
+			case TapeShape.TJunctionMergeRight:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(HalfCell, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
+				break;
+			case TapeShape.TJunctionToFork:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfWidth, 0f), new Vector2(-HalfCell, 0f), TapeWidth, surfaceZ);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(HalfWidth, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfCell), new Vector2(0f, -HalfWidth), TapeWidth, surfaceZ, exactUvPitch: true);
+				break;
+			case TapeShape.Cross:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, -HalfWidth), new Vector2(0f, -HalfCell), TapeWidth, surfaceZ);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, HalfWidth), new Vector2(0f, HalfCell), TapeWidth, surfaceZ);
+				break;
+			case TapeShape.InnerBend:
+				AddXZStrip(verts, normals, uvs, tris, new Vector2(0f, HalfCell), new Vector2(0f, surfaceZ), TapeWidth, surfaceZ, exactUvPitch: true);
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, surfaceZ), new Vector2(0f, HalfCell), TapeWidth, surfaceZ, exactUvPitch: true);
+				break;
+			case TapeShape.OuterBend:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(0f, -HalfCell), new Vector2(0f, surfaceZ), TapeWidth, surfaceZ, exactUvPitch: true);
+				AddXZStrip(verts, normals, uvs, tris, new Vector2(0f, surfaceZ), new Vector2(0f, -HalfCell), TapeWidth, surfaceZ, exactUvPitch: true);
+				break;
+		}
+	}
+
+	private static Mesh BuildMeshAsset(
+		string meshName,
+		List<Vector3> verts,
+		List<Vector3> normals,
+		List<Vector2> uvs,
+		List<int> tris
+	) {
 		Color[] colors = new Color[verts.Count];
 		for (int i = 0; i < colors.Length; i++) {
 			colors[i] = Color.white;
 		}
 
-		Mesh mesh = new Mesh {
-			name = $"SignageTape_{shape}"
-		};
+		Mesh mesh = new() { name = meshName };
 		mesh.SetVertices(verts);
 		mesh.SetNormals(normals);
 		mesh.SetColors(colors);
@@ -178,7 +197,9 @@ public static class TapeMeshBuilder {
 			return false;
 		}
 		dir /= len;
-		Vector2 perp = new Vector2(-dir.y, dir.x) * (width * 0.5f);
+		float perpX = -dir.y;
+		float perpY = dir.x;
+		Vector2 perp = new Vector2(perpX, perpY) * (width * 0.5f);
 
 		p0 = start - perp;
 		p1 = end - perp;

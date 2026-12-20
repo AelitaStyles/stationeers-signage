@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+#pragma warning disable S101, S1104, S1186, S2094, S2325 // Unity and Stationeers type/member stubs
+
 using System;
 using System.IO;
 using Signage.Paint;
@@ -195,6 +197,8 @@ namespace Assets.Scripts.Objects {
 	public class Thing : MonoBehaviour {
 		public bool BeingDestroyed;
 		public bool IsOccluded;
+
+		public static T Find<T>(long referenceId) where T : Thing => null;
 	}
 
 	public class Structure {

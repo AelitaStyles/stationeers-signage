@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Signage.Signs;
 using Stationeers.UiKit;
 using UnityEngine;
@@ -17,16 +19,21 @@ internal static class TransitMapRenderer {
 	private static readonly Color GridLineColor = new(1f, 1f, 1f, 0.06f);
 	private static readonly Color NodeCasingColor = new(0.06f, 0.06f, 0.07f, 1f);
 
+	private static readonly Vector2Int[] OctilinearDirs = {
+		new(1, 0), new(1, 1), new(0, 1), new(-1, 1),
+		new(-1, 0), new(-1, -1), new(0, -1), new(1, -1)
+	};
+
 	/// <summary>
 	/// Aggregated station node on the schematic (may represent multiple merged platforms).
 	/// </summary>
 	public sealed class MapNode {
-		public string Key;
-		public string Label;
-		public readonly List<Vector2> Positions = new();
-		public readonly HashSet<long> RouteIds = new();
-		public int PrimaryColorIndex = TransitPalette.DefaultIndex;
-		public int StopCount;
+		public string Key { get; set; }
+		public string Label { get; set; }
+		public List<Vector2> Positions { get; } = new();
+		public HashSet<long> RouteIds { get; } = new();
+		public int PrimaryColorIndex { get; set; } = TransitPalette.DefaultIndex;
+		public int StopCount { get; set; }
 	}
 
 	/// <summary>
@@ -59,25 +66,11 @@ internal static class TransitMapRenderer {
 	) {
 		int texW = target.width;
 		int texH = target.height;
+		Color32[] px = CreateGridCanvas(texW, texH);
 
-		Color32[] px = new Color32[texW * texH];
-		PixelDrawing.Fill(px, Color.clear);
-		int gridStep = Mathf.Max(22, Mathf.Min(texW, texH) / 16);
-		PixelDrawing.DrawGrid(px, texW, texH, (texW % gridStep) / 2, (texH % gridStep) / 2, gridStep, GridLineColor);
-
-		List<string> ordered = new();
-		HashSet<string> seen = new(System.StringComparer.Ordinal);
-		for (int i = 0; i < chain.NodeKeys.Count; i++) {
-			string k = chain.NodeKeys[i];
-			if (seen.Add(k)) {
-				ordered.Add(k);
-			}
-		}
-
-		int count = ordered.Count;
-		if (count == 0) {
-			target.SetPixels32(px);
-			target.Apply(false, false);
+		List<string> ordered = CollectUniqueOrderedKeys(chain.NodeKeys);
+		if (ordered.Count == 0) {
+			CommitTexture(target, px);
 			return;
 		}
 
@@ -86,41 +79,17 @@ internal static class TransitMapRenderer {
 		float lineWidth = Mathf.Clamp(minDim * 0.024f, 5f, 12f);
 		float baseNodeR = Mathf.Clamp(minDim * 0.026f, 6f, 13f);
 
-		Vector2[] pts = new Vector2[count];
-		for (int i = 0; i < count; i++) {
-			float t = count == 1 ? 0.5f : (float)i / (count - 1);
-			float normX = horizontal ? Mathf.Lerp(0.08f, 0.92f, t) : 0.12f;
-			float normY = horizontal ? 0.50f : Mathf.Lerp(0.91f, 0.09f, t);
-			nodeNormPos[ordered[i]] = new Vector2(normX, normY);
-			pts[i] = new Vector2(normX * (texW - 1), normY * (texH - 1));
+		Vector2[] pts = ComputeSingleLinePoints(ordered, horizontal, texW, texH, nodeNormPos);
+		if (pts.Length >= 2) {
+			PixelDrawing.DrawThickLine(px, texW, texH, pts[0], pts[pts.Length - 1], lineWidth + 3f, NodeCasingColor);
+			PixelDrawing.DrawThickLine(px, texW, texH, pts[0], pts[pts.Length - 1], lineWidth, lineColor);
 		}
 
-		if (count >= 2) {
-			PixelDrawing.DrawThickLine(px, texW, texH, pts[0], pts[count - 1], lineWidth + 3f, NodeCasingColor);
-			PixelDrawing.DrawThickLine(px, texW, texH, pts[0], pts[count - 1], lineWidth, lineColor);
+		for (int i = 0; i < ordered.Count; i++) {
+			DrawSingleLineStop(px, texW, texH, ordered[i], pts[i], baseNodeR, lineColor, currentStationKey, interchanges);
 		}
 
-		for (int i = 0; i < count; i++) {
-			string key = ordered[i];
-			Vector2 p = pts[i];
-			bool isCurrent = !string.IsNullOrEmpty(currentStationKey) && key == currentStationKey;
-			bool isInterchange = interchanges != null && interchanges.TryGetValue(key, out var others) && others.Count > 0;
-			float r = isCurrent ? baseNodeR * 1.25f : (isInterchange ? baseNodeR * 1.12f : baseNodeR);
-
-			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r + 2.2f, NodeCasingColor);
-			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r, Color.white);
-			if (isCurrent) {
-				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.62f, lineColor);
-				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.28f, Color.white);
-			} else if (isInterchange) {
-				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.52f, NodeCasingColor);
-			} else {
-				PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.45f, lineColor);
-			}
-		}
-
-		target.SetPixels32(px);
-		target.Apply(false, false);
+		CommitTexture(target, px);
 	}
 
 	/// <summary>
@@ -136,6 +105,92 @@ internal static class TransitMapRenderer {
 		int texW = target.width;
 		int texH = target.height;
 
+		Dictionary<string, Vector2> worldCenters = ComputeWorldCenters(nodes);
+		Dictionary<string, Vector2Int> gridPos = ComputeSchematicGrid(nodes, activeChains, worldCenters);
+		Color32[] px = CreateGridCanvas(texW, texH);
+
+		Dictionary<string, Vector2> pixelPos = MapGridToPixels(gridPos, texW, texH, activeChains.Count > 0, nodeNormPos);
+		float lineRadius = Mathf.Clamp(Mathf.Min(texW, texH) * 0.013f, 4f, 9.5f);
+
+		DrawAllCorridors(px, texW, texH, activeChains, pixelPos, lineRadius);
+		DrawAllRoundels(px, texW, texH, nodes, pixelPos, lineRadius);
+		CommitTexture(target, px);
+	}
+
+	private static Color32[] CreateGridCanvas(int texW, int texH) {
+		Color32[] px = new Color32[texW * texH];
+		PixelDrawing.Fill(px, Color.clear);
+		int gridStep = Mathf.Max(22, Mathf.Min(texW, texH) / 16);
+		PixelDrawing.DrawGrid(px, texW, texH, (texW % gridStep) / 2, (texH % gridStep) / 2, gridStep, GridLineColor);
+		return px;
+	}
+
+	private static void CommitTexture(Texture2D target, Color32[] px) {
+		target.SetPixels32(px);
+		target.Apply(false, false);
+	}
+
+	private static List<string> CollectUniqueOrderedKeys(List<string> keys) {
+		List<string> ordered = new();
+		HashSet<string> seen = new(StringComparer.Ordinal);
+		for (int i = 0; i < keys.Count; i++) {
+			if (seen.Add(keys[i])) ordered.Add(keys[i]);
+		}
+		return ordered;
+	}
+
+	private static Vector2[] ComputeSingleLinePoints(
+		List<string> ordered,
+		bool horizontal,
+		int texW,
+		int texH,
+		Dictionary<string, Vector2> nodeNormPos
+	) {
+		int count = ordered.Count;
+		Vector2[] pts = new Vector2[count];
+		for (int i = 0; i < count; i++) {
+			float t = count == 1 ? 0.5f : (float)i / (count - 1);
+			float normX = horizontal ? Mathf.Lerp(0.08f, 0.92f, t) : 0.12f;
+			float normY = horizontal ? 0.50f : Mathf.Lerp(0.91f, 0.09f, t);
+			nodeNormPos[ordered[i]] = new Vector2(normX, normY);
+			pts[i] = new Vector2(normX * (texW - 1), normY * (texH - 1));
+		}
+		return pts;
+	}
+
+	private static void DrawSingleLineStop(
+		Color32[] px,
+		int texW,
+		int texH,
+		string key,
+		Vector2 p,
+		float baseNodeR,
+		Color lineColor,
+		string currentStationKey,
+		Dictionary<string, List<TransitMapCircuitboard.LineConfig>> interchanges
+	) {
+		bool isCurrent = !string.IsNullOrEmpty(currentStationKey) && key == currentStationKey;
+		bool isInterchange = interchanges != null && interchanges.TryGetValue(key, out var others) && others.Count > 0;
+		float r = ResolveStopRadius(baseNodeR, isCurrent, isInterchange);
+
+		PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r + 2.2f, NodeCasingColor);
+		PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r, Color.white);
+		if (isCurrent) {
+			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.62f, lineColor);
+			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.28f, Color.white);
+		} else if (isInterchange) {
+			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.52f, NodeCasingColor);
+		} else {
+			PixelDrawing.DrawDisc(px, texW, texH, p.x, p.y, r * 0.45f, lineColor);
+		}
+	}
+
+	private static float ResolveStopRadius(float baseNodeR, bool isCurrent, bool isInterchange) {
+		if (isCurrent) return baseNodeR * 1.25f;
+		return isInterchange ? baseNodeR * 1.12f : baseNodeR;
+	}
+
+	private static Dictionary<string, Vector2> ComputeWorldCenters(Dictionary<string, MapNode> nodes) {
 		Dictionary<string, Vector2> worldCenters = new(nodes.Count);
 		foreach (var kv in nodes) {
 			Vector2 avg = Vector2.zero;
@@ -143,74 +198,117 @@ internal static class TransitMapRenderer {
 			avg /= Mathf.Max(1, kv.Value.Positions.Count);
 			worldCenters[kv.Key] = avg;
 		}
+		return worldCenters;
+	}
 
-		// Compute Harry Beck-style schematic integer grid coordinates: preserves approximate
-		// compass orientation (8 octilinear directions) while normalising hop distances for legibility.
-		Dictionary<string, Vector2Int> gridPos = ComputeSchematicGrid(nodes, activeChains, worldCenters);
-
-		float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
-		foreach (var kv in gridPos) {
-			if (kv.Value.x < minX) minX = kv.Value.x;
-			if (kv.Value.x > maxX) maxX = kv.Value.x;
-			if (kv.Value.y < minY) minY = kv.Value.y;
-			if (kv.Value.y > maxY) maxY = kv.Value.y;
-		}
-
-		Color32[] px = new Color32[texW * texH];
-		PixelDrawing.Fill(px, Color.clear);
-		int gridStep = Mathf.Max(22, Mathf.Min(texW, texH) / 16);
-		PixelDrawing.DrawGrid(px, texW, texH, (texW % gridStep) / 2, (texH % gridStep) / 2, gridStep, GridLineColor);
+	private static Dictionary<string, Vector2> MapGridToPixels(
+		Dictionary<string, Vector2Int> gridPos,
+		int texW,
+		int texH,
+		bool hasLegend,
+		Dictionary<string, Vector2> nodeNormPos
+	) {
+		ComputeGridBounds(gridPos.Values, out float minX, out float maxX, out float minY, out float maxY);
 
 		float padX = texW * 0.16f;
 		float padBottom = texH * 0.16f;
-		float padTop = activeChains.Count > 0 ? texH * 0.25f : texH * 0.16f;
+		float padTop = hasLegend ? texH * 0.25f : texH * 0.16f;
 		float availW = Mathf.Max(16f, texW - padX * 2f);
 		float availH = Mathf.Max(16f, texH - padBottom - padTop);
 		float spanX = Mathf.Max(1f, maxX - minX);
 		float spanY = Mathf.Max(1f, maxY - minY);
-		float maxStepPx = Mathf.Min(availW, availH) * 0.48f;
-		float scale = Mathf.Min(Mathf.Min(availW / spanX, availH / spanY), maxStepPx);
-		float usedW = (maxX - minX) * scale;
-		float usedH = (maxY - minY) * scale;
-		float offsetX = padX + (availW - usedW) * 0.5f;
-		float offsetY = padBottom + (availH - usedH) * 0.5f;
+		float scale = Mathf.Min(Mathf.Min(availW / spanX, availH / spanY), Mathf.Min(availW, availH) * 0.48f);
+		float offsetX = padX + (availW - (maxX - minX) * scale) * 0.5f;
+		float offsetY = padBottom + (availH - (maxY - minY) * scale) * 0.5f;
 
-		Dictionary<string, Vector2> pixelPos = new(nodes.Count);
+		Dictionary<string, Vector2> pixelPos = new(gridPos.Count);
+		bool singleNode = gridPos.Count == 1;
 		foreach (var kv in gridPos) {
-			Vector2 pt = nodes.Count == 1
+			Vector2 pt = singleNode
 				? new Vector2(texW * 0.5f, padBottom + availH * 0.5f)
 				: new Vector2(offsetX + (kv.Value.x - minX) * scale, offsetY + (kv.Value.y - minY) * scale);
 			pixelPos[kv.Key] = pt;
 			nodeNormPos[kv.Key] = new Vector2(pt.x / texW, pt.y / texH);
 		}
+		return pixelPos;
+	}
 
-		float lineRadius = Mathf.Clamp(Mathf.Min(texW, texH) * 0.013f, 4f, 9.5f);
-
-		// Draw octilinear (0/45/90 deg) transit lines with parallel lane offsets on shared corridors.
-		Dictionary<(string a, string b), int> corridorCount = new();
-		foreach (var chain in activeChains) {
-			Color lineCol = TransitPalette.GetColor(chain.Config.ColorIndex);
-			int segCount = chain.Looping ? chain.NodeKeys.Count : chain.NodeKeys.Count - 1;
-			for (int i = 0; i < segCount; i++) {
-				string kA = chain.NodeKeys[i];
-				string kB = chain.NodeKeys[(i + 1) % chain.NodeKeys.Count];
-				var pair = string.CompareOrdinal(kA, kB) < 0 ? (kA, kB) : (kB, kA);
-				corridorCount.TryGetValue(pair, out int lane);
-				corridorCount[pair] = lane + 1;
-
-				Vector2 a = pixelPos[kA];
-				Vector2 b = pixelPos[kB];
-				Vector2 dir = (b - a).normalized;
-				Vector2 perp = new(-dir.y, dir.x);
-				float shift = lane == 0 ? 0f : ((lane % 2 == 1 ? 1 : -1) * ((lane + 1) / 2) * (lineRadius * 2.2f));
-				DrawOctilinearSegment(px, texW, texH, a + perp * shift, b + perp * shift, lineRadius, lineCol);
-			}
+	private static void ComputeGridBounds(
+		IEnumerable<Vector2Int> coords,
+		out float minX,
+		out float maxX,
+		out float minY,
+		out float maxY
+	) {
+		minX = float.MaxValue;
+		maxX = float.MinValue;
+		minY = float.MaxValue;
+		maxY = float.MinValue;
+		foreach (Vector2Int pos in coords) {
+			minX = Mathf.Min(minX, pos.x);
+			maxX = Mathf.Max(maxX, pos.x);
+			minY = Mathf.Min(minY, pos.y);
+			maxY = Mathf.Max(maxY, pos.y);
 		}
+	}
 
-		// Draw hollow station roundels on top of lines:
-		// - Single-line stations: line-coloured ring with dark hollow centre
-		// - 2-line interchanges: larger white ring with dark hollow centre
-		// - 3+ line major hubs: white ring with dark hollow centre and crisp white centre pip
+	private static void DrawAllCorridors(
+		Color32[] px,
+		int texW,
+		int texH,
+		IReadOnlyList<ActiveLineChain> activeChains,
+		Dictionary<string, Vector2> pixelPos,
+		float lineRadius
+	) {
+		Dictionary<(string a, string b), int> corridorCount = new();
+		foreach (ActiveLineChain chain in activeChains) {
+			DrawChainCorridors(px, texW, texH, chain, pixelPos, corridorCount, lineRadius);
+		}
+	}
+
+	private static void DrawChainCorridors(
+		Color32[] px,
+		int texW,
+		int texH,
+		ActiveLineChain chain,
+		Dictionary<string, Vector2> pixelPos,
+		Dictionary<(string a, string b), int> corridorCount,
+		float lineRadius
+	) {
+		Color lineCol = TransitPalette.GetColor(chain.Config.ColorIndex);
+		int segCount = chain.Looping ? chain.NodeKeys.Count : chain.NodeKeys.Count - 1;
+		for (int i = 0; i < segCount; i++) {
+			string kA = chain.NodeKeys[i];
+			string kB = chain.NodeKeys[(i + 1) % chain.NodeKeys.Count];
+			var pair = string.CompareOrdinal(kA, kB) < 0 ? (kA, kB) : (kB, kA);
+			corridorCount.TryGetValue(pair, out int lane);
+			corridorCount[pair] = lane + 1;
+
+			Vector2 a = pixelPos[kA];
+			Vector2 b = pixelPos[kB];
+			Vector2 dir = (b - a).normalized;
+			float perpX = -dir.y;
+			float perpY = dir.x;
+			Vector2 perp = new(perpX, perpY);
+			float shift = ComputeLaneShift(lane, lineRadius);
+			DrawOctilinearSegment(px, texW, texH, a + perp * shift, b + perp * shift, lineRadius, lineCol);
+		}
+	}
+
+	private static float ComputeLaneShift(int lane, float lineRadius) {
+		if (lane == 0) return 0f;
+		int sign = (lane % 2 == 1) ? 1 : -1;
+		return sign * ((lane + 1) / 2) * (lineRadius * 2.2f);
+	}
+
+	private static void DrawAllRoundels(
+		Color32[] px,
+		int texW,
+		int texH,
+		Dictionary<string, MapNode> nodes,
+		Dictionary<string, Vector2> pixelPos,
+		float lineRadius
+	) {
 		float singleR = lineRadius * 1.95f;
 		float hubR = lineRadius * 2.30f;
 		foreach (var kv in nodes) {
@@ -231,15 +329,7 @@ internal static class TransitMapRenderer {
 				PixelDrawing.EraseDisc(px, texW, texH, pt.x, pt.y, singleR * 0.56f);
 			}
 		}
-
-		target.SetPixels32(px);
-		target.Apply(false, false);
 	}
-
-	private static readonly Vector2Int[] OctilinearDirs = {
-		new(1, 0), new(1, 1), new(0, 1), new(-1, 1),
-		new(-1, 0), new(-1, -1), new(0, -1), new(1, -1)
-	};
 
 	/// <summary>
 	/// Places stations on a uniform integer schematic grid by traversing connected transit chains
@@ -250,10 +340,30 @@ internal static class TransitMapRenderer {
 		IReadOnlyList<ActiveLineChain> activeChains,
 		Dictionary<string, Vector2> worldCenters
 	) {
+		Dictionary<string, List<string>> adj = BuildAdjacencyMap(nodes, activeChains);
+		Dictionary<string, Vector2Int> placed = new(nodes.Count);
+		HashSet<Vector2Int> occupied = new();
+		int componentOffsetX = 0;
+
+		while (placed.Count < nodes.Count) {
+			string root = PickHighestDegreeUnplacedRoot(nodes, adj, placed);
+			if (root == null) break;
+
+			PlaceConnectedComponent(root, componentOffsetX, adj, worldCenters, placed, occupied);
+			componentOffsetX = occupied.Select(p => p.x).DefaultIfEmpty(componentOffsetX).Max() + 2;
+		}
+
+		return placed;
+	}
+
+	private static Dictionary<string, List<string>> BuildAdjacencyMap(
+		Dictionary<string, MapNode> nodes,
+		IReadOnlyList<ActiveLineChain> activeChains
+	) {
 		Dictionary<string, List<string>> adj = new(nodes.Count);
 		foreach (string key in nodes.Keys) adj[key] = new List<string>();
 
-		foreach (var chain in activeChains) {
+		foreach (ActiveLineChain chain in activeChains) {
 			int segCount = chain.Looping ? chain.NodeKeys.Count : chain.NodeKeys.Count - 1;
 			for (int i = 0; i < segCount; i++) {
 				string a = chain.NodeKeys[i];
@@ -263,58 +373,69 @@ internal static class TransitMapRenderer {
 				if (!adj[b].Contains(a)) adj[b].Add(a);
 			}
 		}
+		return adj;
+	}
 
-		Dictionary<string, Vector2Int> placed = new(nodes.Count);
-		HashSet<Vector2Int> occupied = new();
-		int componentOffsetX = 0;
-
-		while (placed.Count < nodes.Count) {
-			// Pick highest-degree unplaced hub as the anchor for this connected component.
-			string root = null;
-			int bestScore = -1;
-			foreach (var kv in nodes) {
-				if (placed.ContainsKey(kv.Key)) continue;
-				int score = kv.Value.RouteIds.Count * 10 + adj[kv.Key].Count;
-				if (score > bestScore) {
-					bestScore = score;
-					root = kv.Key;
-				}
+	private static string PickHighestDegreeUnplacedRoot(
+		Dictionary<string, MapNode> nodes,
+		Dictionary<string, List<string>> adj,
+		Dictionary<string, Vector2Int> placed
+	) {
+		string root = null;
+		int bestScore = -1;
+		foreach (var kv in nodes) {
+			if (placed.ContainsKey(kv.Key)) continue;
+			int score = kv.Value.RouteIds.Count * 10 + adj[kv.Key].Count;
+			if (score > bestScore) {
+				bestScore = score;
+				root = kv.Key;
 			}
-			if (root == null) break;
-
-			Vector2Int rootCell = new(componentOffsetX, 0);
-			while (occupied.Contains(rootCell)) rootCell.x += 2;
-			placed[root] = rootCell;
-			occupied.Add(rootCell);
-
-			Queue<string> queue = new();
-			queue.Enqueue(root);
-
-			while (queue.Count > 0) {
-				string cur = queue.Dequeue();
-				Vector2Int curGrid = placed[cur];
-				Vector2 curWorld = worldCenters[cur];
-
-				foreach (string next in adj[cur]) {
-					if (placed.ContainsKey(next)) continue;
-
-					Vector2 delta = worldCenters[next] - curWorld;
-					int dirIdx = QuantiseOctilinearDir(delta);
-					Vector2Int target = FindFreeSchematicCell(curGrid, dirIdx, occupied);
-					placed[next] = target;
-					occupied.Add(target);
-					queue.Enqueue(next);
-				}
-			}
-
-			int maxPlacedX = componentOffsetX;
-			foreach (Vector2Int p in occupied) {
-				if (p.x > maxPlacedX) maxPlacedX = p.x;
-			}
-			componentOffsetX = maxPlacedX + 2;
 		}
+		return root;
+	}
 
-		return placed;
+	private static void PlaceConnectedComponent(
+		string root,
+		int componentOffsetX,
+		Dictionary<string, List<string>> adj,
+		Dictionary<string, Vector2> worldCenters,
+		Dictionary<string, Vector2Int> placed,
+		HashSet<Vector2Int> occupied
+	) {
+		Vector2Int rootCell = new(componentOffsetX, 0);
+		while (occupied.Contains(rootCell)) rootCell.x += 2;
+		placed[root] = rootCell;
+		occupied.Add(rootCell);
+
+		Queue<string> queue = new();
+		queue.Enqueue(root);
+
+		while (queue.Count > 0) {
+			string cur = queue.Dequeue();
+			ExpandSchematicNeighbours(cur, adj[cur], worldCenters, placed, occupied, queue);
+		}
+	}
+
+	private static void ExpandSchematicNeighbours(
+		string cur,
+		List<string> neighbours,
+		Dictionary<string, Vector2> worldCenters,
+		Dictionary<string, Vector2Int> placed,
+		HashSet<Vector2Int> occupied,
+		Queue<string> queue
+	) {
+		Vector2Int curGrid = placed[cur];
+		Vector2 curWorld = worldCenters[cur];
+
+		foreach (string next in neighbours) {
+			if (placed.ContainsKey(next)) continue;
+
+			int dirIdx = QuantiseOctilinearDir(worldCenters[next] - curWorld);
+			Vector2Int target = FindFreeSchematicCell(curGrid, dirIdx, occupied);
+			placed[next] = target;
+			occupied.Add(target);
+			queue.Enqueue(next);
+		}
 	}
 
 	private static int QuantiseOctilinearDir(Vector2 delta) {
@@ -325,7 +446,16 @@ internal static class TransitMapRenderer {
 	}
 
 	private static Vector2Int FindFreeSchematicCell(Vector2Int origin, int preferredDirIdx, HashSet<Vector2Int> occupied) {
-		// Try exact preferred direction first, then +/-45 deg, then step out along preferred direction.
+		if (TryFindDirectionalCell(origin, preferredDirIdx, occupied, out Vector2Int dirCell)) {
+			return dirCell;
+		}
+		if (TryFindRingFallbackCell(origin, occupied, out Vector2Int ringCell)) {
+			return ringCell;
+		}
+		return origin + OctilinearDirs[preferredDirIdx];
+	}
+
+	private static bool TryFindDirectionalCell(Vector2Int origin, int preferredDirIdx, HashSet<Vector2Int> occupied, out Vector2Int cell) {
 		int[] dirOrder = {
 			preferredDirIdx,
 			(preferredDirIdx + 1) & 7,
@@ -338,20 +468,29 @@ internal static class TransitMapRenderer {
 			for (int i = 0; i < dirOrder.Length; i++) {
 				Vector2Int candidate = origin + OctilinearDirs[dirOrder[i]] * step;
 				if (!occupied.Contains(candidate)) {
-					return candidate;
+					cell = candidate;
+					return true;
 				}
 			}
 		}
+		cell = default;
+		return false;
+	}
 
+	private static bool TryFindRingFallbackCell(Vector2Int origin, HashSet<Vector2Int> occupied, out Vector2Int cell) {
 		for (int r = 1; r <= 12; r++) {
 			for (int dx = -r; dx <= r; dx++) {
 				for (int dy = -r; dy <= r; dy++) {
 					Vector2Int candidate = new(origin.x + dx, origin.y + dy);
-					if (!occupied.Contains(candidate)) return candidate;
+					if (!occupied.Contains(candidate)) {
+						cell = candidate;
+						return true;
+					}
 				}
 			}
 		}
-		return origin + OctilinearDirs[preferredDirIdx];
+		cell = default;
+		return false;
 	}
 
 	private static void DrawOctilinearSegment(Color32[] px, int w, int h, Vector2 a, Vector2 b, float radius, Color color) {

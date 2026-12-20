@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.RegularExpressions;
 using Assets.Scripts.Objects.Structures;
 using UnityEngine;
@@ -19,7 +21,7 @@ public static class DoorLabelText {
 	/// <summary>Separator used by Creative Freedom to pack both sides into one name.</summary>
 	private const string LegacySeparator = "@@";
 
-	private static readonly Regex RichTextTag = new("<.*?>", RegexOptions.Compiled);
+	private static readonly Regex RichTextTag = new("<.*?>", RegexOptions.Compiled, TimeSpan.FromMilliseconds(250));
 
 	/// <summary>Returns <c>true</c> if <paramref name="thing"/> is a door with a label on each side.</summary>
 	public static bool IsTwoSided(object thing) => thing is Door door && door.DoorLabels != null && door.DoorLabels.Count >= 2;
@@ -88,46 +90,54 @@ public static class DoorLabelText {
 	/// </summary>
 	private static string Layout(Door door, string text) {
 		string[] words = SplitWords(door, text);
+		List<string> lines = WrapWordsIntoLines(words);
+		return FormatWrappedLines(lines);
+	}
+
+	private static List<string> WrapWordsIntoLines(string[] words) {
 		List<string> lines = new();
-		string line = string.Empty;
+		StringBuilder current = new();
 		int count = 0;
 
 		for (int i = 0; i < words.Length; i++) {
 			if (i == 1 && i + 1 == words.Length) {
-				lines.Add(line);
+				lines.Add(current.ToString());
 				lines.Add(words[i]);
-				line = string.Empty;
+				current.Clear();
 				break;
 			}
 			if (count != 0) {
-				line += " ";
+				current.Append(' ');
 			}
 			count += words[i].Length;
-			line += words[i];
+			current.Append(words[i]);
 			if (count >= 10) {
 				count = 0;
-				lines.Add(line);
-				line = string.Empty;
+				lines.Add(current.ToString());
+				current.Clear();
 			}
 		}
-		if (line.Length > 0) {
-			lines.Add(line);
+		if (current.Length > 0) {
+			lines.Add(current.ToString());
 		}
+		return lines;
+	}
 
+	private static string FormatWrappedLines(List<string> lines) {
 		bool enlarged = false;
-		string result = string.Empty;
+		StringBuilder result = new();
 		for (int i = 0; i < lines.Count; i++) {
 			if (i > 0) {
-				result += "\n";
+				result.Append('\n');
 			}
 			if (!enlarged && lines[i].Length <= 7) {
-				result += $"<size=90>{lines[i]}</size>";
+				result.Append("<size=90>").Append(lines[i]).Append("</size>");
 				enlarged = true;
 			} else {
-				result += lines[i];
+				result.Append(lines[i]);
 			}
 		}
-		return result;
+		return result.ToString();
 	}
 
 	private static string[] SplitWords(Door door, string text) {

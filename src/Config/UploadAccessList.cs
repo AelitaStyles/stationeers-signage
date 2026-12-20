@@ -62,13 +62,11 @@ public sealed class UploadAccessList {
 		public readonly byte[] NetworkBytes;
 		public readonly int PrefixLength;
 		public readonly AddressFamily Family;
-		public readonly string Canonical;
 
-		public CidrRange(byte[] networkBytes, int prefixLength, AddressFamily family, string canonical) {
+		public CidrRange(byte[] networkBytes, int prefixLength, AddressFamily family) {
 			NetworkBytes = networkBytes;
 			PrefixLength = prefixLength;
 			Family = family;
-			Canonical = canonical;
 		}
 	}
 
@@ -191,11 +189,18 @@ public sealed class UploadAccessList {
 		string clientIdStr = clientId != 0 ? clientId.ToString(CultureInfo.InvariantCulture) : null;
 		string ipStr = NormalizeIp(ip)?.ToString();
 
-		return RemoveWhere(e =>
-			(trimmedUser != null && !string.IsNullOrWhiteSpace(e.Username)
-				&& string.Equals(e.Username.Trim(), trimmedUser, StringComparison.OrdinalIgnoreCase))
-			|| (clientIdStr != null && e.Type == UploadAccessEntryType.ClientId && e.Value == clientIdStr)
-			|| (ipStr != null && e.Type == UploadAccessEntryType.Ip && e.Value == ipStr));
+		return RemoveWhere(e => MatchesPlayerEntry(e, trimmedUser, clientIdStr, ipStr));
+	}
+
+	private static bool MatchesPlayerEntry(UploadAccessEntry entry, string trimmedUser, string clientIdStr, string ipStr) {
+		if (trimmedUser != null && !string.IsNullOrWhiteSpace(entry.Username)
+			&& string.Equals(entry.Username.Trim(), trimmedUser, StringComparison.OrdinalIgnoreCase)) {
+			return true;
+		}
+		if (clientIdStr != null && entry.Type == UploadAccessEntryType.ClientId && entry.Value == clientIdStr) {
+			return true;
+		}
+		return ipStr != null && entry.Type == UploadAccessEntryType.Ip && entry.Value == ipStr;
 	}
 
 	/// <summary>
@@ -415,44 +420,48 @@ public sealed class UploadAccessList {
 
 	private bool TryAddSanitizedLocked(UploadAccessEntryType type, string rawValue, string username, Action<string> logWarning) {
 		string cleanUser = string.IsNullOrWhiteSpace(username) ? null : username.Trim();
-		string canonical;
 
-		switch (type) {
-			case UploadAccessEntryType.ClientId:
-				if (!ulong.TryParse(rawValue.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) || id == 0) {
-					logWarning?.Invoke($"Ignored invalid ClientId entry '{rawValue}'.");
-					return false;
-				}
-				canonical = id.ToString(CultureInfo.InvariantCulture);
-				if (TryUpdateExistingLocked(type, canonical, cleanUser)) return false;
-				_entries.Add(new UploadAccessEntry { Type = type, Value = canonical, Username = cleanUser });
-				_clientIds.Add(id);
-				return true;
+		return type switch {
+			UploadAccessEntryType.ClientId => TryAddClientIdLocked(rawValue, cleanUser, logWarning),
+			UploadAccessEntryType.Ip => TryAddIpLocked(rawValue, cleanUser, logWarning),
+			UploadAccessEntryType.Cidr => TryAddCidrLocked(rawValue, cleanUser, logWarning),
+			_ => false
+		};
+	}
 
-			case UploadAccessEntryType.Ip:
-				if (!TryParseStrictIp(rawValue, out IPAddress ip)) {
-					logWarning?.Invoke($"Ignored invalid IP entry '{rawValue}'.");
-					return false;
-				}
-				canonical = ip.ToString();
-				if (TryUpdateExistingLocked(type, canonical, cleanUser)) return false;
-				_entries.Add(new UploadAccessEntry { Type = type, Value = canonical, Username = cleanUser });
-				_ips.Add(ip);
-				return true;
-
-			case UploadAccessEntryType.Cidr:
-				if (!TryParseCidr(rawValue, out IPAddress net, out int prefix, out canonical)) {
-					logWarning?.Invoke($"Ignored invalid CIDR entry '{rawValue}'.");
-					return false;
-				}
-				if (TryUpdateExistingLocked(type, canonical, cleanUser)) return false;
-				_entries.Add(new UploadAccessEntry { Type = type, Value = canonical, Username = cleanUser });
-				_cidrs.Add(new CidrRange(net.GetAddressBytes(), prefix, net.AddressFamily, canonical));
-				return true;
-
-			default:
-				return false;
+	private bool TryAddClientIdLocked(string rawValue, string cleanUser, Action<string> logWarning) {
+		if (!ulong.TryParse(rawValue.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong id) || id == 0) {
+			logWarning?.Invoke($"Ignored invalid ClientId entry '{rawValue}'.");
+			return false;
 		}
+		string canonical = id.ToString(CultureInfo.InvariantCulture);
+		if (TryUpdateExistingLocked(UploadAccessEntryType.ClientId, canonical, cleanUser)) return false;
+		_entries.Add(new UploadAccessEntry { Type = UploadAccessEntryType.ClientId, Value = canonical, Username = cleanUser });
+		_clientIds.Add(id);
+		return true;
+	}
+
+	private bool TryAddIpLocked(string rawValue, string cleanUser, Action<string> logWarning) {
+		if (!TryParseStrictIp(rawValue, out IPAddress ip)) {
+			logWarning?.Invoke($"Ignored invalid IP entry '{rawValue}'.");
+			return false;
+		}
+		string canonical = ip.ToString();
+		if (TryUpdateExistingLocked(UploadAccessEntryType.Ip, canonical, cleanUser)) return false;
+		_entries.Add(new UploadAccessEntry { Type = UploadAccessEntryType.Ip, Value = canonical, Username = cleanUser });
+		_ips.Add(ip);
+		return true;
+	}
+
+	private bool TryAddCidrLocked(string rawValue, string cleanUser, Action<string> logWarning) {
+		if (!TryParseCidr(rawValue, out IPAddress net, out int prefix, out string canonical)) {
+			logWarning?.Invoke($"Ignored invalid CIDR entry '{rawValue}'.");
+			return false;
+		}
+		if (TryUpdateExistingLocked(UploadAccessEntryType.Cidr, canonical, cleanUser)) return false;
+		_entries.Add(new UploadAccessEntry { Type = UploadAccessEntryType.Cidr, Value = canonical, Username = cleanUser });
+		_cidrs.Add(new CidrRange(net.GetAddressBytes(), prefix, net.AddressFamily));
+		return true;
 	}
 
 	private bool TryUpdateExistingLocked(UploadAccessEntryType type, string canonical, string cleanUser) {
@@ -497,8 +506,8 @@ public sealed class UploadAccessList {
 					}
 					break;
 				case UploadAccessEntryType.Cidr:
-					if (TryParseCidr(e.Value, out IPAddress net, out int prefix, out string canonical)) {
-						_cidrs.Add(new CidrRange(net.GetAddressBytes(), prefix, net.AddressFamily, canonical));
+					if (TryParseCidr(e.Value, out IPAddress net, out int prefix, out _)) {
+						_cidrs.Add(new CidrRange(net.GetAddressBytes(), prefix, net.AddressFamily));
 					}
 					break;
 			}

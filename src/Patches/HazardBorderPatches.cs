@@ -28,58 +28,75 @@ public static class HazardBorderPatches {
 		ref Thing.DelayedActionInstance __result
 	) {
 #pragma warning disable Harmony003
-		if (__instance == null || attack.SourceItem == null) {
-			return true;
-		}
+		if (__instance == null || attack.SourceItem == null) return true;
 
 		SignController sign = __instance.GetComponent<SignController>();
-		if (sign == null || sign.IsPictureSign) {
-			return true;
-		}
+		if (sign == null || sign.IsPictureSign) return true;
 
-		TapeRoll roll = attack.SourceItem.GetComponent<TapeRoll>();
-		SignBorderStyle requestedStyle = roll != null ? roll.RollStyle switch {
-			TapeStyle.HazardStripe => SignBorderStyle.Hazard,
-			TapeStyle.Solid => SignBorderStyle.Solid,
-			_ => SignBorderStyle.None
-		} : SignBorderStyle.None;
+		SignBorderStyle requestedStyle = ResolveRequestedStyle(attack.SourceItem);
 		bool isCrowbar = attack.SourceItem is Crowbar;
-		if (requestedStyle == SignBorderStyle.None && !isCrowbar) {
-			return true;
-		}
+		if (requestedStyle == SignBorderStyle.None && !isCrowbar) return true;
 
-		bool backFace = sign.IsFlagSign
-			&& attack.SourceItem != null
-			&& sign.IsLookingAtBackFace(attack.SourceItem.transform.position);
-
+		bool backFace = sign.IsFlagSign && sign.IsLookingAtBackFace(attack.SourceItem.transform.position);
 		SignBorderStyle currentStyle = backFace ? sign.BackFace.BorderStyle : sign.FrontFace.BorderStyle;
 
 		if (isCrowbar) {
-			if (currentStyle == SignBorderStyle.None) {
-				return true; // Let vanilla Crowbar deconstruct/interact normally when no border is present
-			}
-
-			Thing.DelayedActionInstance removeAction = new() {
-				Duration = 0.4f,
-				ActionMessage = ActionStrings.Remove
-			};
-			if (doAction && GameManager.RunSimulation) {
-				SetBorderStyle(sign, backFace, SignBorderStyle.None);
-			}
-			__result = removeAction;
-			return false;
+			return HandleCrowbarRemoval(sign, backFace, currentStyle, doAction, ref __result);
 		}
 
+		__result = HandleTapeBorderAction(sign, attack.SourceItem as Stackable, backFace, currentStyle, requestedStyle, doAction);
+		return false;
+#pragma warning restore Harmony003
+	}
+
+	private static SignBorderStyle ResolveRequestedStyle(DynamicThing sourceItem) {
+		TapeRoll roll = sourceItem.GetComponent<TapeRoll>();
+		if (roll == null) return SignBorderStyle.None;
+		return roll.RollStyle switch {
+			TapeStyle.HazardStripe => SignBorderStyle.Hazard,
+			TapeStyle.Solid => SignBorderStyle.Solid,
+			_ => SignBorderStyle.None
+		};
+	}
+
+	private static bool HandleCrowbarRemoval(
+		SignController sign,
+		bool backFace,
+		SignBorderStyle currentStyle,
+		bool doAction,
+		ref Thing.DelayedActionInstance result
+	) {
+		if (currentStyle == SignBorderStyle.None) {
+			return true; // Let vanilla Crowbar deconstruct/interact normally when no border is present
+		}
+
+		Thing.DelayedActionInstance removeAction = new() {
+			Duration = 0.4f,
+			ActionMessage = ActionStrings.Remove
+		};
+		if (doAction && GameManager.RunSimulation) {
+			SetBorderStyle(sign, backFace, SignBorderStyle.None);
+		}
+		result = removeAction;
+		return false;
+	}
+
+	private static Thing.DelayedActionInstance HandleTapeBorderAction(
+		SignController sign,
+		Stackable stack,
+		bool backFace,
+		SignBorderStyle currentStyle,
+		SignBorderStyle requestedStyle,
+		bool doAction
+	) {
 		// Marking / Hazard Tape roll: toggle off if matching style is already applied, otherwise apply/replace
 		bool removing = currentStyle == requestedStyle;
-		Stackable stack = attack.SourceItem as Stackable;
 		if (!removing && (stack == null || stack.Quantity < 1)) {
 			Thing.DelayedActionInstance emptyAction = new() {
 				Duration = 0.4f,
 				ActionMessage = ActionStrings.Add
 			};
-			__result = emptyAction.Fail("Out of tape.");
-			return false;
+			return emptyAction.Fail("Out of tape.");
 		}
 
 		Thing.DelayedActionInstance tapeAction = new() {
@@ -89,17 +106,19 @@ public static class HazardBorderPatches {
 		if (doAction && GameManager.RunSimulation) {
 			SignBorderStyle nextStyle = removing ? SignBorderStyle.None : requestedStyle;
 			if (nextStyle != SignBorderStyle.None && stack != null) {
-				if (stack.Quantity <= 1) {
-					OnServer.Destroy(stack);
-				} else {
-					stack.SetQuantity(stack.Quantity - 1);
-				}
+				ConsumeTapeUnit(stack);
 			}
 			SetBorderStyle(sign, backFace, nextStyle);
 		}
-		__result = tapeAction;
-		return false;
-#pragma warning restore Harmony003
+		return tapeAction;
+	}
+
+	private static void ConsumeTapeUnit(Stackable stack) {
+		if (stack.Quantity <= 1) {
+			OnServer.Destroy(stack);
+		} else {
+			stack.SetQuantity(stack.Quantity - 1);
+		}
 	}
 
 	private static void SetBorderStyle(SignController sign, bool backFace, SignBorderStyle style) {

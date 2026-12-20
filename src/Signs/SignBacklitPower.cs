@@ -21,9 +21,9 @@ public sealed class SignBacklitPower {
 	public const float DefaultMaxBatteryCharge = 18000f; // 18 kJ (60 min at 5 W)
 	public const float DefaultBatteryChargeRate = 50f;   // 50 W max recharge from mains (~6 min empty to full)
 
-	public float MaxBatteryCharge = DefaultMaxBatteryCharge;
-	public float BatteryChargeRate = DefaultBatteryChargeRate;
-	public float InternalBatteryCharge = DefaultMaxBatteryCharge;
+	public float MaxBatteryCharge { get; set; } = DefaultMaxBatteryCharge;
+	public float BatteryChargeRate { get; set; } = DefaultBatteryChargeRate;
+	public float InternalBatteryCharge { get; set; } = DefaultMaxBatteryCharge;
 
 	private readonly object _powerLock = new();
 	private uint _lastPoweredByCableOnTick;
@@ -62,19 +62,17 @@ public sealed class SignBacklitPower {
 	/// Computes the LED indicator colour for backlit sign casings based on remaining battery charge.
 	/// </summary>
 	public BatteryLedState ComputeLedState(Device owner, bool isBacklit) {
-		if (!isBacklit) {
-			return BatteryLedState.UnpoweredInset;
-		}
-		if (!IsLit(owner)) {
-			return BatteryLedState.Off;
-		}
-		if (NetworkManager.IsClient && !NetworkManager.IsServer && InternalBatteryCharge <= 0.01f) {
-			return BatteryLedState.Blue;
-		}
+		if (!isBacklit) return BatteryLedState.UnpoweredInset;
+		if (!IsLit(owner)) return BatteryLedState.Off;
 		if (InternalBatteryCharge <= 0.01f) {
-			return BatteryLedState.Off;
+			return NetworkManager.IsClient && !NetworkManager.IsServer
+				? BatteryLedState.Blue
+				: BatteryLedState.Off;
 		}
-		float pct = MaxBatteryCharge > 0f ? InternalBatteryCharge / MaxBatteryCharge : 0f;
+		return MapBatteryPctToLed(MaxBatteryCharge > 0f ? InternalBatteryCharge / MaxBatteryCharge : 0f);
+	}
+
+	private static BatteryLedState MapBatteryPctToLed(float pct) {
 		if (pct < 0.25f) return BatteryLedState.Red;
 		if (pct < 0.60f) return BatteryLedState.Yellow;
 		if (pct < 0.95f) return BatteryLedState.Green;

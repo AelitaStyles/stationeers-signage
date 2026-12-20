@@ -2,6 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
+		<RollForward>Major</RollForward>
 		<IsPackable>false</IsPackable>
 		<LangVersion>latest</LangVersion>
 		<Nullable>disable</Nullable>
@@ -17,6 +18,7 @@
 	<ItemGroup>
 		<Compile Include="../../stationeers-modkit/src/Core/PayloadEncoding.cs" Link="Production/ModKit/PayloadEncoding.cs" />
 		<Compile Include="../../stationeers-modkit/src/Core/ThingLifetime.cs" Link="Production/ModKit/ThingLifetime.cs" />
+		<Compile Include="../../stationeers-modkit/src/Core/ThingLifetime.Pure.cs" Link="Production/ModKit/ThingLifetime.Pure.cs" />
 		<Compile Include="../../stationeers-uikit/src/Screens/ScreenAspectLayout.cs" Link="Production/UiKit/ScreenAspectLayout.cs" />
 		<Compile Include="../../stationeers-uikit/src/Screens/PaintPaletteHelper.cs" Link="Production/UiKit/PaintPaletteHelper.cs" />
 		<Compile Include="../src/Config/CustomUploadMode.cs" Link="Production/Config/CustomUploadMode.cs" />

@@ -3,12 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Reflection;
-using System.Xml.Serialization;
-using Assets.Scripts;
-using Assets.Scripts.GridSystem;
-using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Serialization;
 using HarmonyLib;
@@ -26,48 +21,20 @@ namespace Signage.Compat;
 /// and Modular Consoles ignore) so it travels in world.xml. Legacy per-save sidecar files are still read.
 /// </summary>
 public static class ModularConsoleCompat {
-	private const string SidecarFileName = "signage_modular_labels.xml";
-
 	private static bool _installed;
 	private static Type _labelType;
 	private static FieldInfo _meshRendererField;
 	private static FieldInfo _materialLabelIndexField;
 	private static FieldInfo _textTextureField;
-
-	private static string _pendingSidecarPath;
 	private static MethodInfo _updateLabelTextMethod;
 
 	/// <summary>True while a Modular label's Awake runs; its initial text render is suppressed (main thread only).</summary>
 	private static bool _inLabelAwake;
-	private static readonly Dictionary<long, SignSaveData> LoadedSidecarById = new();
 
 	/// <summary>
 	/// Clears tracked Modular Console labels and cached sidecar entries on world unload.
 	/// </summary>
-	internal static void ClearSessionState() {
-		LoadedSidecarById.Clear();
-		_pendingSidecarPath = null;
-	}
-
-	/// <summary>
-	/// Root XML container for persisted Modular Console label sign configurations.
-	/// </summary>
-	[XmlRoot("SignageModularLabels")]
-	public sealed class ModularLabelSidecar {
-		[XmlElement("Label")]
-		public List<ModularLabelEntry> Entries = new();
-	}
-
-	/// <summary>
-	/// Single Modular Console label entry keyed by structure <c>ReferenceId</c>.
-	/// </summary>
-	public sealed class ModularLabelEntry {
-		[XmlAttribute]
-		public long ReferenceId;
-
-		[XmlElement]
-		public SignSaveData Data;
-	}
+	internal static void ClearSessionState() => ModularLabelSidecarMigration.ClearSessionState();
 
 	/// <summary>
 	/// Returns true if obj is an instance of modularconsolemod.StructureConsoleLabel.
@@ -90,68 +57,13 @@ public static class ModularConsoleCompat {
 	}
 
 	/// <summary>
-	/// UV-space aspect ratios (|dP/du| / |dP/dv|) of each stock plate's label submesh, measured offline from
-	/// modularconsolesreloaded.assets. The runtime meshes are not CPU-readable, and the whole-mesh bounding box
-	/// misjudges the face (up to ~38% on 1xN plates), which stretched text and icons.
-	/// </summary>
-	private static readonly Dictionary<string, float> MeasuredFaceAspects = new(StringComparer.Ordinal) {
-		["LabelPlate"] = 0.853f,
-		["LabelPlate2"] = 2.323f,
-		["LabelPlate3"] = 3.967f,
-		["LabelPlate4"] = 5.61f,
-		["LabelPlate5"] = 7.254f,
-		["LabelPlate2x2"] = 0.899f,
-		["LabelPlate3x2"] = 1.486f,
-		["LabelPlate4x2"] = 2.077f,
-		["LabelPlate6x2"] = 2.668f,
-		["LabelPlate8x2"] = 3.259f,
-		["LabelPlate12x2"] = 4.442f,
-		["LabelPlate3x3"] = 0.905f,
-		["LabelPlate4x4"] = 0.91f,
-		["LabelPlate5x5"] = 0.913f,
-		["LabelPlate6x6"] = 0.914f
-	};
-
-	/// <summary>Strips Blender-style numeric suffixes (e.g. "LabelPlate4x2.001") and instance markers from a mesh name.</summary>
-	private static string NormaliseMeshName(string name) {
-		if (string.IsNullOrEmpty(name)) return string.Empty;
-		int dot = name.IndexOf('.');
-		if (dot >= 0) name = name.Substring(0, dot);
-		int space = name.IndexOf(' ');
-		return space >= 0 ? name.Substring(0, space) : name;
-	}
-
-	/// <summary>
 	/// Measures the physical width-to-height aspect ratio of a Modular Console label plate from its
-	/// mesh bounds (CPU-readable even on GPU-only AssetBundle meshes).
+	/// mesh bounds (CPU-readable even on GPU-only meshes).
 	/// </summary>
 	public static bool TryGetLabelAspect(Structure structure, out float aspect) {
 		aspect = 1f;
-		if (!TryGetLabelSurface(structure, out MeshRenderer mr, out _)) {
-			return false;
-		}
-		MeshFilter mf = mr.GetComponent<MeshFilter>();
-		Mesh mesh = mf != null ? mf.sharedMesh : null;
-		if (mesh == null) {
-			return false;
-		}
-		if (MeasuredFaceAspects.TryGetValue(NormaliseMeshName(mesh.name), out float measured)) {
-			aspect = measured;
-			return true;
-		}
-		Vector3 s = mesh.bounds.size;
-		// Sort the 3 local-space extents descending: largest two are the plate's width and height, smallest is thickness.
-		float a = Mathf.Abs(s.x);
-		float b = Mathf.Abs(s.y);
-		float c = Mathf.Abs(s.z);
-		if (b > a) (a, b) = (b, a);
-		if (c > a) (a, c) = (c, a);
-		if (c > b) (b, c) = (c, b);
-		if (b <= 0.0001f) {
-			return false;
-		}
-		aspect = Mathf.Clamp(a / b, 0.5f, 8f);
-		return true;
+		return TryGetLabelSurface(structure, out MeshRenderer mr, out _)
+			&& ModularLabelAspectHelper.TryGetAspect(mr, out aspect);
 	}
 
 	/// <summary>
@@ -226,9 +138,8 @@ public static class ModularConsoleCompat {
 
 		if (EmbeddedLabelPersistence.TryReadSaveState(__0, out SignSaveData embedded, "Modular label")) {
 			SignSerialization.ReadFromSaveData(controller, embedded);
-		} else if (LoadedSidecarById.TryGetValue(structure.ReferenceId, out SignSaveData saved) && saved != null) {
+		} else if (ModularLabelSidecarMigration.TryConsume(structure.ReferenceId, out SignSaveData saved)) {
 			// Legacy sidecar entry: consume it. The next world save embeds this state in world.xml.
-			LoadedSidecarById.Remove(structure.ReferenceId);
 			SignSerialization.ReadFromSaveData(controller, saved);
 		} else {
 			controller.FrontFace.Text = structure.CustomName ?? structure.DisplayName ?? string.Empty;
@@ -238,46 +149,61 @@ public static class ModularConsoleCompat {
 
 	internal static FieldInfo TextTextureField => _textTextureField;
 
-	private static string GetSidecarPath() {
-		string dir = XmlSaveLoad.Instance?.CurrentWorldSave?.World?.DirectoryName;
-		return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, SidecarFileName);
+	private static void LoadSidecarPrefix() => ModularLabelSidecarMigration.LoadSidecar();
+
+	private static void DeleteMigratedSidecarPostfix() => ModularLabelSidecarMigration.DeleteMigratedSidecar();
+}
+
+/// <summary>
+/// Resolves physical UV aspect ratios for Modular Consoles Reloaded label plates.
+/// </summary>
+internal static class ModularLabelAspectHelper {
+	private static readonly Dictionary<string, float> MeasuredFaceAspects = new(StringComparer.Ordinal) {
+		["LabelPlate"] = 0.853f,
+		["LabelPlate2"] = 2.323f,
+		["LabelPlate3"] = 3.967f,
+		["LabelPlate4"] = 5.61f,
+		["LabelPlate5"] = 7.254f,
+		["LabelPlate2x2"] = 0.899f,
+		["LabelPlate3x2"] = 1.486f,
+		["LabelPlate4x2"] = 2.077f,
+		["LabelPlate6x2"] = 2.668f,
+		["LabelPlate8x2"] = 3.259f,
+		["LabelPlate12x2"] = 4.442f,
+		["LabelPlate3x3"] = 0.905f,
+		["LabelPlate4x4"] = 0.91f,
+		["LabelPlate5x5"] = 0.913f,
+		["LabelPlate6x6"] = 0.914f
+	};
+
+	internal static bool TryGetAspect(MeshRenderer mr, out float aspect) {
+		aspect = 1f;
+		MeshFilter mf = mr.GetComponent<MeshFilter>();
+		Mesh mesh = mf != null ? mf.sharedMesh : null;
+		if (mesh == null) return false;
+
+		if (MeasuredFaceAspects.TryGetValue(NormaliseMeshName(mesh.name), out float measured)) {
+			aspect = measured;
+			return true;
+		}
+		Vector3 s = mesh.bounds.size;
+		float a = Mathf.Abs(s.x);
+		float b = Mathf.Abs(s.y);
+		float c = Mathf.Abs(s.z);
+		if (b > a) (a, b) = (b, a);
+		if (c > a) (a, c) = (c, a);
+		if (c > b) (b, c) = (c, b);
+		if (b <= 0.0001f) return false;
+
+		aspect = Mathf.Clamp(a / b, 0.5f, 8f);
+		return true;
 	}
 
-	private static void LoadSidecarPrefix() {
-		LoadedSidecarById.Clear();
-		string path = GetSidecarPath();
-		if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
-		_pendingSidecarPath = path;
-
-		try {
-			XmlSerializer ser = new(typeof(ModularLabelSidecar));
-			using FileStream fs = File.OpenRead(path);
-			if (ser.Deserialize(fs) is ModularLabelSidecar sidecar && sidecar.Entries != null) {
-				foreach (ModularLabelEntry entry in sidecar.Entries) {
-					if (entry != null && entry.Data != null) {
-						LoadedSidecarById[entry.ReferenceId] = entry.Data;
-					}
-				}
-			}
-		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Failed to load {SidecarFileName}: {ex.Message}");
-		}
-	}
-
-	/// <summary>
-	/// After the first world save following a sidecar load, every surviving label has been re-serialised with
-	/// embedded state, so the legacy file is deleted.
-	/// </summary>
-	private static void DeleteMigratedSidecarPostfix() {
-		string path = _pendingSidecarPath;
-		if (string.IsNullOrEmpty(path)) return;
-		_pendingSidecarPath = null;
-		try {
-			if (!File.Exists(path)) return;
-			File.Delete(path);
-			SignagePlugin.Log?.LogInfo($"Migrated {SidecarFileName} into world save data.");
-		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Failed to retire {SidecarFileName}: {ex.Message}");
-		}
+	private static string NormaliseMeshName(string name) {
+		if (string.IsNullOrEmpty(name)) return string.Empty;
+		int dot = name.IndexOf('.');
+		if (dot >= 0) name = name.Substring(0, dot);
+		int space = name.IndexOf(' ');
+		return space >= 0 ? name.Substring(0, space) : name;
 	}
 }

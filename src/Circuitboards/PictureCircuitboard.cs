@@ -1,17 +1,14 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
 using System.Collections.Generic;
-using Assets.Scripts;
+using System.Threading;
+using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Motherboards;
 using Signage.Config;
 using Signage.Pictures;
-using Signage.UI;
 using Stationeers.UiKit;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace Signage.Circuitboards;
 
@@ -19,59 +16,37 @@ namespace Signage.Circuitboards;
 /// Console circuitboard that displays a configurable single-image or multi-slide billboard
 /// using Signage's built-in, mod-registered, local custom, or URL-imported artwork.
 /// Supports Cover scaling across 1x1, 1x2, and 2x1 consoles, Cut/Crossfade transitions,
-/// Auto/Hold/Shuffle playback, and direct IC10 logic control (Setting, Mode).
+/// Auto/Hold/Shuffle playback, and direct IC10 logic control (Open, Activate, Setting, Mode).
 /// </summary>
 public sealed class PictureCircuitboard : CircuitboardBase {
-	public readonly List<PictureSlide> Slides = new();
-	public int IntervalIndex = PictureBoardState.DefaultIntervalIndex;
-	public int TransitionMode; // 0 = Crossfade, 1 = Cut
-	public int PlaybackMode;   // 0 = Auto, 1 = Hold, 2 = Shuffle
+	public List<PictureSlide> Slides { get; } = new();
+	public int IntervalIndex { get; set; } = PictureBoardState.DefaultIntervalIndex;
+	public int TransitionMode { get; set; } // 0 = Crossfade, 1 = Cut
+	public int PlaybackMode { get; set; }   // 0 = Auto, 1 = Hold, 2 = Shuffle
 
 	// Proximity streaming flag managed by PictureStreamManager
 	internal bool IsStreamedIn;
 
-	// Live IC10 overrides (-1 = use configured/automatic value; volatile for off-thread IC10 access)
-	private volatile int _logicModeOverride = -1;
-	private volatile int _logicSlideOverride = -1;
+	// Thread-safe IC10 snapshots and main-thread pending commands
+	private volatile int _playbackModeSnapshot;
 	private volatile int _currentSlideSnapshot = -1;
-	private volatile bool _visualDirty;
+	private volatile bool _isNormalModeSnapshot = true;
+	private volatile bool _lastLogicActivate;
+	private int _pendingPlaybackMode = -1;
+	private int _pendingTargetSlide = -1;
+	private int _pendingConfigMode = -1;
+	private int _pendingHoldAdvance;
 	private volatile bool _broadcastDirty;
 
-	// Live screen widgets
-	private RawImage _baseImage;
-	private RawImage _fadeImage;
-	private TextMeshProUGUI _emptyLabel;
-	private float _viewportAspect = 1f;
-
-	// Playback & transition state
+	// Live screen & playback state
+	private PictureSlideStage _stage;
 	private int _currentSlideIndex = -1;
-	private int _baseSlideIndex = -1;
-	private int _fadeSlideIndex = -1;
 	private float _slideTimer;
-	private bool _fading;
-	private float _fadeElapsed;
 
-	// Config screen pages & widgets
-	private GameObject _mainConfigPage;
-	private GameObject _settingsConfigPage;
-	private TextMeshProUGUI _countBadge;
-	private Button _addBtn;
-	private Button _editBtn;
-	private Button _upBtn;
-	private Button _downBtn;
-	private Button _deleteBtn;
-	private RectTransform _slideListContent;
-	private readonly List<Button> _slideButtons = new();
-	private readonly List<Texture2D> _slideThumbTextures = new();
-	private int _selectedSlideIndex = -1;
-	private TMP_Dropdown _intervalDropdown;
-	private TMP_Dropdown _transitionDropdown;
-	private TMP_Dropdown _playbackDropdown;
+	private PictureBoardConfigScreen _configScreen;
 
 	protected override ScreenScaleMode MainScaleMode => ScreenScaleMode.FitReference;
 	protected override float MainReferenceSize => 400f;
-
-	private int EffectivePlaybackMode => _logicModeOverride >= 0 ? _logicModeOverride : PlaybackMode;
 
 	internal bool HasCustomBlobSlides {
 		get {
@@ -104,128 +79,69 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	}
 
 	protected override void BuildMainScreen(RectTransform viewport) {
-		var (stage, _) = ScreenBuilder.CreateRoundedSurface(viewport, new Color(0.05f, 0.06f, 0.08f, 1f), "Stage");
-		UnityEngine.UI.Mask mask = stage.gameObject.AddComponent<UnityEngine.UI.Mask>();
-		mask.showMaskGraphic = true;
-
-		GameObject baseGo = UiPrimitives.CreateChild(stage, "SlideBase", typeof(RectTransform), typeof(RawImage));
-		UiPrimitives.StretchFull(baseGo.GetComponent<RectTransform>());
-		_baseImage = baseGo.GetComponent<RawImage>();
-		_baseImage.raycastTarget = false;
-		baseGo.SetActive(false);
-
-		GameObject fadeGo = UiPrimitives.CreateChild(stage, "SlideFade", typeof(RectTransform), typeof(RawImage));
-		UiPrimitives.StretchFull(fadeGo.GetComponent<RectTransform>());
-		_fadeImage = fadeGo.GetComponent<RawImage>();
-		_fadeImage.raycastTarget = false;
-		fadeGo.SetActive(false);
-
-		_emptyLabel = UiPrimitives.CreateLabel(stage, "NO PICTURES", 28f, new Color(0.45f, 0.50f, 0.56f, 1f), FontStyles.Bold);
-		_emptyLabel.alignment = TextAlignmentOptions.Center;
-		_emptyLabel.raycastTarget = false;
-		UiPrimitives.StretchFull(_emptyLabel.rectTransform, paddingX: 20f, paddingY: 20f);
-
+		_stage = new PictureSlideStage();
+		_stage.Build(viewport);
 		SnapToCurrentSlide();
 	}
 
 	protected override void BuildConfigScreen(RectTransform viewport) {
-		// --- Page 1: Slide List ---
-		_mainConfigPage = ScreenBuilder.CreatePage(viewport, "MainConfigPage");
-		var (hdr, _) = ScreenBuilder.CreateHeader(_mainConfigPage.transform, "Picture");
-		_countBadge = UiPrimitives.CreateLabel(hdr.transform, "0 / 16", 13f, new Color(0.68f, 0.74f, 0.80f, 1f), FontStyles.Bold);
-		_countBadge.alignment = TextAlignmentOptions.MidlineRight;
-		UiPrimitives.SetFixedSize(_countBadge.gameObject.AddComponent<LayoutElement>(), width: 56f, height: 28f);
-		ScreenButtonBuilder.CreateIconButton(
-			hdr.transform, "Settings", ScreenAssets.SettingsGear, () => ShowSettingsPage(true),
-			size: 30f, ScreenVariant.Neutral);
-
-		GameObject actionRow = ScreenBuilder.CreateRow(_mainConfigPage.transform, "ActionRow", height: 32f, spacing: 5f);
-		_addBtn = ScreenButtonBuilder.Create(actionRow.transform, "+ ADD", () => {
-			if (Slides.Count < PictureBoardState.MaxSlides) {
-				PicturePickerUI.OpenForSlide(this, -1);
-			}
-		}, height: 32f, width: -1f, ScreenVariant.Success);
-		_editBtn = ScreenButtonBuilder.Create(actionRow.transform, "EDIT", () => {
-			if (_selectedSlideIndex >= 0 && _selectedSlideIndex < Slides.Count) {
-				PicturePickerUI.OpenForSlide(this, _selectedSlideIndex);
-			}
-		}, height: 32f, width: 58f, ScreenVariant.Neutral);
-		_upBtn = ScreenButtonBuilder.Create(actionRow.transform, "▲", () => MoveSelectedSlide(-1), height: 32f, width: 32f, ScreenVariant.Neutral);
-		_downBtn = ScreenButtonBuilder.Create(actionRow.transform, "▼", () => MoveSelectedSlide(1), height: 32f, width: 32f, ScreenVariant.Neutral);
-		_deleteBtn = ScreenButtonBuilder.Create(actionRow.transform, "DEL", DeleteSelectedSlide, height: 32f, width: 48f, ScreenVariant.Danger);
-
-		var (_, content, _, _) = ScreenListBuilder.Create(_mainConfigPage.transform, height: -1f);
-		_slideListContent = content;
-		RebuildSlideList();
-
-		// --- Page 2: Slideshow Settings ---
-		_settingsConfigPage = ScreenBuilder.CreatePage(viewport, "SettingsConfigPage");
-		var (settingsHdr, _) = ScreenBuilder.CreateHeader(_settingsConfigPage.transform, "Picture Settings");
-		ScreenButtonBuilder.Create(settingsHdr.transform, "BACK", () => ShowSettingsPage(false), height: 28f, width: 78f, ScreenVariant.Neutral);
-
-		ScreenBuilder.CreateSectionHeader(_settingsConfigPage.transform, "Slide Interval");
-		_intervalDropdown = ScreenInputBuilder.CreateDropdown(_settingsConfigPage.transform, PictureBoardState.IntervalPresetLabels, idx => {
-			int next = Mathf.Clamp(idx, 0, PictureBoardState.IntervalPresetsSeconds.Length - 1);
-			if (IntervalIndex == next) return;
-			IntervalIndex = next;
-			_slideTimer = 0f;
-			BroadcastConfig();
-		}, height: 34f);
-		_intervalDropdown.SetValueWithoutNotify(Mathf.Clamp(IntervalIndex, 0, PictureBoardState.IntervalPresetsSeconds.Length - 1));
-
-		ScreenBuilder.CreateSectionHeader(_settingsConfigPage.transform, "Transition");
-		_transitionDropdown = ScreenInputBuilder.CreateDropdown(_settingsConfigPage.transform, PictureBoardState.TransitionLabels, idx => {
-			int next = Mathf.Clamp(idx, 0, PictureBoardState.TransitionLabels.Length - 1);
-			if (TransitionMode == next) return;
-			TransitionMode = next;
-			BroadcastConfig();
-		}, height: 34f);
-		_transitionDropdown.SetValueWithoutNotify(Mathf.Clamp(TransitionMode, 0, PictureBoardState.TransitionLabels.Length - 1));
-
-		ScreenBuilder.CreateSectionHeader(_settingsConfigPage.transform, "Playback Mode");
-		_playbackDropdown = ScreenInputBuilder.CreateDropdown(_settingsConfigPage.transform, PictureBoardState.PlaybackModeLabels, idx => {
-			int next = Mathf.Clamp(idx, 0, PictureBoardState.PlaybackModeLabels.Length - 1);
-			if (PlaybackMode == next) return;
-			PlaybackMode = next;
-			_slideTimer = 0f;
-			BroadcastConfig();
-		}, height: 34f);
-		_playbackDropdown.SetValueWithoutNotify(Mathf.Clamp(PlaybackMode, 0, PictureBoardState.PlaybackModeLabels.Length - 1));
-
-		ShowSettingsPage(false);
-	}
-
-	private void ShowSettingsPage(bool showSettings) {
-		if (_mainConfigPage != null) _mainConfigPage.SetActive(!showSettings);
-		if (_settingsConfigPage != null) _settingsConfigPage.SetActive(showSettings);
+		_configScreen = new PictureBoardConfigScreen(this);
+		_configScreen.Build(viewport);
 	}
 
 	protected override void OnModeChanged(bool isNormal) {
+		_isNormalModeSnapshot = isNormal;
 		if (!isNormal) {
-			ShowSettingsPage(false);
-			RebuildSlideList();
+			_configScreen?.ShowSettingsPage(false);
+			_configScreen?.RebuildSlideList();
 		}
 	}
 
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		if (virtualSize.x <= 1f || virtualSize.y <= 1f) return;
-		_viewportAspect = virtualSize.x / virtualSize.y;
-		ApplyCoverUv(_baseImage);
-		ApplyCoverUv(_fadeImage);
+		_stage?.UpdateAspect(virtualSize.x / virtualSize.y);
+	}
+
+	protected override void OnConfigViewportSizeChanged(Vector2 virtualSize) {
+		_configScreen?.RebuildSlideList();
+	}
+
+	internal void SetIntervalIndex(int idx) {
+		int next = Mathf.Clamp(idx, 0, PictureBoardState.IntervalPresetsSeconds.Length - 1);
+		if (IntervalIndex == next) return;
+		IntervalIndex = next;
+		_slideTimer = 0f;
+		BroadcastConfig();
+	}
+
+	internal void SetTransitionMode(int idx) {
+		int next = Mathf.Clamp(idx, 0, PictureBoardState.TransitionLabels.Length - 1);
+		if (TransitionMode == next) return;
+		TransitionMode = next;
+		BroadcastConfig();
+	}
+
+	internal void SetPlaybackMode(int idx) {
+		int next = Mathf.Clamp(idx, 0, PictureBoardState.PlaybackModeLabels.Length - 1);
+		if (PlaybackMode == next) return;
+		PlaybackMode = next;
+		_playbackModeSnapshot = next;
+		_slideTimer = 0f;
+		BroadcastConfig();
 	}
 
 	/// <summary>
-	/// Applies a slide chosen in <see cref="PicturePickerUI"/>, either appending (<c>slideIndex &lt; 0</c>)
+	/// Applies a slide chosen in <see cref="UI.PicturePickerUI"/>, either appending (<c>slideIndex &lt; 0</c>)
 	/// or replacing the existing slide at <paramref name="slideIndex"/>.
 	/// </summary>
 	internal void ApplyPickedSlide(int slideIndex, PictureSlide slide) {
 		if (slideIndex < 0) {
 			if (Slides.Count >= PictureBoardState.MaxSlides) return;
 			Slides.Add(slide);
-			_selectedSlideIndex = Slides.Count - 1;
+			if (_configScreen != null) _configScreen.SelectedSlideIndex = Slides.Count - 1;
 		} else if (slideIndex < Slides.Count) {
 			Slides[slideIndex] = slide;
-			_selectedSlideIndex = slideIndex;
+			if (_configScreen != null) _configScreen.SelectedSlideIndex = slideIndex;
 		} else {
 			return;
 		}
@@ -234,18 +150,19 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 			PictureStreamManager.RequestImmediateCheck();
 		}
 
-		RebuildSlideList();
+		_configScreen?.RebuildSlideList();
 		SnapToCurrentSlide();
 		BroadcastConfig();
 	}
 
-	private void MoveSelectedSlide(int delta) {
-		int from = _selectedSlideIndex;
+	internal void MoveSelectedSlide(int delta) {
+		if (_configScreen == null) return;
+		int from = _configScreen.SelectedSlideIndex;
 		int to = from + delta;
 		if (from < 0 || from >= Slides.Count || to < 0 || to >= Slides.Count) return;
 
 		(Slides[from], Slides[to]) = (Slides[to], Slides[from]);
-		_selectedSlideIndex = to;
+		_configScreen.SelectedSlideIndex = to;
 		if (_currentSlideIndex == from) {
 			_currentSlideIndex = to;
 		} else if (_currentSlideIndex == to) {
@@ -253,370 +170,184 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		}
 		_currentSlideSnapshot = _currentSlideIndex;
 
-		RebuildSlideList();
+		_configScreen.RebuildSlideList();
 		SnapToCurrentSlide();
 		BroadcastConfig();
 	}
 
-	private void DeleteSelectedSlide() {
-		if (_selectedSlideIndex < 0 || _selectedSlideIndex >= Slides.Count) return;
-		Slides.RemoveAt(_selectedSlideIndex);
+	internal void DeleteSelectedSlide() {
+		if (_configScreen == null) return;
+		int idx = _configScreen.SelectedSlideIndex;
+		if (idx < 0 || idx >= Slides.Count) return;
+
+		Slides.RemoveAt(idx);
 		if (Slides.Count == 0) {
-			_selectedSlideIndex = -1;
+			_configScreen.SelectedSlideIndex = -1;
 			_currentSlideIndex = -1;
 		} else {
-			_selectedSlideIndex = Mathf.Clamp(_selectedSlideIndex, 0, Slides.Count - 1);
+			_configScreen.SelectedSlideIndex = Mathf.Clamp(idx, 0, Slides.Count - 1);
 			_currentSlideIndex = Mathf.Clamp(_currentSlideIndex, 0, Slides.Count - 1);
 		}
 		_currentSlideSnapshot = _currentSlideIndex;
 
-		RebuildSlideList();
+		_configScreen.RebuildSlideList();
 		SnapToCurrentSlide();
 		BroadcastConfig();
 	}
 
-	private void RebuildSlideList() {
-		if (_slideListContent == null) return;
-		UiPrimitives.ClearChildren(_slideListContent);
-		_slideButtons.Clear();
-		_slideThumbTextures.Clear();
-
-		if (_selectedSlideIndex >= Slides.Count) {
-			_selectedSlideIndex = Slides.Count - 1;
-		}
-
-		List<int> indices = new(Slides.Count);
-		for (int i = 0; i < Slides.Count; i++) {
-			indices.Add(i);
-		}
-
-		void AddSlideButton(Transform parent, int captured) {
-			PictureSlide slide = Slides[captured];
-			Texture2D thumb = ResolveSlideTexture(slide);
-			string label = slide.GetDisplayLabel(captured + 1);
-			Button btn = ScreenListBuilder.CreateItem(parent, label, thumb, () => {
-				_selectedSlideIndex = captured;
-				SyncSlideSelection();
-			}, selected: captured == _selectedSlideIndex, height: 34f);
-			_slideButtons.Add(btn);
-			_slideThumbTextures.Add(thumb);
-		}
-
-		if (IsConfigWide) {
-			ScreenListBuilder.PopulateTwoColumn(_slideListContent, indices, AddSlideButton, rowHeight: 34f, spacing: 6f, rowPrefix: "SlidePair");
-		} else {
-			for (int i = 0; i < indices.Count; i++) {
-				AddSlideButton(_slideListContent, indices[i]);
-			}
-		}
-
-		if (_countBadge != null) {
-			_countBadge.text = $"{Slides.Count} / {PictureBoardState.MaxSlides}";
-		}
-		SyncSlideSelection();
-	}
-
-	protected override void OnConfigViewportSizeChanged(Vector2 virtualSize) {
-		RebuildSlideList();
-	}
-
-	private void SyncSlideSelection() {
-		for (int i = 0; i < _slideButtons.Count; i++) {
-			ScreenListBuilder.SetItemSelected(_slideButtons[i], i == _selectedSlideIndex);
-		}
-		bool hasSel = _selectedSlideIndex >= 0 && _selectedSlideIndex < Slides.Count;
-		if (_addBtn != null) _addBtn.interactable = Slides.Count < PictureBoardState.MaxSlides;
-		if (_editBtn != null) _editBtn.interactable = hasSel;
-		if (_upBtn != null) _upBtn.interactable = hasSel && _selectedSlideIndex > 0;
-		if (_downBtn != null) _downBtn.interactable = hasSel && _selectedSlideIndex < Slides.Count - 1;
-		if (_deleteBtn != null) _deleteBtn.interactable = hasSel;
-	}
-
-	private void SyncSettingsDropdowns() {
-		if (_intervalDropdown != null) {
-			_intervalDropdown.SetValueWithoutNotify(Mathf.Clamp(IntervalIndex, 0, PictureBoardState.IntervalPresetsSeconds.Length - 1));
-		}
-		if (_transitionDropdown != null) {
-			_transitionDropdown.SetValueWithoutNotify(Mathf.Clamp(TransitionMode, 0, PictureBoardState.TransitionLabels.Length - 1));
-		}
-		if (_playbackDropdown != null) {
-			_playbackDropdown.SetValueWithoutNotify(Mathf.Clamp(PlaybackMode, 0, PictureBoardState.PlaybackModeLabels.Length - 1));
-		}
-	}
-
 	private void Update() {
+		FlushPendingLogicFlags();
+		if (!IsScreenVisibleToPlayer()) return;
+
+		if (Slides.Count == 0) {
+			if (_currentSlideIndex != -1) SnapToCurrentSlide();
+			return;
+		}
+
+		_stage?.TickAnimationsAndCrossfade(Slides, Time.deltaTime);
+		AdvanceSlidePlayback(Time.deltaTime);
+	}
+
+	private void FlushPendingLogicFlags() {
+		ApplyPendingConfigMode();
+		ApplyPendingPlaybackMode();
+		ApplyPendingSlideCommands();
 		if (_broadcastDirty) {
 			_broadcastDirty = false;
 			BroadcastConfig();
 		}
-		if (_visualDirty) {
-			_visualDirty = false;
-			ApplyLogicVisualUpdate();
+	}
+
+	private void ApplyPendingConfigMode() {
+		int wantConfig = Interlocked.Exchange(ref _pendingConfigMode, -1);
+		if (wantConfig < 0) return;
+
+		Assets.Scripts.Objects.Electrical.Console console = HostConsole;
+		if (console != null && console.InteractActivate != null && console.InteractActivate.State != wantConfig) {
+			OnServer.Interact(console.InteractActivate, wantConfig);
 		}
+	}
 
-		if (!IsScreenVisibleToPlayer()) return;
+	private void ApplyPendingPlaybackMode() {
+		int nextMode = Interlocked.Exchange(ref _pendingPlaybackMode, -1);
+		if (nextMode < 0 || PlaybackMode == nextMode) return;
 
-		if (Slides.Count == 0) {
-			if (_currentSlideIndex != -1) {
-				SnapToCurrentSlide();
-			}
+		PlaybackMode = nextMode;
+		_playbackModeSnapshot = nextMode;
+		_slideTimer = 0f;
+		_configScreen?.SyncSettingsDropdowns();
+		_broadcastDirty = true;
+	}
+
+	private void ApplyPendingSlideCommands() {
+		int targetSlide = Interlocked.Exchange(ref _pendingTargetSlide, -1);
+		int advances = Interlocked.Exchange(ref _pendingHoldAdvance, 0);
+		if (Slides.Count == 0) return;
+
+		if (targetSlide >= 0) {
+			ApplySlideJump(Mathf.Clamp(targetSlide, 0, Slides.Count - 1));
 			return;
 		}
 
-		AdvanceSlideAnimation(_baseSlideIndex, Time.deltaTime);
-		if (_fading) {
-			AdvanceSlideAnimation(_fadeSlideIndex, Time.deltaTime);
-			_fadeElapsed += Time.deltaTime;
-			float t = Mathf.Clamp01(_fadeElapsed / PictureBoardState.CrossfadeDurationSeconds);
-			float smooth = t * t * (3f - 2f * t);
-			if (_fadeImage != null) {
-				_fadeImage.color = new Color(1f, 1f, 1f, smooth);
-			}
-			if (_fadeElapsed >= PictureBoardState.CrossfadeDurationSeconds) {
-				FinishCrossfade();
-			}
+		if (advances > 0 && PlaybackMode == 1 && Slides.Count > 1) {
+			int start = _currentSlideIndex >= 0 ? _currentSlideIndex : 0;
+			ApplySlideJump((start + advances) % Slides.Count);
+		}
+	}
+
+	private void ApplySlideJump(int target) {
+		_slideTimer = 0f;
+		if (_currentSlideIndex == target) return;
+
+		if (ScreensBuilt && _stage != null) {
+			TransitionToSlide(target);
+		} else {
+			_currentSlideIndex = target;
+			_currentSlideSnapshot = target;
 		}
 
-		int pinned = _logicSlideOverride;
-		if (pinned >= 0) {
-			int target = Mathf.Clamp(pinned, 0, Slides.Count - 1);
-			if (_currentSlideIndex != target) {
-				TransitionToSlide(target);
-			}
-			return;
+		if (PlaybackMode == 1) {
+			_broadcastDirty = true;
 		}
+	}
 
+	private void AdvanceSlidePlayback(float deltaTime) {
 		if (_currentSlideIndex < 0 || _currentSlideIndex >= Slides.Count) {
 			SnapToCurrentSlide();
 		}
 
-		if (Slides.Count <= 1 || EffectivePlaybackMode == 1) {
-			return;
-		}
+		if (Slides.Count <= 1 || PlaybackMode == 1) return;
 
 		int intervalIdx = Mathf.Clamp(IntervalIndex, 0, PictureBoardState.IntervalPresetsSeconds.Length - 1);
-		float interval = PictureBoardState.IntervalPresetsSeconds[intervalIdx];
-		_slideTimer += Time.deltaTime;
-		if (_slideTimer >= interval) {
+		_slideTimer += deltaTime;
+		if (_slideTimer >= PictureBoardState.IntervalPresetsSeconds[intervalIdx]) {
 			_slideTimer = 0f;
-			int next = PickNextSlideIndex();
-			TransitionToSlide(next);
+			TransitionToSlide(PickNextSlideIndex());
 		}
 	}
 
 	private int PickNextSlideIndex() {
 		if (Slides.Count <= 1) return 0;
-		if (EffectivePlaybackMode == 2) {
-			int pick = UnityEngine.Random.Range(0, Slides.Count - 1);
+		if (PlaybackMode == 2) {
+			int pick = Random.Range(0, Slides.Count - 1);
 			return pick >= _currentSlideIndex ? pick + 1 : pick;
 		}
 		return (_currentSlideIndex + 1) % Slides.Count;
 	}
 
-	private void ApplyLogicVisualUpdate() {
-		if (!ScreensBuilt || Slides.Count == 0) return;
-		int pinned = _logicSlideOverride;
-		if (pinned >= 0) {
-			int target = Mathf.Clamp(pinned, 0, Slides.Count - 1);
-			if (_currentSlideIndex != target) {
-				TransitionToSlide(target);
-			}
-		}
-	}
-
 	private void SnapToCurrentSlide() {
-		if (!ScreensBuilt) return;
-		_fading = false;
-		_fadeElapsed = 0f;
-		_fadeSlideIndex = -1;
+		if (!ScreensBuilt || _stage == null) return;
 		_slideTimer = 0f;
 
 		if (Slides.Count == 0) {
 			_currentSlideIndex = -1;
-			_baseSlideIndex = -1;
 			_currentSlideSnapshot = -1;
-			if (_baseImage != null) _baseImage.gameObject.SetActive(false);
-			if (_fadeImage != null) _fadeImage.gameObject.SetActive(false);
-			if (_emptyLabel != null) _emptyLabel.gameObject.SetActive(true);
+			_stage.ShowEmpty();
 			return;
 		}
 
-		int target = _logicSlideOverride >= 0
-			? Mathf.Clamp(_logicSlideOverride, 0, Slides.Count - 1)
-			: (_currentSlideIndex >= 0 && _currentSlideIndex < Slides.Count ? _currentSlideIndex : 0);
-
+		int target = _currentSlideIndex >= 0 && _currentSlideIndex < Slides.Count ? _currentSlideIndex : 0;
 		_currentSlideIndex = target;
-		_baseSlideIndex = target;
 		_currentSlideSnapshot = target;
-
-		if (_emptyLabel != null) _emptyLabel.gameObject.SetActive(false);
-		if (_fadeImage != null) _fadeImage.gameObject.SetActive(false);
-		if (_baseImage != null) {
-			BindSlideToImage(_baseImage, Slides[target], alpha: 1f);
-			_baseImage.gameObject.SetActive(true);
-		}
+		_stage.SnapToSlide(Slides, target);
 	}
 
 	private void TransitionToSlide(int targetIndex) {
-		if (!ScreensBuilt || targetIndex < 0 || targetIndex >= Slides.Count) return;
-
-		if (_fading) {
-			FinishCrossfade();
-		}
-
+		if (!ScreensBuilt || _stage == null || targetIndex < 0 || targetIndex >= Slides.Count) return;
 		_currentSlideIndex = targetIndex;
 		_currentSlideSnapshot = targetIndex;
-
-		if (_emptyLabel != null) _emptyLabel.gameObject.SetActive(false);
-
-		bool useFade = TransitionMode == 0 && _baseImage != null && _baseImage.gameObject.activeSelf && _fadeImage != null;
-		if (!useFade) {
-			_baseSlideIndex = targetIndex;
-			if (_fadeImage != null) _fadeImage.gameObject.SetActive(false);
-			if (_baseImage != null) {
-				BindSlideToImage(_baseImage, Slides[targetIndex], alpha: 1f);
-				_baseImage.gameObject.SetActive(true);
-			}
-			return;
-		}
-
-		_fadeSlideIndex = targetIndex;
-		_fadeElapsed = 0f;
-		_fading = true;
-		BindSlideToImage(_fadeImage, Slides[targetIndex], alpha: 0f);
-		_fadeImage.gameObject.SetActive(true);
+		_stage.TransitionToSlide(Slides, targetIndex, allowCrossfade: TransitionMode == 0);
 	}
 
-	private void FinishCrossfade() {
-		_fading = false;
-		_fadeElapsed = 0f;
-		if (_fadeImage != null && _baseImage != null && _fadeSlideIndex >= 0) {
-			_baseSlideIndex = _fadeSlideIndex;
-			_baseImage.texture = _fadeImage.texture;
-			_baseImage.uvRect = _fadeImage.uvRect;
-			_baseImage.color = Color.white;
-			_baseImage.gameObject.SetActive(true);
-		}
-		_fadeSlideIndex = -1;
-		if (_fadeImage != null) {
-			_fadeImage.gameObject.SetActive(false);
-		}
-	}
+	internal static Texture2D ResolveSlideTexture(PictureSlide slide) =>
+		PictureSlideStage.ResolveSlideTexture(slide);
 
-	private void BindSlideToImage(RawImage img, PictureSlide slide, float alpha) {
-		if (img == null) return;
-		if (slide.Source == PictureSourceKind.CustomBlob) {
-			AnimatedPicture anim = PictureCache.TryGetLoadedAnimation(slide.Key);
-			if (anim != null && anim.IsFiniteLoop && anim.HasFinished) {
-				anim.ResetToFirstFrame();
-			}
-		}
-		img.texture = ResolveSlideTexture(slide);
-		img.color = new Color(1f, 1f, 1f, alpha);
-		ApplyCoverUv(img);
-	}
-
-	private void AdvanceSlideAnimation(int slideIndex, float deltaTime) {
-		if (slideIndex < 0 || slideIndex >= Slides.Count) return;
-		PictureSlide slide = Slides[slideIndex];
-		if (slide.Source != PictureSourceKind.CustomBlob) return;
-		AnimatedPicture anim = PictureCache.TryGetLoadedAnimation(slide.Key);
-		anim?.Advance(deltaTime);
-	}
-
-	private void ApplyCoverUv(RawImage img) => UiPrimitives.ApplyCoverUv(img, _viewportAspect);
-
-	private static Texture2D ResolveSlideTexture(PictureSlide slide) {
-		switch (slide.Source) {
-			case PictureSourceKind.CustomBlob: {
-				AnimatedPicture anim = PictureCache.TryGetLoadedAnimation(slide.Key);
-				if (anim != null && anim.Texture != null) return anim.Texture;
-				Texture2D loaded = PictureCache.TryGetLoadedTexture(slide.Key);
-				return loaded != null ? loaded : PictureCache.GetPlaceholderTexture();
-			}
-			case PictureSourceKind.ModArtwork: {
-				Texture2D art = BuiltinPictureRegistry.GetModArtworkTexture(slide.Key);
-				return art != null ? art : PictureCache.GetPlaceholderTexture();
-			}
-			default: {
-				Texture2D builtin = BuiltinPictureRegistry.GetBuiltinTexture(slide.BuiltinIndex);
-				return builtin != null ? builtin : PictureCache.GetPlaceholderTexture();
-			}
-		}
-	}
-
-	/// <summary>
-	/// Called by <see cref="PictureStreamManager"/> when a custom artwork blob finishes decoding.
-	/// </summary>
+	/// <summary>Called by <see cref="PictureStreamManager"/> when a custom artwork blob finishes decoding.</summary>
 	internal void OnStreamedTextureAvailable(string hash, Texture2D tex) {
 		if (!ScreensBuilt || tex == null || string.IsNullOrEmpty(hash)) return;
-
-		if (_baseImage != null && _baseSlideIndex >= 0 && _baseSlideIndex < Slides.Count) {
-			PictureSlide s = Slides[_baseSlideIndex];
-			if (s.Source == PictureSourceKind.CustomBlob && s.Key == hash) {
-				if (_baseImage.texture != tex) {
-					_baseImage.texture = tex;
-					ApplyCoverUv(_baseImage);
-				}
-			}
-		}
-		if (_fadeImage != null && _fading && _fadeSlideIndex >= 0 && _fadeSlideIndex < Slides.Count) {
-			PictureSlide s = Slides[_fadeSlideIndex];
-			if (s.Source == PictureSourceKind.CustomBlob && s.Key == hash) {
-				if (_fadeImage.texture != tex) {
-					_fadeImage.texture = tex;
-					ApplyCoverUv(_fadeImage);
-				}
-			}
-		}
-		if (!IsNormalMode) {
-			bool thumbNeedsUpdate = false;
-			for (int i = 0; i < Slides.Count; i++) {
-				if (Slides[i].Source == PictureSourceKind.CustomBlob && Slides[i].Key == hash) {
-					if (i >= _slideThumbTextures.Count || _slideThumbTextures[i] != tex) {
-						thumbNeedsUpdate = true;
-						break;
-					}
-				}
-			}
-			if (thumbNeedsUpdate) {
-				RebuildSlideList();
-			}
-		}
+		_stage?.OnStreamedTextureAvailable(Slides, hash, tex);
+		if (!IsNormalMode) _configScreen?.RefreshThumbnailsForHash(hash, tex);
 	}
 
-	/// <summary>
-	/// Called by <see cref="PictureStreamManager"/> when the camera leaves streaming range so evicted textures are unbound.
-	/// </summary>
+	/// <summary>Called by <see cref="PictureStreamManager"/> when the camera leaves streaming range so evicted textures are unbound.</summary>
 	internal void OnStreamedOut() {
 		if (!ScreensBuilt) return;
-		Texture2D placeholder = PictureCache.GetPlaceholderTexture();
-
-		if (_baseImage != null && _baseSlideIndex >= 0 && _baseSlideIndex < Slides.Count
-			&& Slides[_baseSlideIndex].Source == PictureSourceKind.CustomBlob) {
-			_baseImage.texture = placeholder;
-			ApplyCoverUv(_baseImage);
-		}
-		if (_fadeImage != null && _fading && _fadeSlideIndex >= 0 && _fadeSlideIndex < Slides.Count
-			&& Slides[_fadeSlideIndex].Source == PictureSourceKind.CustomBlob) {
-			_fadeImage.texture = placeholder;
-			ApplyCoverUv(_fadeImage);
-		}
-		if (!IsNormalMode) {
-			RebuildSlideList();
-		}
+		_stage?.OnStreamedOut(Slides);
+		if (!IsNormalMode) _configScreen?.RebuildSlideList();
 	}
 
 	// --- IC10 direct Console logic ---
 
 	public override bool CanLogicRead(LogicType logicType) =>
-		logicType is LogicType.Mode or LogicType.Setting;
+		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode or LogicType.Setting;
 
 	public override bool CanLogicWrite(LogicType logicType) =>
-		logicType is LogicType.Mode or LogicType.Setting;
+		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode or LogicType.Setting;
 
 	public override double GetLogicValue(LogicType logicType) => logicType switch {
-		LogicType.Mode => EffectivePlaybackMode,
+		LogicType.Open => _isNormalModeSnapshot ? 0.0 : 1.0,
+		LogicType.Activate => _lastLogicActivate ? 1.0 : 0.0,
+		LogicType.Mode => _playbackModeSnapshot,
 		LogicType.Setting => _currentSlideSnapshot,
 		_ => 0.0
 	};
@@ -624,37 +355,46 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	public override bool SetLogicValue(LogicType logicType, double value) {
 		if (double.IsNaN(value) || double.IsInfinity(value)) return true;
 		int iv = ClampLogicToInt(value);
-		bool changed = false;
+		return logicType switch {
+			LogicType.Open => QueueConfigMode(iv != 0),
+			LogicType.Activate => QueueHoldAdvance(iv != 0),
+			LogicType.Mode => QueuePlaybackMode(iv),
+			LogicType.Setting => QueueTargetSlide(iv),
+			_ => false
+		};
+	}
 
-		switch (logicType) {
-			case LogicType.Mode:
-				int nextMode = iv < 0 ? -1 : Mathf.Clamp(iv, 0, PictureBoardState.PlaybackModeLabels.Length - 1);
-				if (_logicModeOverride != nextMode) {
-					_logicModeOverride = nextMode;
-					changed = true;
-				}
-				break;
-			case LogicType.Setting:
-				int nextSlide = iv < 0 ? -1 : Mathf.Clamp(iv, 0, PictureBoardState.MaxSlides - 1);
-				if (_logicSlideOverride != nextSlide) {
-					_logicSlideOverride = nextSlide;
-					changed = true;
-				}
-				break;
-			default:
-				return false;
+	private bool QueueConfigMode(bool wantConfig) {
+		Interlocked.Exchange(ref _pendingConfigMode, wantConfig ? 1 : 0);
+		return true;
+	}
+
+	private bool QueueHoldAdvance(bool active) {
+		bool risingEdge = active && !_lastLogicActivate;
+		_lastLogicActivate = active;
+		if (risingEdge && _playbackModeSnapshot == 1) {
+			Interlocked.Increment(ref _pendingHoldAdvance);
 		}
+		return true;
+	}
 
-		if (changed) {
-			_visualDirty = true;
-			_broadcastDirty = true;
+	private bool QueuePlaybackMode(int iv) {
+		int nextMode = iv < 0 ? 0 : Mathf.Clamp(iv, 0, PictureBoardState.PlaybackModeLabels.Length - 1);
+		_playbackModeSnapshot = nextMode;
+		Interlocked.Exchange(ref _pendingPlaybackMode, nextMode);
+		return true;
+	}
+
+	private bool QueueTargetSlide(int iv) {
+		if (iv >= 0) {
+			Interlocked.Exchange(ref _pendingTargetSlide, Mathf.Clamp(iv, 0, PictureBoardState.MaxSlides - 1));
 		}
 		return true;
 	}
 
 	public override void RefreshAfterExternalUpdate() {
-		SyncSettingsDropdowns();
-		RebuildSlideList();
+		_configScreen?.SyncSettingsDropdowns();
+		_configScreen?.RebuildSlideList();
 		SnapToCurrentSlide();
 		if (HasCustomBlobSlides) {
 			PictureStreamManager.RequestImmediateCheck();
@@ -662,14 +402,10 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	}
 
 	public override string SerializePayload() =>
-		PictureBoardState.SerializePayload(Slides, IntervalIndex, TransitionMode, PlaybackMode, _logicModeOverride, _logicSlideOverride);
+		PictureBoardState.SerializePayload(Slides, IntervalIndex, TransitionMode, PlaybackMode, -1, PlaybackMode == 1 ? _currentSlideIndex : -1);
 
 	public override void DeserializeClientPayload(string payload, long senderHostId = -1) {
-		int savedMode = _logicModeOverride;
-		int savedSlide = _logicSlideOverride;
 		DeserializePayload(payload);
-		_logicModeOverride = savedMode;
-		_logicSlideOverride = savedSlide;
 
 		// Reject custom blob slides that are disallowed or not cached on the server;
 		// CircuitboardConfigMessage echoes the authoritative payload back to the sender when stripped.
@@ -684,11 +420,20 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	}
 
 	public override void DeserializePayload(string payload) {
-		int lm = _logicModeOverride;
-		int ls = _logicSlideOverride;
-		if (PictureBoardState.TryDeserializePayload(payload, Slides, ref IntervalIndex, ref TransitionMode, ref PlaybackMode, ref lm, ref ls)) {
-			_logicModeOverride = lm;
-			_logicSlideOverride = ls;
+		int interval = IntervalIndex;
+		int transition = TransitionMode;
+		int playback = PlaybackMode;
+		int legacyLogicMode = -1;
+		int legacyLogicSlide = -1;
+		if (PictureBoardState.TryDeserializePayload(payload, Slides, ref interval, ref transition, ref playback, ref legacyLogicMode, ref legacyLogicSlide)) {
+			IntervalIndex = interval;
+			TransitionMode = transition;
+			PlaybackMode = legacyLogicMode >= 0 ? legacyLogicMode : playback;
+			_playbackModeSnapshot = PlaybackMode;
+			if (legacyLogicSlide >= 0 && Slides.Count > 0) {
+				_currentSlideIndex = Mathf.Clamp(legacyLogicSlide, 0, Slides.Count - 1);
+				_currentSlideSnapshot = _currentSlideIndex;
+			}
 		}
 	}
 }

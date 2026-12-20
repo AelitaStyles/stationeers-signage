@@ -120,114 +120,159 @@ public static class WebPDecoder {
 		result = null;
 		error = null;
 
-		if (data == null || data.Length < 12 || !WebPContainer.HasWebPSignature(data)) {
-			error = "Invalid WebP header.";
-			return false;
-		}
-
-		if (!EnsureNativeLoaded()) {
-			error = "WebP decoder unavailable on this platform.";
-			return false;
-		}
+		if (!ValidateDecodePreconditions(data, out error)) return false;
 
 		GCHandle pinned = GCHandle.Alloc(data, GCHandleType.Pinned);
 		IntPtr dec = IntPtr.Zero;
 		try {
-			WebPData webpData = new() {
-				Bytes = pinned.AddrOfPinnedObject(),
-				Size = (UIntPtr)data.Length
-			};
-
-			// Passing IntPtr.Zero for decOptions selects libwebpdemux default MODE_RGBA
-			dec = WebPAnimDecoderNewInternal(ref webpData, IntPtr.Zero, WebPDemuxAbiVersion);
-			if (dec == IntPtr.Zero) {
-				error = "Could not decode WebP.";
+			if (!TryOpenDecoder(pinned, data.Length, maxDimension, maxTotalPixels, out dec, out WebPAnimInfo info, out error)) {
 				return false;
 			}
 
-			if (WebPAnimDecoderGetInfo(dec, out WebPAnimInfo info) == 0) {
-				error = "Could not read WebP metadata.";
-				return false;
-			}
-
-			int width = (int)info.CanvasWidth;
-			int height = (int)info.CanvasHeight;
-			if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension) {
-				error = $"WebP too large ({width}x{height}, max {maxDimension}px).";
-				return false;
-			}
-
-			long framePixels = (long)width * height;
-			if (framePixels <= 0 || framePixels > maxTotalPixels) {
-				error = "WebP exceeds decoded memory budget.";
-				return false;
-			}
-
-			int stride = width * 4;
-			int frameByteCount = stride * height;
-			List<byte[]> frames = new();
-			List<float> delays = new();
-			int prevTimestamp = 0;
-
-			while (WebPAnimDecoderHasMoreFrames(dec) != 0) {
-				int nextCount = frames.Count + 1;
-				if (!firstFrameOnly) {
-					if (nextCount > maxFrames) {
-						error = $"WebP has too many frames (max {maxFrames}).";
-						return false;
-					}
-					if ((long)nextCount * framePixels > maxTotalPixels) {
-						error = "WebP exceeds decoded memory budget.";
-						return false;
-					}
-				}
-
-				if (WebPAnimDecoderGetNext(dec, out IntPtr rgbaPtr, out int timestamp) == 0 || rgbaPtr == IntPtr.Zero) {
-					error = "Corrupt WebP frame data.";
-					return false;
-				}
-
-				// Flip top-down WebP scanlines into Unity's bottom-up RGBA32 layout
-				byte[] bottomUp = new byte[frameByteCount];
-				for (int y = 0; y < height; y++) {
-					IntPtr srcRow = IntPtr.Add(rgbaPtr, y * stride);
-					int dstOffset = (height - 1 - y) * stride;
-					Marshal.Copy(srcRow, bottomUp, dstOffset, stride);
-				}
-
-				int deltaMs = timestamp - prevTimestamp;
-				prevTimestamp = timestamp;
-				float delaySec = deltaMs * 0.001f;
-				if (delaySec < MinValidDelaySeconds) delaySec = DefaultFrameDelaySeconds;
-
-				frames.Add(bottomUp);
-				delays.Add(delaySec);
-
-				if (firstFrameOnly) break;
-			}
-
-			if (frames.Count == 0) {
-				error = "WebP contains no image frames.";
-				return false;
-			}
-
-			// Map WebP loop_count (0 = infinite, 1 = play once, N = N total plays)
-			// to DecodedGif convention (0 = infinite, -1 = play once, N > 0 = repeat N times after initial play)
-			int loopCount = info.LoopCount == 0 ? 0 : (info.LoopCount == 1 ? -1 : (int)info.LoopCount - 1);
-			result = new DecodedGif(width, height, frames.ToArray(), delays.ToArray(), loopCount);
-			return true;
+			return TryReadFrames(dec, info, maxFrames, maxTotalPixels, firstFrameOnly, out result, out error);
 		} catch (Exception ex) {
 			SignagePlugin.Log?.LogWarning($"WebP decode failed: {ex.Message}");
 			error = "WebP decode failed.";
 			return false;
 		} finally {
-			if (dec != IntPtr.Zero) {
-				WebPAnimDecoderDelete(dec);
-			}
-			if (pinned.IsAllocated) {
-				pinned.Free();
-			}
+			if (dec != IntPtr.Zero) WebPAnimDecoderDelete(dec);
+			if (pinned.IsAllocated) pinned.Free();
 		}
+	}
+
+	private static bool ValidateDecodePreconditions(byte[] data, out string error) {
+		error = null;
+		if (data == null || data.Length < 12 || !WebPContainer.HasWebPSignature(data)) {
+			error = "Invalid WebP header.";
+			return false;
+		}
+		if (!EnsureNativeLoaded()) {
+			error = "WebP decoder unavailable on this platform.";
+			return false;
+		}
+		return true;
+	}
+
+	private static bool TryOpenDecoder(
+		GCHandle pinned,
+		int dataLength,
+		int maxDimension,
+		long maxTotalPixels,
+		out IntPtr dec,
+		out WebPAnimInfo info,
+		out string error
+	) {
+		info = default;
+		error = null;
+		WebPData webpData = new() {
+			Bytes = pinned.AddrOfPinnedObject(),
+			Size = (UIntPtr)dataLength
+		};
+
+		// Passing IntPtr.Zero for decOptions selects libwebpdemux default MODE_RGBA
+		dec = WebPAnimDecoderNewInternal(ref webpData, IntPtr.Zero, WebPDemuxAbiVersion);
+		if (dec == IntPtr.Zero) {
+			error = "Could not decode WebP.";
+			return false;
+		}
+		if (WebPAnimDecoderGetInfo(dec, out info) == 0) {
+			error = "Could not read WebP metadata.";
+			return false;
+		}
+
+		int width = (int)info.CanvasWidth;
+		int height = (int)info.CanvasHeight;
+		if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension) {
+			error = $"WebP too large ({width}x{height}, max {maxDimension}px).";
+			return false;
+		}
+
+		long framePixels = (long)width * height;
+		if (framePixels <= 0 || framePixels > maxTotalPixels) {
+			error = "WebP exceeds decoded memory budget.";
+			return false;
+		}
+		return true;
+	}
+
+	private static bool TryReadFrames(
+		IntPtr dec,
+		WebPAnimInfo info,
+		int maxFrames,
+		long maxTotalPixels,
+		bool firstFrameOnly,
+		out DecodedGif result,
+		out string error
+	) {
+		result = null;
+		error = null;
+
+		int width = (int)info.CanvasWidth;
+		int height = (int)info.CanvasHeight;
+		long framePixels = (long)width * height;
+		List<byte[]> frames = new();
+		List<float> delays = new();
+		int prevTimestamp = 0;
+
+		while (WebPAnimDecoderHasMoreFrames(dec) != 0) {
+			if (!firstFrameOnly && !CheckFrameBudget(frames.Count + 1, maxFrames, framePixels, maxTotalPixels, out error)) {
+				return false;
+			}
+			if (WebPAnimDecoderGetNext(dec, out IntPtr rgbaPtr, out int timestamp) == 0 || rgbaPtr == IntPtr.Zero) {
+				error = "Corrupt WebP frame data.";
+				return false;
+			}
+
+			frames.Add(FlipRgbaToBottomUp(rgbaPtr, width, height));
+			delays.Add(ComputeDelaySeconds(timestamp - prevTimestamp));
+			prevTimestamp = timestamp;
+			if (firstFrameOnly) break;
+		}
+
+		if (frames.Count == 0) {
+			error = "WebP contains no image frames.";
+			return false;
+		}
+
+		result = new DecodedGif(width, height, frames.ToArray(), delays.ToArray(), MapLoopCount(info.LoopCount));
+		return true;
+	}
+
+	private static bool CheckFrameBudget(int nextCount, int maxFrames, long framePixels, long maxTotalPixels, out string error) {
+		error = null;
+		if (nextCount > maxFrames) {
+			error = $"WebP has too many frames (max {maxFrames}).";
+			return false;
+		}
+		if ((long)nextCount * framePixels > maxTotalPixels) {
+			error = "WebP exceeds decoded memory budget.";
+			return false;
+		}
+		return true;
+	}
+
+	private static byte[] FlipRgbaToBottomUp(IntPtr rgbaPtr, int width, int height) {
+		int stride = width * 4;
+		byte[] bottomUp = new byte[stride * height];
+		for (int y = 0; y < height; y++) {
+			IntPtr srcRow = IntPtr.Add(rgbaPtr, y * stride);
+			int dstOffset = (height - 1 - y) * stride;
+			Marshal.Copy(srcRow, bottomUp, dstOffset, stride);
+		}
+		return bottomUp;
+	}
+
+	private static float ComputeDelaySeconds(int deltaMs) {
+		float delaySec = deltaMs * 0.001f;
+		return delaySec < MinValidDelaySeconds ? DefaultFrameDelaySeconds : delaySec;
+	}
+
+	private static int MapLoopCount(uint webpLoopCount) {
+		// Map WebP loop_count (0 = infinite, 1 = play once, N = N total plays)
+		// to DecodedGif convention (0 = infinite, -1 = play once, N > 0 = repeat N times after initial play)
+		if (webpLoopCount == 0) return 0;
+		if (webpLoopCount == 1) return -1;
+		return (int)webpLoopCount - 1;
 	}
 
 	private static bool EnsureNativeLoaded() {
@@ -235,42 +280,39 @@ public static class WebPDecoder {
 		lock (LoadLock) {
 			if (_loadAttempted) return _nativeLoaded;
 			_loadAttempted = true;
-
-			if (!Environment.Is64BitProcess || Environment.OSVersion.Platform != PlatformID.Win32NT) {
-				return false;
-			}
-
-			try {
-				string nativeDir = Path.Combine(SignageConfig.GetCacheDirectory(), "native", NativeFolderTag);
-				Directory.CreateDirectory(nativeDir);
-
-				string webpPath = Path.Combine(nativeDir, "webp.dll");
-				string demuxPath = Path.Combine(nativeDir, "webpdemux.dll");
-
-				if (!ExtractResourceIfNeeded(WebPResourceName, webpPath)
-					|| !ExtractResourceIfNeeded(DemuxResourceName, demuxPath)) {
-					return false;
-				}
-
-				IntPtr hWebp = LoadLibraryW(webpPath);
-				if (hWebp == IntPtr.Zero) {
-					SignagePlugin.Log?.LogWarning($"Failed to load native webp.dll (Win32 error {Marshal.GetLastWin32Error()}).");
-					return false;
-				}
-
-				IntPtr hDemux = LoadLibraryW(demuxPath);
-				if (hDemux == IntPtr.Zero) {
-					SignagePlugin.Log?.LogWarning($"Failed to load native webpdemux.dll (Win32 error {Marshal.GetLastWin32Error()}).");
-					return false;
-				}
-
-				_nativeLoaded = true;
-				return true;
-			} catch (Exception ex) {
-				SignagePlugin.Log?.LogWarning($"Could not initialise native WebP libraries: {ex.Message}");
-				return false;
-			}
+			_nativeLoaded = TryLoadNativeLibraries();
+			return _nativeLoaded;
 		}
+	}
+
+	private static bool TryLoadNativeLibraries() {
+		if (!Environment.Is64BitProcess || Environment.OSVersion.Platform != PlatformID.Win32NT) {
+			return false;
+		}
+
+		try {
+			string nativeDir = Path.Combine(SignageConfig.GetCacheDirectory(), "native", NativeFolderTag);
+			Directory.CreateDirectory(nativeDir);
+
+			string webpPath = Path.Combine(nativeDir, "webp.dll");
+			string demuxPath = Path.Combine(nativeDir, "webpdemux.dll");
+
+			if (!ExtractResourceIfNeeded(WebPResourceName, webpPath)
+				|| !ExtractResourceIfNeeded(DemuxResourceName, demuxPath)) {
+				return false;
+			}
+
+			return TryLoadLibrary(webpPath, "webp.dll") && TryLoadLibrary(demuxPath, "webpdemux.dll");
+		} catch (Exception ex) {
+			SignagePlugin.Log?.LogWarning($"Could not initialise native WebP libraries: {ex.Message}");
+			return false;
+		}
+	}
+
+	private static bool TryLoadLibrary(string path, string displayName) {
+		if (LoadLibraryW(path) != IntPtr.Zero) return true;
+		SignagePlugin.Log?.LogWarning($"Failed to load native {displayName} (Win32 error {Marshal.GetLastWin32Error()}).");
+		return false;
 	}
 
 	private static bool ExtractResourceIfNeeded(string resourceName, string targetPath) {

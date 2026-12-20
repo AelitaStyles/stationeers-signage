@@ -28,12 +28,9 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	private static readonly List<PictureFrameController> ActiveFrames = new();
 	private static readonly List<SignController> ActivePictureSigns = new();
 	private static readonly List<PictureCircuitboard> ActivePictureBoards = new();
-	private static readonly Queue<(string hash, byte[] bytes, DecodedGif decodedGif)> ReadyToDecode = new();
-	private static readonly HashSet<string> InFlightReads = new();
 	private static readonly HashSet<string> NearbyHashes = new();
 
 	private float _nextScanTime;
-	private int _decodeCooldownFrames;
 
 	/// <summary>
 	/// Registers a Picture Frame or Decal for proximity artwork streaming.
@@ -109,13 +106,11 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		ActiveFrames.Clear();
 		ActivePictureSigns.Clear();
 		ActivePictureBoards.Clear();
-		ReadyToDecode.Clear();
-		InFlightReads.Clear();
+		PictureDecodeQueue.Clear();
 		NearbyHashes.Clear();
 		PictureCache.ClearSessionState();
 		if (_instance != null) {
 			_instance._nextScanTime = 0f;
-			_instance._decodeCooldownFrames = 0;
 		}
 	}
 
@@ -142,79 +137,13 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		PictureCache.OnBlobAvailable += NotifyBlobReady;
 	}
 
-	private static void StartAsyncDiskRead(string sha256Hex) {
-		if (!InFlightReads.Add(sha256Hex)) return;
-		ReadBlobAsync(sha256Hex).Forget();
-	}
-
-	private static async UniTaskVoid ReadBlobAsync(string sha256Hex) {
-		try {
-			var (bytes, decodedGif) = await UniTask.RunOnThreadPool(() => {
-				if (!PictureCache.TryReadCachedBlob(sha256Hex, out byte[] data) || data == null || data.Length == 0) {
-					return ((byte[])null, (DecodedGif)null);
-				}
-				DetectedImageFormat fmt = PictureSanitizer.DetectFormat(data);
-				if (fmt == DetectedImageFormat.Gif) {
-					bool ok = GifDecoder.TryDecode(
-						data,
-						PictureSanitizer.MaxGifDimension,
-						PictureSanitizer.MaxGifFrames,
-						PictureSanitizer.MaxGifTotalPixels,
-						out DecodedGif gif,
-						out _
-					);
-					return ok ? ((byte[])null, gif) : ((byte[])null, (DecodedGif)null);
-				}
-				if (fmt == DetectedImageFormat.WebP) {
-					bool ok = WebPDecoder.TryDecodeAnimation(
-						data,
-						PictureSanitizer.MaxGifDimension,
-						PictureSanitizer.MaxGifFrames,
-						PictureSanitizer.MaxGifTotalPixels,
-						out DecodedGif webp,
-						out _
-					);
-					return ok ? ((byte[])null, webp) : ((byte[])null, (DecodedGif)null);
-				}
-				return (data, (DecodedGif)null);
-			});
-			await UniTask.SwitchToMainThread();
-			if ((bytes != null || decodedGif != null) && NearbyHashes.Contains(sha256Hex)) {
-				ReadyToDecode.Enqueue((sha256Hex, bytes, decodedGif));
-			} else {
-				InFlightReads.Remove(sha256Hex);
-			}
-		} catch {
-			await UniTask.SwitchToMainThread();
-			InFlightReads.Remove(sha256Hex);
-		}
-	}
+	private static void StartAsyncDiskRead(string sha256Hex) =>
+		PictureDecodeQueue.StartRead(sha256Hex, NearbyHashes);
 
 	private void Update() {
 		if (GameManager.IsBatchMode) return;
 
-		if (_decodeCooldownFrames > 0) {
-			_decodeCooldownFrames--;
-		} else if (ReadyToDecode.Count > 0) {
-			var (hash, bytes, decodedGif) = ReadyToDecode.Dequeue();
-			InFlightReads.Remove(hash);
-
-			if (NearbyHashes.Contains(hash)) {
-				if (decodedGif != null) {
-					AnimatedPicture anim = PictureCache.CacheDecodedAnimation(hash, decodedGif);
-					if (anim != null && anim.Texture != null) {
-						BindTextureToNearbyBoards(hash, anim.Texture);
-						_decodeCooldownFrames = FramesBetweenDecodes;
-					}
-				} else if (bytes != null) {
-					Texture2D tex = PictureCache.DecodeAndCacheTexture(hash, bytes);
-					if (tex != null) {
-						BindTextureToNearbyTargets(hash, tex);
-						_decodeCooldownFrames = FramesBetweenDecodes;
-					}
-				}
-			}
-		}
+		PictureDecodeQueue.Tick(FramesBetweenDecodes, NearbyHashes, BindTextureToNearbyTargets, BindTextureToNearbyBoards);
 
 		if (Time.unscaledTime < _nextScanTime) return;
 		_nextScanTime = Time.unscaledTime + ScanIntervalSeconds;
@@ -222,13 +151,21 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		ScanProximity();
 	}
 
-	private void ScanProximity() {
+	private static void ScanProximity() {
 		Camera cam = Camera.main;
 		if (cam == null) return;
 
 		Vector3 camPos = cam.transform.position;
 		NearbyHashes.Clear();
 
+		ScanFrames(camPos);
+		ScanPictureSigns(camPos);
+		ScanPictureBoards(camPos);
+
+		PictureCache.EvictUnusedTextures(NearbyHashes);
+	}
+
+	private static void ScanFrames(Vector3 camPos) {
 		for (int i = ActiveFrames.Count - 1; i >= 0; i--) {
 			PictureFrameController frame = ActiveFrames[i];
 			if (frame == null) {
@@ -239,50 +176,53 @@ public sealed class PictureStreamManager : MonoBehaviour {
 				frame.IsStreamedIn = false;
 				continue;
 			}
-
-			if (!UpdateHysteresis(frame.transform.position, camPos, ref frame.IsStreamedIn, frame.BindStreamedPlaceholder)) {
-				continue;
+			if (UpdateHysteresis(frame.transform.position, camPos, ref frame.IsStreamedIn, frame.BindStreamedPlaceholder)) {
+				EnsureHashLoaded(frame.ImageHash, frame.BindStreamedPicture, frame.BindStreamedPlaceholder);
 			}
-
-			EnsureHashLoaded(frame.ImageHash, frame.BindStreamedPicture, frame.BindStreamedPlaceholder);
 		}
+	}
 
+	private static void ScanPictureSigns(Vector3 camPos) {
 		for (int i = ActivePictureSigns.Count - 1; i >= 0; i--) {
 			SignController sign = ActivePictureSigns[i];
 			if (sign == null) {
 				ActivePictureSigns.RemoveAt(i);
 				continue;
 			}
-			bool hasFrontBlob = sign.FrontPicture.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(sign.FrontPicture.ImageHash);
-			bool hasBackBlob = sign.IsFlagSign && sign.BackPicture.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(sign.BackPicture.ImageHash);
-			if (!hasFrontBlob && !hasBackBlob) {
-				sign.IsStreamedIn = false;
-				continue;
-			}
+			ScanSinglePictureSign(sign, camPos);
+		}
+	}
 
-			if (!UpdateHysteresis(sign.transform.position, camPos, ref sign.IsStreamedIn, () => sign.BindStreamedPlaceholder())) {
-				continue;
-			}
-
-			if (hasFrontBlob) {
-				string h = sign.FrontPicture.ImageHash;
-				bool sameBack = hasBackBlob && sign.BackPicture.ImageHash == h;
-				EnsureHashLoaded(
-					h,
-					tex => sign.BindStreamedPicture(h, tex),
-					() => sign.BindStreamedPlaceholder(sameBack ? null : false)
-				);
-			}
-			if (hasBackBlob && (!hasFrontBlob || sign.BackPicture.ImageHash != sign.FrontPicture.ImageHash)) {
-				string h = sign.BackPicture.ImageHash;
-				EnsureHashLoaded(
-					h,
-					tex => sign.BindStreamedPicture(h, tex),
-					() => sign.BindStreamedPlaceholder(backFace: true)
-				);
-			}
+	private static void ScanSinglePictureSign(SignController sign, Vector3 camPos) {
+		bool hasFrontBlob = IsCustomBlobPicture(sign.FrontPicture);
+		bool hasBackBlob = sign.IsFlagSign && IsCustomBlobPicture(sign.BackPicture);
+		if (!hasFrontBlob && !hasBackBlob) {
+			sign.IsStreamedIn = false;
+			return;
+		}
+		if (!UpdateHysteresis(sign.transform.position, camPos, ref sign.IsStreamedIn, () => sign.BindStreamedPlaceholder())) {
+			return;
 		}
 
+		StreamPictureSignFaces(sign, hasFrontBlob, hasBackBlob);
+	}
+
+	private static void StreamPictureSignFaces(SignController sign, bool hasFrontBlob, bool hasBackBlob) {
+		if (hasFrontBlob) {
+			string h = sign.FrontPicture.ImageHash;
+			bool sameBack = hasBackBlob && sign.BackPicture.ImageHash == h;
+			EnsureHashLoaded(h, tex => sign.BindStreamedPicture(h, tex), () => sign.BindStreamedPlaceholder(sameBack ? null : false));
+		}
+		if (hasBackBlob && (!hasFrontBlob || sign.BackPicture.ImageHash != sign.FrontPicture.ImageHash)) {
+			string h = sign.BackPicture.ImageHash;
+			EnsureHashLoaded(h, tex => sign.BindStreamedPicture(h, tex), () => sign.BindStreamedPlaceholder(backFace: true));
+		}
+	}
+
+	private static bool IsCustomBlobPicture(SignPictureFaceState face) =>
+		face.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(face.ImageHash);
+
+	private static void ScanPictureBoards(Vector3 camPos) {
 		for (int i = ActivePictureBoards.Count - 1; i >= 0; i--) {
 			PictureCircuitboard board = ActivePictureBoards[i];
 			if (board == null) {
@@ -293,26 +233,19 @@ public sealed class PictureStreamManager : MonoBehaviour {
 				board.IsStreamedIn = false;
 				continue;
 			}
-
-			if (!UpdateHysteresis(board.StreamPosition, camPos, ref board.IsStreamedIn, board.OnStreamedOut)) {
-				continue;
-			}
-
-			for (int s = 0; s < board.Slides.Count; s++) {
-				PictureSlide slide = board.Slides[s];
-				if (slide.Source != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(slide.Key)) {
-					continue;
-				}
-				string h = slide.Key;
-				EnsureHashLoaded(
-					h,
-					tex => board.OnStreamedTextureAvailable(h, tex),
-					allowAnimated: true
-				);
+			if (UpdateHysteresis(board.StreamPosition, camPos, ref board.IsStreamedIn, board.OnStreamedOut)) {
+				EnsureBoardSlidesLoaded(board);
 			}
 		}
+	}
 
-		PictureCache.EvictUnusedTextures(NearbyHashes);
+	private static void EnsureBoardSlidesLoaded(PictureCircuitboard board) {
+		for (int s = 0; s < board.Slides.Count; s++) {
+			PictureSlide slide = board.Slides[s];
+			if (slide.Source != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(slide.Key)) continue;
+			string h = slide.Key;
+			EnsureHashLoaded(h, tex => board.OnStreamedTextureAvailable(h, tex), allowAnimated: true);
+		}
 	}
 
 	private static bool UpdateHysteresis(Vector3 pos, Vector3 camPos, ref bool isStreamedIn, Action onUnload) {
@@ -328,20 +261,31 @@ public sealed class PictureStreamManager : MonoBehaviour {
 
 	private static void EnsureHashLoaded(string hash, Action<Texture2D> bindTexture, Action bindPlaceholder = null, bool allowAnimated = false) {
 		NearbyHashes.Add(hash);
-		Texture2D loaded = allowAnimated
-			? (PictureCache.TryGetLoadedAnimation(hash)?.Texture ?? PictureCache.TryGetLoadedTexture(hash))
-			: PictureCache.TryGetLoadedTexture(hash);
+		Texture2D loaded = TryGetCachedTexture(hash, allowAnimated);
 		if (loaded != null) {
 			bindTexture(loaded);
-		} else {
-			bindPlaceholder?.Invoke();
-			if (PictureCache.HasCachedBlob(hash)) {
-				if (allowAnimated || !PictureCache.IsCachedBlobGif(hash)) {
-					StartAsyncDiskRead(hash);
-				}
-			} else if (NetworkManager.IsClient && !NetworkManager.IsServer) {
-				SignageNetwork.RequestPictureBlob(hash);
+			return;
+		}
+
+		bindPlaceholder?.Invoke();
+		RequestOrReadBlob(hash, allowAnimated);
+	}
+
+	private static Texture2D TryGetCachedTexture(string hash, bool allowAnimated) {
+		if (allowAnimated) {
+			AnimatedPicture anim = PictureCache.TryGetLoadedAnimation(hash);
+			if (anim != null && anim.Texture != null) return anim.Texture;
+		}
+		return PictureCache.TryGetLoadedTexture(hash);
+	}
+
+	private static void RequestOrReadBlob(string hash, bool allowAnimated) {
+		if (PictureCache.HasCachedBlob(hash)) {
+			if (allowAnimated || !PictureCache.IsCachedBlobGif(hash)) {
+				StartAsyncDiskRead(hash);
 			}
+		} else if (NetworkManager.IsClient && !NetworkManager.IsServer) {
+			SignageNetwork.RequestPictureBlob(hash);
 		}
 	}
 
@@ -355,6 +299,12 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	}
 
 	private static void BindTextureToNearbyTargets(string hash, Texture2D tex) {
+		BindTextureToNearbyFrames(hash, tex);
+		BindTextureToNearbySigns(hash, tex);
+		BindTextureToNearbyBoards(hash, tex);
+	}
+
+	private static void BindTextureToNearbyFrames(string hash, Texture2D tex) {
 		for (int i = 0; i < ActiveFrames.Count; i++) {
 			PictureFrameController frame = ActiveFrames[i];
 			if (frame != null && frame.IsStreamedIn
@@ -363,16 +313,13 @@ public sealed class PictureStreamManager : MonoBehaviour {
 				frame.BindStreamedPicture(tex);
 			}
 		}
+	}
+
+	private static void BindTextureToNearbySigns(string hash, Texture2D tex) {
 		for (int i = 0; i < ActivePictureSigns.Count; i++) {
 			SignController sign = ActivePictureSigns[i];
 			if (sign != null && sign.IsStreamedIn) {
 				sign.BindStreamedPicture(hash, tex);
-			}
-		}
-		for (int i = 0; i < ActivePictureBoards.Count; i++) {
-			PictureCircuitboard board = ActivePictureBoards[i];
-			if (board != null && board.IsStreamedIn) {
-				board.OnStreamedTextureAvailable(hash, tex);
 			}
 		}
 	}

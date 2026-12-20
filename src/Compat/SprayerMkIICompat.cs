@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Reflection;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
-using HarmonyLib;
 using Signage.Paint;
 using Signage.Patches;
 using Stationeers.ModKit;

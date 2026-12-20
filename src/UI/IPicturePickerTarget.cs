@@ -52,13 +52,13 @@ internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 
 	public PictureFramePickerTarget(PictureFrame frame) {
 		_frame = frame;
-		_controller = frame.GetComponent<PictureFrameController>() ?? frame.gameObject.AddComponent<PictureFrameController>();
+		_controller = ComponentLookup.GetOrAdd<PictureFrameController>(frame.gameObject);
 	}
 
 	public bool IsAlive => _frame.IsAlive() && _controller != null;
 	public string WindowTitle => _controller.IsDecal ? "PICTURE DECAL" : "PICTURE FRAME";
 	public bool HasMultipleFaces => false;
-	public bool EditingBackFace { get => false; set { } }
+	public bool EditingBackFace { get => false; set => _ = value; }
 	public bool IsDecal => _controller.IsDecal;
 	public bool AllowAnimatedImages => false;
 	public float DecalScale => _controller.DecalScale > 0f ? _controller.DecalScale : 1f;
@@ -180,7 +180,7 @@ internal sealed class PictureSlidePickerTarget : IPicturePickerTarget {
 	public bool IsAlive => _board != null;
 	public string WindowTitle => _slideIndex < 0 ? "ADD SLIDE" : $"EDIT SLIDE {_slideIndex + 1}";
 	public bool HasMultipleFaces => false;
-	public bool EditingBackFace { get => false; set { } }
+	public bool EditingBackFace { get => false; set => _ = value; }
 	public bool IsDecal => false;
 	public bool AllowAnimatedImages => true;
 	public float DecalScale => 1f;

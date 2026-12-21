@@ -364,6 +364,11 @@ namespace Signage.Networking.Messages {
 		public int SecondaryColorIndex = -1;
 		public byte PrimaryPhosphor;
 		public byte SecondaryPhosphor;
+		public int FrameColorIndex = Signs.SignController.InheritColorIndex;
+		public int BackPrimaryColorIndex = Signs.SignController.InheritColorIndex;
+		public int BackSecondaryColorIndex = Signs.SignController.InheritColorIndex;
+		public byte BackPrimaryPhosphor;
+		public byte BackSecondaryPhosphor;
 		public byte FrontPictureSource;
 		public int FrontPictureIndex;
 		public string FrontPictureHash;
@@ -382,6 +387,8 @@ namespace Signage.Signs {
 	}
 
 	public sealed class SignController {
+		public const int InheritColorIndex = -2;
+
 		public SignMountMode MountMode = SignMountMode.Flat;
 		public SignLayoutMode LayoutMode = SignLayoutMode.Text1x1;
 		public bool IsFlagSign => MountMode == SignMountMode.Flag;
@@ -397,6 +404,11 @@ namespace Signage.Signs {
 		public int SecondaryColorIndex = -1;
 		public PhosphorColorId PrimaryPhosphor = PhosphorColorId.None;
 		public PhosphorColorId SecondaryPhosphor = PhosphorColorId.None;
+		public int FrameColorIndex = InheritColorIndex;
+		public int BackPrimaryColorIndex = InheritColorIndex;
+		public int BackSecondaryColorIndex = InheritColorIndex;
+		public PhosphorColorId BackPrimaryPhosphor = PhosphorColorId.None;
+		public PhosphorColorId BackSecondaryPhosphor = PhosphorColorId.None;
 
 		public bool LastBroadcastFlag;
 

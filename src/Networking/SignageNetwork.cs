@@ -60,6 +60,12 @@ public static class SignageNetwork {
 		SignageNetworkSenders.SendDoorLabels(door, exceptHostId);
 
 	/// <summary>
+	/// Broadcasts a door's Hazard Tape overlay state to connected peers, skipping <paramref name="exceptHostId"/>.
+	/// </summary>
+	public static void SendDoorHazard(Door door, long exceptHostId = -1) =>
+		SignageNetworkSenders.SendDoorHazard(door, exceptHostId);
+
+	/// <summary>
 	/// Broadcasts a sign or strip label's current configuration to connected peers.
 	/// </summary>
 	public static void SendSignConfig(SignController sign) =>
@@ -137,6 +143,25 @@ internal static class SignageNetworkSenders {
 		message.SendToPeersExcept(exceptHostId);
 	}
 
+	internal static void SendDoorHazard(Door door, long exceptHostId) {
+		if (door == null || !NetworkManager.IsServer) return;
+		DoorHazardState state = DoorHazardOverlay.Get(door);
+		DoorHazardMessage message = new() {
+			ThingId = door.ReferenceId,
+			FrontEnabled = state.Front.Enabled,
+			FrontPrimaryColor = state.Front.PrimaryColor,
+			FrontSecondaryColor = state.Front.SecondaryColor,
+			FrontPrimaryPhosphor = (byte)state.Front.PrimaryPhosphor,
+			FrontSecondaryPhosphor = (byte)state.Front.SecondaryPhosphor,
+			BackEnabled = state.Back.Enabled,
+			BackPrimaryColor = state.Back.PrimaryColor,
+			BackSecondaryColor = state.Back.SecondaryColor,
+			BackPrimaryPhosphor = (byte)state.Back.PrimaryPhosphor,
+			BackSecondaryPhosphor = (byte)state.Back.SecondaryPhosphor
+		};
+		message.SendToPeersExcept(exceptHostId);
+	}
+
 	internal static void SendSignConfig(SignController sign) {
 		if (sign == null || sign.OwnerStructure == null) return;
 		SignSerialization.CreateMessage(sign).SendToPeers();
@@ -181,6 +206,7 @@ internal static class SignageNetworkRegistration {
 
 		mod.Networking.RegisterMessage<SignConfigMessage>();
 		mod.Networking.RegisterMessage<DoorLabelsMessage>();
+		mod.Networking.RegisterMessage<DoorHazardMessage>();
 		mod.Networking.RegisterMessage<PictureSetMessage>();
 		mod.Networking.RegisterMessage<PicturePolicyMessage>();
 		mod.Networking.RegisterMessage<TapeColorMessage>();

@@ -75,6 +75,7 @@ internal static class PhosphorCanPrefabBuilder {
 				padRatio: 0.03f
 			);
 		}
+		PrefabLocalization.RegisterThing(can.PrefabHash, spec.DisplayName, spec.Description);
 		PrefabRegistryHelper.RegisterCraftableDynamicThing(can, MachineTier.TierOne);
 	}
 }

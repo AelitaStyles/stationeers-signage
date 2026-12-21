@@ -34,6 +34,9 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	public bool FlagBackMountOnLeft;
 	public Light BacklightGlow;
 
+	/// <summary>Sentinel colour index meaning "inherit from the front face / owner Thing.CustomColor".</summary>
+	public const int InheritColorIndex = -2;
+
 	/// <summary>
 	/// Optional foreground paint swatch set via Sprayer MkII (-1 = auto contrast).
 	/// </summary>
@@ -41,6 +44,18 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 
 	public PhosphorColorId PrimaryPhosphor = PhosphorColorId.None;
 	public PhosphorColorId SecondaryPhosphor = PhosphorColorId.None;
+
+	/// <summary>Optional independent casing/frame paint swatch (-2 = follow front face, -1 = unpainted).</summary>
+	public int FrameColorIndex = InheritColorIndex;
+
+	/// <summary>Optional independent back-face background paint swatch (-2 = follow front face, -1 = unpainted).</summary>
+	public int BackPrimaryColorIndex = InheritColorIndex;
+
+	/// <summary>Optional independent back-face foreground paint swatch (-2 = follow front face, -1 = auto contrast).</summary>
+	public int BackSecondaryColorIndex = InheritColorIndex;
+
+	public PhosphorColorId BackPrimaryPhosphor = PhosphorColorId.None;
+	public PhosphorColorId BackSecondaryPhosphor = PhosphorColorId.None;
 
 	public SignFaceState FrontFace = SignFaceState.Blank;
 	public SignFaceState BackFace = SignFaceState.Blank;
@@ -82,8 +97,22 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
 	public bool IsFlagSign => MountMode == SignMountMode.Flag;
 	public bool IsBacklit => LightingMode == SignLightingMode.Backlit;
-	public bool IsPhotoluminescent => !IsBacklit && !IsPictureSign
-		&& (PrimaryPhosphor != PhosphorColorId.None || SecondaryPhosphor != PhosphorColorId.None);
+	public bool IsPhotoluminescent => !IsBacklit && !IsPictureSign && HasAnyPhosphor;
+	public bool HasFrontPhosphor => PrimaryPhosphor != PhosphorColorId.None || SecondaryPhosphor != PhosphorColorId.None;
+	public bool HasBackPhosphor => IsFlagSign && (ResolveBackPrimaryPhosphor() != PhosphorColorId.None || ResolveBackSecondaryPhosphor() != PhosphorColorId.None);
+	public bool HasAnyPhosphor => HasFrontPhosphor || HasBackPhosphor;
+	public bool HasIndependentBackPaint => BackPrimaryColorIndex != InheritColorIndex
+		|| BackSecondaryColorIndex != InheritColorIndex
+		|| BackPrimaryPhosphor != PhosphorColorId.None
+		|| BackSecondaryPhosphor != PhosphorColorId.None;
+
+	/// <summary>Returns the effective primary phosphor colour for the back face (falling back to front when not overridden).</summary>
+	public PhosphorColorId ResolveBackPrimaryPhosphor() =>
+		HasIndependentBackPaint ? BackPrimaryPhosphor : PrimaryPhosphor;
+
+	/// <summary>Returns the effective secondary phosphor colour for the back face (falling back to front when not overridden).</summary>
+	public PhosphorColorId ResolveBackSecondaryPhosphor() =>
+		HasIndependentBackPaint ? BackSecondaryPhosphor : SecondaryPhosphor;
 	public bool IsIlluminated => IsBacklit ? BacklitPower.IsLit(Owner) : IsPhotoluminescent;
 
 	bool IPhosphorSurface.IsSurfaceAlive => this != null && SignColorAndDefaults.IsOwnerAlive(OwnerStructure) && IsPhotoluminescent;

@@ -20,7 +20,8 @@ public enum TapeShape {
 	OuterBend = 7,
 	CornerRight = 8,
 	TJunctionMergeRight = 9,
-	TJunctionToFork = 10
+	TJunctionToFork = 10,
+	Start = 11
 }
 
 /// <summary>
@@ -95,6 +96,9 @@ public static class TapeMeshBuilder {
 				AddXYTrianglePrism(verts, normals, uvs, tris, new Vector2(0.03f, -0.105f), new Vector2(0.22f, 0f), new Vector2(0.03f, 0.105f), surfaceZ);
 				break;
 			case TapeShape.End:
+				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfWidth, 0f), new Vector2(HalfCell, 0f), TapeWidth, surfaceZ);
+				break;
+			case TapeShape.Start:
 				AddXYStrip(verts, normals, uvs, tris, new Vector2(-HalfCell, 0f), new Vector2(HalfWidth, 0f), TapeWidth, surfaceZ);
 				break;
 			default:

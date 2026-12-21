@@ -120,4 +120,24 @@ public class SignSaveData : StructureSaveData {
 	/// </summary>
 	[XmlElement]
 	public int BadgePaletteVersion { get; set; }
+
+	/// <summary>Optional independent casing/frame paint colour index (-2 = inherit front face).</summary>
+	[XmlElement]
+	public int FrameColorIndex { get; set; } = SignController.InheritColorIndex;
+
+	/// <summary>Optional independent back-face primary paint colour index (-2 = inherit front face).</summary>
+	[XmlElement]
+	public int BackPrimaryColorIndex { get; set; } = SignController.InheritColorIndex;
+
+	/// <summary>Optional independent back-face secondary paint colour index (-2 = inherit front face).</summary>
+	[XmlElement]
+	public int BackSecondaryColorIndex { get; set; } = SignController.InheritColorIndex;
+
+	/// <summary>Optional independent back-face primary photoluminescent paint variant.</summary>
+	[XmlElement]
+	public int BackPrimaryPhosphor { get; set; }
+
+	/// <summary>Optional independent back-face secondary photoluminescent paint variant.</summary>
+	[XmlElement]
+	public int BackSecondaryPhosphor { get; set; }
 }

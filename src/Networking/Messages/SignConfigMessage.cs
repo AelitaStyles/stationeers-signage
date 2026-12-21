@@ -34,6 +34,11 @@ public sealed class SignConfigMessage : INetworkMessage {
 	public int SecondaryColorIndex { get; set; } = -1;
 	public byte PrimaryPhosphor { get; set; }
 	public byte SecondaryPhosphor { get; set; }
+	public int FrameColorIndex { get; set; } = SignController.InheritColorIndex;
+	public int BackPrimaryColorIndex { get; set; } = SignController.InheritColorIndex;
+	public int BackSecondaryColorIndex { get; set; } = SignController.InheritColorIndex;
+	public byte BackPrimaryPhosphor { get; set; }
+	public byte BackSecondaryPhosphor { get; set; }
 	public byte FrontPictureSource { get; set; }
 	public int FrontPictureIndex { get; set; }
 	public string FrontPictureHash { get; set; }
@@ -61,6 +66,11 @@ public sealed class SignConfigMessage : INetworkMessage {
 		writer.WriteInt32(SecondaryColorIndex);
 		writer.WriteByte(PrimaryPhosphor);
 		writer.WriteByte(SecondaryPhosphor);
+		writer.WriteInt32(FrameColorIndex);
+		writer.WriteInt32(BackPrimaryColorIndex);
+		writer.WriteInt32(BackSecondaryColorIndex);
+		writer.WriteByte(BackPrimaryPhosphor);
+		writer.WriteByte(BackSecondaryPhosphor);
 		writer.WriteByte(FrontPictureSource);
 		writer.WriteInt32(FrontPictureIndex);
 		writer.WriteString(FrontPictureHash ?? string.Empty);
@@ -89,6 +99,11 @@ public sealed class SignConfigMessage : INetworkMessage {
 		SecondaryColorIndex = reader.ReadInt32();
 		PrimaryPhosphor = reader.ReadByte();
 		SecondaryPhosphor = reader.ReadByte();
+		FrameColorIndex = reader.ReadInt32();
+		BackPrimaryColorIndex = reader.ReadInt32();
+		BackSecondaryColorIndex = reader.ReadInt32();
+		BackPrimaryPhosphor = reader.ReadByte();
+		BackSecondaryPhosphor = reader.ReadByte();
 		FrontPictureSource = reader.ReadByte();
 		FrontPictureIndex = reader.ReadInt32();
 		FrontPictureHash = reader.ReadString() ?? string.Empty;

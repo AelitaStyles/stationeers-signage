@@ -9,6 +9,7 @@ using Assets.Scripts.Objects.Items;
 using HarmonyLib;
 using Signage.Signs;
 using Signage.Tape;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Patches;
@@ -105,20 +106,12 @@ public static class HazardBorderPatches {
 		};
 		if (doAction && GameManager.RunSimulation) {
 			SignBorderStyle nextStyle = removing ? SignBorderStyle.None : requestedStyle;
-			if (nextStyle != SignBorderStyle.None && stack != null) {
-				ConsumeTapeUnit(stack);
+			if (nextStyle != SignBorderStyle.None) {
+				AttackInteractionHelper.ConsumeStackUnit(stack);
 			}
 			SetBorderStyle(sign, backFace, nextStyle);
 		}
 		return tapeAction;
-	}
-
-	private static void ConsumeTapeUnit(Stackable stack) {
-		if (stack.Quantity <= 1) {
-			OnServer.Destroy(stack);
-		} else {
-			stack.SetQuantity(stack.Quantity - 1);
-		}
 	}
 
 	private static void SetBorderStyle(SignController sign, bool backFace, SignBorderStyle style) {

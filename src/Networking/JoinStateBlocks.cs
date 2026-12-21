@@ -5,20 +5,79 @@ using System.Collections.Generic;
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Structures;
 using Signage.Circuitboards;
 using Signage.Doors;
 using Signage.Patches;
 using Signage.Pictures;
+using Signage.Signs;
 using Signage.Tape;
 using Stationeers.ModKit;
 
 namespace Signage.Networking;
 
 /// <summary>
+/// Single-pass snapshot of all active world objects carrying Signage join-sync state.
+/// </summary>
+internal sealed class JoinStateSnapshot {
+	/// <summary>Active signs and strip labels.</summary>
+	internal readonly List<(long id, SignController controller)> Signs = new();
+
+	/// <summary>Active tape strips and tape rolls with custom colour channels.</summary>
+	internal readonly List<(long id, ITapeColorChannels tape)> Tapes = new();
+
+	/// <summary>Active picture frames and decals.</summary>
+	internal readonly List<(long id, PictureFrameController frame)> Frames = new();
+
+	/// <summary>Active Signage circuitboards.</summary>
+	internal readonly List<(long id, CircuitboardBase board)> Boards = new();
+
+	/// <summary>Active two-sided door label states.</summary>
+	internal readonly List<(long id, DoorLabelState state)> Doors = new();
+
+	/// <summary>Active door hazard tape overlay states.</summary>
+	internal readonly List<(long id, DoorHazardState state)> DoorHazards = new();
+
+	/// <summary>Collects all active Signage targets in a single pass over world objects.</summary>
+	internal static JoinStateSnapshot CollectActiveTargets() {
+		var snapshot = new JoinStateSnapshot();
+		foreach (Thing thing in OcclusionManager.AllThings.Active()) {
+			if (!thing.IsAlive() || thing.ReferenceId <= 0 || thing.IsCursor) continue;
+			snapshot.Classify(thing);
+		}
+		return snapshot;
+	}
+
+	private void Classify(Thing thing) {
+		if (thing.TryGetComponent(out SignController signCtrl)) {
+			Signs.Add((thing.ReferenceId, signCtrl));
+		}
+		if (thing.TryGetComponent(out ITapeColorChannels tapeChannels)) {
+			Tapes.Add((thing.ReferenceId, tapeChannels));
+		}
+		if (thing is PictureFrame && thing.TryGetComponent(out PictureFrameController frameCtrl)) {
+			Frames.Add((thing.ReferenceId, frameCtrl));
+		}
+		if (thing is Circuitboard && thing.TryGetComponent(out CircuitboardBase boardCtrl)) {
+			Boards.Add((thing.ReferenceId, boardCtrl));
+		}
+		if (thing is Door door) {
+			if (DoorLabelText.IsTwoSided(door)) {
+				Doors.Add((door.ReferenceId, DoorSideLabels.Get(door)));
+			}
+			DoorHazardState hazard = DoorHazardOverlay.Get(door);
+			if (!hazard.IsEmpty) {
+				DoorHazards.Add((door.ReferenceId, hazard));
+			}
+		}
+	}
+}
+
+/// <summary>
 /// Per-category binary join-suffix readers and writers for tape channels, picture frames,
-/// circuitboards, and two-sided door labels.
+/// circuitboards, two-sided door labels, and door hazard tape overlays.
 /// </summary>
 internal static class JoinStateBlocks {
 	/// <summary>Writes all active tape strip and tape roll colour/phosphor channels to the join stream.</summary>
@@ -130,5 +189,25 @@ internal static class JoinStateBlocks {
 				DoorSideLabels.Set(door, state, broadcast: false);
 			}
 		}
+	}
+
+	/// <summary>Writes active door Hazard Tape overlay states to the join stream.</summary>
+	internal static void WriteDoorHazards(RocketBinaryWriter writer, List<(long id, DoorHazardState state)> hazards) {
+		var pairs = new List<KeyValuePair<long, DoorHazardState>>(hazards.Count);
+		for (int i = 0; i < hazards.Count; i++) {
+			pairs.Add(new KeyValuePair<long, DoorHazardState>(hazards[i].id, hazards[i].state));
+		}
+		BinaryIoHelper.WriteIdStringPairs(writer, pairs, static s => s.Encode());
+	}
+
+	/// <summary>Reads and applies door Hazard Tape overlay states from the join stream.</summary>
+	internal static void ReadDoorHazards(RocketBinaryReader reader) {
+		BinaryIoHelper.ReadIdStringPairs(reader, maxAllowed: 32768, static (id, encoded) => {
+			if (ThingLifetime.TryFindAlive(id, out Door door)
+				&& DoorHazardOverlay.IsSupported(door)
+				&& DoorHazardState.TryDecode(encoded, out DoorHazardState state)) {
+				DoorHazardOverlay.Set(door, state, broadcast: false);
+			}
+		});
 	}
 }

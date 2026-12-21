@@ -58,6 +58,11 @@ public static class SignSerialization {
 		data.SecondaryColorIndex = sign.SecondaryColorIndex;
 		data.PrimaryPhosphor = (int)sign.PrimaryPhosphor;
 		data.SecondaryPhosphor = (int)sign.SecondaryPhosphor;
+		data.FrameColorIndex = sign.FrameColorIndex;
+		data.BackPrimaryColorIndex = sign.BackPrimaryColorIndex;
+		data.BackSecondaryColorIndex = sign.BackSecondaryColorIndex;
+		data.BackPrimaryPhosphor = (int)sign.BackPrimaryPhosphor;
+		data.BackSecondaryPhosphor = (int)sign.BackSecondaryPhosphor;
 
 		data.FrontPictureSource = (int)sign.FrontPicture.Source;
 		data.FrontPictureIndex = sign.FrontPicture.BuiltinIndex;
@@ -111,6 +116,11 @@ public static class SignSerialization {
 		sign.SecondaryColorIndex = data.SecondaryColorIndex;
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(data.PrimaryPhosphor);
 		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(data.SecondaryPhosphor);
+		sign.FrameColorIndex = data.FrameColorIndex;
+		sign.BackPrimaryColorIndex = data.BackPrimaryColorIndex;
+		sign.BackSecondaryColorIndex = data.BackSecondaryColorIndex;
+		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(data.BackPrimaryPhosphor);
+		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(data.BackSecondaryPhosphor);
 
 		sign.FrontPicture = new SignPictureFaceState {
 			Source = PictureSanitizer.SanitizeSourceKind(data.FrontPictureSource),
@@ -134,6 +144,11 @@ public static class SignSerialization {
 		writer.WriteInt32(sign.SecondaryColorIndex);
 		writer.WriteByte((byte)sign.PrimaryPhosphor);
 		writer.WriteByte((byte)sign.SecondaryPhosphor);
+		writer.WriteInt32(sign.FrameColorIndex);
+		writer.WriteInt32(sign.BackPrimaryColorIndex);
+		writer.WriteInt32(sign.BackSecondaryColorIndex);
+		writer.WriteByte((byte)sign.BackPrimaryPhosphor);
+		writer.WriteByte((byte)sign.BackSecondaryPhosphor);
 		writer.WriteByte((byte)sign.FrontPicture.Source);
 		writer.WriteInt32(sign.FrontPicture.BuiltinIndex);
 		writer.WriteString(sign.FrontPicture.ImageHash ?? string.Empty);
@@ -156,6 +171,11 @@ public static class SignSerialization {
 		sign.SecondaryColorIndex = reader.ReadInt32();
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
 		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
+		sign.FrameColorIndex = reader.ReadInt32();
+		sign.BackPrimaryColorIndex = reader.ReadInt32();
+		sign.BackSecondaryColorIndex = reader.ReadInt32();
+		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
+		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
 		sign.FrontPicture = new SignPictureFaceState {
 			Source = PictureSanitizer.SanitizeSourceKind(reader.ReadByte()),
 			BuiltinIndex = reader.ReadInt32(),
@@ -176,6 +196,11 @@ public static class SignSerialization {
 		ReadFace(reader);
 		ReadFace(reader);
 		reader.ReadSingle();
+		reader.ReadInt32();
+		reader.ReadByte();
+		reader.ReadByte();
+		reader.ReadInt32();
+		reader.ReadInt32();
 		reader.ReadInt32();
 		reader.ReadByte();
 		reader.ReadByte();
@@ -209,6 +234,11 @@ public static class SignSerialization {
 		SecondaryColorIndex = sign.SecondaryColorIndex,
 		PrimaryPhosphor = (byte)sign.PrimaryPhosphor,
 		SecondaryPhosphor = (byte)sign.SecondaryPhosphor,
+		FrameColorIndex = sign.FrameColorIndex,
+		BackPrimaryColorIndex = sign.BackPrimaryColorIndex,
+		BackSecondaryColorIndex = sign.BackSecondaryColorIndex,
+		BackPrimaryPhosphor = (byte)sign.BackPrimaryPhosphor,
+		BackSecondaryPhosphor = (byte)sign.BackSecondaryPhosphor,
 		FrontPictureSource = (byte)sign.FrontPicture.Source,
 		FrontPictureIndex = sign.FrontPicture.BuiltinIndex,
 		FrontPictureHash = sign.FrontPicture.ImageHash ?? string.Empty,
@@ -255,6 +285,11 @@ public static class SignSerialization {
 
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(msg.PrimaryPhosphor);
 		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(msg.SecondaryPhosphor);
+		sign.FrameColorIndex = msg.FrameColorIndex;
+		sign.BackPrimaryColorIndex = msg.BackPrimaryColorIndex;
+		sign.BackSecondaryColorIndex = msg.BackSecondaryColorIndex;
+		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(msg.BackPrimaryPhosphor);
+		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(msg.BackSecondaryPhosphor);
 		sign.ApplyConfig(front, back, msg.SecondaryColorIndex, broadcast: false);
 	}
 

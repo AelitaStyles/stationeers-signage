@@ -30,5 +30,7 @@
 - PixelDrawing.Fill preserves alpha; BlendPixel uses Porter-Duff; EraseDisc punches transparent holes. Map textures clear to Color.clear so ScreenTheme.LcdBlack shows without sRGB/Linear seams.
 - ToolInteractionPatches.LabellerRenamePrefix checks HasAuthority and GameManager.IsBatchMode, routes plain sign renames via GameManager.RunSimulation (Thing.RenameThing vs NetworkClient.RenameThing), binds owner: structure on TextPromptModal.Show.
 - Keep v1.0.0 save/palette compat (SignSaveData, TransitPalette.MigrateLegacyIndex). Validate int enum bounds (0..255) before byte cast.
+- Flag sign independent front/back/frame painting (`SignFaceAndFramePaintHelper`) stores `FrameColorIndex` and `Back*` paint channels in `SignSaveData`/`SignConfigMessage` (`-2` = inherit front); bracket aim (SP/host) or `SprayerMkIICompat.IsSinglePaintModifierHeld` targets the frame.
+- Door Hazard Tape (`DoorHazardOverlay`, `DoorHazardPatches`, `DoorHazardMessage`) attaches flush leaf-parented quads (`DoorHazardFront`/`DoorHazardBack`) on Composite (`InteriorDoor1`), Cozy Living Windowless (`InteriorDoor2`), Airlock, AirlockWide, BlastDoor, and AirlockGate, persisted via `ThingStatePersistence` (`Signage.DoorHazard:`) and synced in `SignageJoinStateSerializer` (`WireVersion = 2`).
 - CircuitboardConfigMessage caps Payload at 128 KB; server uses DeserializeClientPayload and echoes to sender if authoritative state differs. MaxUploadBytes capped at 960 KB (LaunchPadBooster 1 MB buffer).
 - Fully qualify UnityEngine.UI.Mask (collides with Assets.Scripts.Mask).

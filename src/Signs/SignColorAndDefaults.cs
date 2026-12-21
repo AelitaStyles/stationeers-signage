@@ -45,12 +45,15 @@ internal static class SignColorAndDefaults {
 		}
 	}
 
-	/// <summary>Returns the painted or phosphor background colour for <paramref name="sign"/>.</summary>
-	internal static Color ResolveBackgroundColor(SignController sign) {
-		if (sign.PrimaryPhosphor != PhosphorColorId.None) {
-			return PhosphorPalette.GetDaylightColor(sign.PrimaryPhosphor);
+	/// <summary>Returns the painted or phosphor background colour for <paramref name="sign"/>'s front or back face.</summary>
+	internal static Color ResolveBackgroundColor(SignController sign, bool isBackFace = false) {
+		PhosphorColorId phosphor = isBackFace && sign.IsFlagSign
+			? sign.ResolveBackPrimaryPhosphor()
+			: sign.PrimaryPhosphor;
+		if (phosphor != PhosphorColorId.None) {
+			return PhosphorPalette.GetDaylightColor(phosphor);
 		}
-		int swatchIdx = TextureUtility.GetCustomColorIndex(sign.OwnerStructure);
+		int swatchIdx = ResolveFacePrimarySwatchIndex(sign, isBackFace);
 		if (swatchIdx >= 0) {
 			ColorSwatch swatch = GameManager.GetColorSwatch(swatchIdx);
 			if (swatch != null) return swatch.Color;
@@ -58,13 +61,35 @@ internal static class SignColorAndDefaults {
 		return new Color(0.14f, 0.17f, 0.21f, 1f);
 	}
 
-	/// <summary>Returns the optional foreground paint or secondary phosphor override colour, or <c>null</c> for auto contrast.</summary>
-	internal static Color? ResolveForegroundOverrideColor(SignController sign) {
-		if (sign.SecondaryPhosphor != PhosphorColorId.None) {
-			return PhosphorPalette.GetDaylightColor(sign.SecondaryPhosphor);
+	/// <summary>Returns the swatch index for the front or back face (<c>-1</c> when unpainted).</summary>
+	internal static int ResolveFacePrimarySwatchIndex(SignController sign, bool isBackFace) {
+		if (isBackFace && sign.IsFlagSign && sign.HasIndependentBackPaint) {
+			return sign.BackPrimaryColorIndex;
 		}
-		if (sign.SecondaryColorIndex >= 0 && GameManager.IsValidColor(sign.SecondaryColorIndex)) {
-			ColorSwatch swatch = GameManager.GetColorSwatch(sign.SecondaryColorIndex);
+		return TextureUtility.GetCustomColorIndex(sign.OwnerStructure);
+	}
+
+	/// <summary>Returns the effective swatch index for the sign's outer casing/frame (<c>-1</c> when unpainted).</summary>
+	internal static int ResolveFrameColorIndex(SignController sign) {
+		if (sign.FrameColorIndex != SignController.InheritColorIndex) {
+			return sign.FrameColorIndex;
+		}
+		return TextureUtility.GetCustomColorIndex(sign.OwnerStructure);
+	}
+
+	/// <summary>Returns the optional foreground paint or secondary phosphor override colour, or <c>null</c> for auto contrast.</summary>
+	internal static Color? ResolveForegroundOverrideColor(SignController sign, bool isBackFace = false) {
+		PhosphorColorId phosphor = isBackFace && sign.IsFlagSign
+			? sign.ResolveBackSecondaryPhosphor()
+			: sign.SecondaryPhosphor;
+		if (phosphor != PhosphorColorId.None) {
+			return PhosphorPalette.GetDaylightColor(phosphor);
+		}
+		int secIdx = isBackFace && sign.IsFlagSign && sign.HasIndependentBackPaint
+			? sign.BackSecondaryColorIndex
+			: sign.SecondaryColorIndex;
+		if (secIdx >= 0 && GameManager.IsValidColor(secIdx)) {
+			ColorSwatch swatch = GameManager.GetColorSwatch(secIdx);
 			if (swatch != null) return swatch.Color;
 		}
 		return null;

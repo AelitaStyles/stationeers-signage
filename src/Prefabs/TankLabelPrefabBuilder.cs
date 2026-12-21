@@ -46,6 +46,16 @@ internal static class TankLabelPrefabBuilder {
 		if (structure == null) return;
 
 		kit.BuildStructure = structure;
+		PrefabLocalization.RegisterThing(
+			structure.PrefabHash,
+			"Tank Label",
+			"Curved identification strip fitted to a storage tank. Edit with a Labeller."
+		);
+		PrefabLocalization.RegisterThing(
+			kit.PrefabHash,
+			"Tank Label",
+			"Curved identification collar for cylindrical storage tanks. Cheaper than guessing whether a tank holds Oxygen or Volatiles."
+		);
 		PrefabRegistryHelper.RegisterStructurePrefab(structure);
 		PrefabRegistryHelper.RegisterCraftableDynamicThing(kit, MachineTier.TierOne, kit.Thumbnail);
 	}

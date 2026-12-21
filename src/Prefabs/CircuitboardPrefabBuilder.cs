@@ -34,18 +34,60 @@ internal static class CircuitboardPrefabBuilder {
 			return;
 		}
 
-		BuildBoard<SignCircuitboard>(baseBoard, SignName, "Circuitboard (Sign)", MachineTier.TierOne);
-		BuildBoard<PictureCircuitboard>(baseBoard, PictureName, "Circuitboard (Picture)", MachineTier.TierOne);
-		BuildBoard<LocalMapCircuitboard>(baseBoard, LocalMapName, "Circuitboard (Local Map)", MachineTier.TierTwo);
-		BuildBoard<InfopointCircuitboard>(baseBoard, InfopointName, "Circuitboard (Infopoint)", MachineTier.TierOne);
+		BuildBoard<SignCircuitboard>(
+			baseBoard,
+			SignName,
+			"Circuitboard (Sign)",
+			"Console sign controller with text, icon, navigation, and hazard-border modes. Supports Recatek IC10 control (Mode, Setting, Color).",
+			MachineTier.TierOne
+		);
+		BuildBoard<PictureCircuitboard>(
+			baseBoard,
+			PictureName,
+			"Circuitboard (Picture)",
+			"Console slideshow board holding up to 16 local or synced images, with IC10 playback control.",
+			MachineTier.TierOne
+		);
+		BuildBoard<LocalMapCircuitboard>(
+			baseBoard,
+			LocalMapName,
+			"Circuitboard (Local Map)",
+			"Tier 2 floor-plan board mapping rooms, doors, and current position on the console's level.",
+			MachineTier.TierTwo
+		);
+		BuildBoard<InfopointCircuitboard>(
+			baseBoard,
+			InfopointName,
+			"Circuitboard (Infopoint)",
+			"Multi-page Markdown kiosk board for SOPs and station directories. Wakes on touch or Occupancy Sensor.",
+			MachineTier.TierOne
+		);
 
 		if (MonorailCompat.IsInstalled) {
-			BuildBoard<TransitMapCircuitboard>(baseBoard, TransitMapName, "Circuitboard (Transit Map)", MachineTier.TierTwo);
-			BuildBoard<TrainTimetableCircuitboard>(baseBoard, TrainTimetableName, "Circuitboard (Train Timetable)", MachineTier.TierTwo);
+			BuildBoard<TransitMapCircuitboard>(
+				baseBoard,
+				TransitMapName,
+				"Circuitboard (Transit Map)",
+				"Tier 2 Mon-o-Rail network map with live train tracking and line diagrams. Inconel-traced for large grids.",
+				MachineTier.TierTwo
+			);
+			BuildBoard<TrainTimetableCircuitboard>(
+				baseBoard,
+				TrainTimetableName,
+				"Circuitboard (Train Timetable)",
+				"Tier 2 Mon-o-Rail arrival board showing live ETAs, line dots, and boarding alerts.",
+				MachineTier.TierTwo
+			);
 		}
 	}
 
-	private static void BuildBoard<TBoard>(Circuitboard source, string prefabName, string displayName, MachineTier tier)
+	private static void BuildBoard<TBoard>(
+		Circuitboard source,
+		string prefabName,
+		string displayName,
+		string description,
+		MachineTier tier
+	)
 		where TBoard : CircuitboardBase {
 		StandaloneCircuitboardHelper.Register(prefabName, blockConfigMode: false);
 		if (Prefab.Find<Circuitboard>(prefabName) != null) return;
@@ -58,7 +100,7 @@ internal static class CircuitboardPrefabBuilder {
 		});
 		if (cb == null) return;
 
-		PrefabLocalization.RegisterThing(cb.PrefabHash, displayName);
+		PrefabLocalization.RegisterThing(cb.PrefabHash, displayName, description);
 		PrefabRegistryHelper.RegisterCraftableDynamicThing(cb, tier);
 	}
 }

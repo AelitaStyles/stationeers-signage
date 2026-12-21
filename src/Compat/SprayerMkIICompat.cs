@@ -28,6 +28,7 @@ internal static class SprayerMkIICompat {
 	private static bool _validatorRegistered;
 	private static TryGetSprayCansDelegate _tryGetSprayCans;
 	private static Func<SprayGun, SprayCan, Thing, bool> _tryConsumeSprayCan;
+	private static Func<bool> _isSinglePaintModifierHeld;
 	private static Func<string, Func<SprayCan, Thing, string>, bool> _registerCanValidator;
 	private static Func<string, bool> _unregisterCanValidator;
 
@@ -67,6 +68,7 @@ internal static class SprayerMkIICompat {
 		_available = false;
 		_tryGetSprayCans = null;
 		_tryConsumeSprayCan = null;
+		_isSinglePaintModifierHeld = null;
 		_registerCanValidator = null;
 		_unregisterCanValidator = null;
 		Probe.Reset();
@@ -123,6 +125,24 @@ internal static class SprayerMkIICompat {
 		return can.OnUseItem(can.UseAmount / efficiency, target);
 	}
 
+	/// <summary>
+	/// Returns <c>true</c> when Sprayer MkII's modifier key is held (or synced on a remote attack).
+	/// Falls back to <see cref="KeyCode.LeftShift"/> in singleplayer or on a listen-server host
+	/// for local attacks when Sprayer MkII is not installed.
+	/// </summary>
+	internal static bool IsSinglePaintModifierHeld(bool isLocalAttacker) {
+		EnsureResolved();
+		if (_available && _isSinglePaintModifierHeld != null) {
+			return _isSinglePaintModifierHeld();
+		}
+		// Without Sprayer MkII's AttackWithMessage sync, a remote client's Shift state cannot reach the server,
+		// and the host's local Shift key must not bleed onto remote players' attacks.
+		return isLocalAttacker
+			&& !Assets.Scripts.GameManager.IsBatchMode
+			&& !Assets.Scripts.Networking.NetworkManager.IsClient
+			&& Input.GetKey(KeyCode.LeftShift);
+	}
+
 	private static string ValidatePhosphorCan(SprayCan can, Thing target) {
 		if (can == null || target == null) {
 			return null;
@@ -149,6 +169,7 @@ internal static class SprayerMkIICompat {
 		try {
 			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "TryGetSprayCans", out _tryGetSprayCans);
 			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "TryConsumeSprayCan", out _tryConsumeSprayCan);
+			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "IsSinglePaintModifierHeld", out _isSinglePaintModifierHeld);
 			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "RegisterCanValidator", out _registerCanValidator);
 			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "UnregisterCanValidator", out _unregisterCanValidator);
 

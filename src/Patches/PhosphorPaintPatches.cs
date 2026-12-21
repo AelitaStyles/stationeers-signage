@@ -15,6 +15,7 @@ using Signage.Paint;
 using Signage.Signs;
 using Signage.Tape;
 using Signage.Utilities;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Patches;
@@ -77,15 +78,9 @@ public static class PhosphorPaintPatches {
 
 		public bool CurrentlyHasPhosphor => CurrentP1 != PhosphorColorId.None || CurrentP2 != PhosphorColorId.None;
 
-		public bool PrimaryMatches => DesiredP1 != PhosphorColorId.None
-			? CurrentP1 == DesiredP1
-			: CurrentP1 == PhosphorColorId.None && CurrentPrimarySwatch == DesiredPrimarySwatch;
+		public bool PrimaryMatches => MatchesChannel(DesiredP1, DesiredPrimarySwatch, CurrentP1, CurrentPrimarySwatch);
 
-		public bool SecondaryMatches => !SupportsSecondary || (
-			DesiredP2 != PhosphorColorId.None
-				? CurrentP2 == DesiredP2
-				: CurrentP2 == PhosphorColorId.None && CurrentSecondarySwatch == DesiredSecondarySwatch
-		);
+		public bool SecondaryMatches => !SupportsSecondary || MatchesChannel(DesiredP2, DesiredSecondarySwatch, CurrentP2, CurrentSecondarySwatch);
 	}
 
 	[HarmonyPrefix]
@@ -118,6 +113,16 @@ public static class PhosphorPaintPatches {
 		}
 
 		if (sign == null && tape == null) return true;
+
+		if (SignFaceAndFramePaintHelper.TryHandle(
+			__instance, sign, attack, sprayer,
+			primaryCan, secondaryCan, primaryPhosphorCan, secondaryPhosphorCan,
+			supportsSecondary, doAction, out Thing.DelayedActionInstance directResult
+		)) {
+			__state = true;
+			__result = directResult;
+			return false;
+		}
 
 		PaintRequest req = new(__instance, sign, tape, supportsSecondary, primaryCan, secondaryCan, primaryPhosphorCan, secondaryPhosphorCan);
 		if (!ShouldInterceptPaint(__instance, sprayer, usesAnyPhosphorCan, req)) return true;
@@ -162,11 +167,8 @@ public static class PhosphorPaintPatches {
 			ActionMessage = ActionStrings.Paint
 		};
 
-		if (sourceItem is Tool { OnOff: false } tool) {
-			return action.Fail(GameStrings.CannotUseWhenNotOn, tool.ToTooltip());
-		}
-		if (sprayer.IsEmpty) {
-			return action.Fail(GameStrings.NotEnoughSprayPaint, sprayer.ToTooltip());
+		if (TryFailBasicChecks(action, sourceItem, sprayer)) {
+			return action;
 		}
 
 		bool primaryMatches = req.PrimaryMatches;
@@ -189,14 +191,7 @@ public static class PhosphorPaintPatches {
 		bool primaryMatches,
 		bool secondaryMatches
 	) {
-		if (!primaryMatches) {
-			sprayer.OnUseItem(sprayer.GetUseAmount(), target);
-		}
-		if (req.SupportsSecondary && !secondaryMatches && req.SecondaryCan != null && !req.SecondaryCan.IsEmpty) {
-			SprayerMkIICompat.TryConsumeSprayCan(gun, req.SecondaryCan, target);
-		} else if (primaryMatches) {
-			sprayer.OnUseItem(sprayer.GetUseAmount(), target);
-		}
+		ConsumeDualPaintCans(target, gun, sprayer, req.SecondaryCan, req.SupportsSecondary, primaryMatches, secondaryMatches);
 
 		if (req.DesiredP1 == PhosphorColorId.None && req.DesiredPrimarySwatch >= 0 && req.CurrentPrimarySwatch != req.DesiredPrimarySwatch) {
 			OnServer.SetCustomColor(target, req.DesiredPrimarySwatch);
@@ -267,10 +262,47 @@ public static class PhosphorPaintPatches {
 		supportsSecondary = (sign != null && !sign.IsPictureSign) || (tape != null && tape.SupportsSecondary);
 	}
 
-	private static int GetCanSwatchIndex(SprayCan can) {
-		if (can == null || can.IsEmpty || can.PaintMaterial == null) return -1;
-		ColorSwatch swatch = GameManager.GetColorSwatch(can.PaintMaterial);
-		return swatch != null && swatch.IsSet ? swatch.Index : -1;
+	/// <summary>Returns the vanilla paint swatch index for <paramref name="can"/>, or <c>-1</c> if unavailable.</summary>
+	internal static int GetCanSwatchIndex(SprayCan can) =>
+		AttackInteractionHelper.GetCanSwatchIndex(can);
+
+	/// <summary>Returns <c>true</c> when a target paint channel already matches the desired phosphor or swatch colour.</summary>
+	internal static bool MatchesChannel(PhosphorColorId desiredP, int desiredSwatch, PhosphorColorId currentP, int currentSwatch) =>
+		desiredP != PhosphorColorId.None
+			? currentP == desiredP
+			: currentP == PhosphorColorId.None && currentSwatch == desiredSwatch;
+
+	/// <summary>Fails <paramref name="action"/> when the sprayer tool is powered off or out of paint.</summary>
+	internal static bool TryFailBasicChecks(Thing.DelayedActionInstance action, DynamicThing sourceItem, ISprayer sprayer) {
+		if (sourceItem is Tool { OnOff: false } tool) {
+			action.Fail(GameStrings.CannotUseWhenNotOn, tool.ToTooltip());
+			return true;
+		}
+		if (sprayer.IsEmpty) {
+			action.Fail(GameStrings.NotEnoughSprayPaint, sprayer.ToTooltip());
+			return true;
+		}
+		return false;
+	}
+
+	/// <summary>Consumes paint from the primary sprayer and/or secondary can for changed channels.</summary>
+	internal static void ConsumeDualPaintCans(
+		Thing target,
+		SprayGun gun,
+		ISprayer sprayer,
+		SprayCan secondaryCan,
+		bool supportsSecondary,
+		bool primaryMatches,
+		bool secondaryMatches
+	) {
+		if (!primaryMatches) {
+			sprayer.OnUseItem(sprayer.GetUseAmount(), target);
+		}
+		if (supportsSecondary && !secondaryMatches && secondaryCan != null && !secondaryCan.IsEmpty) {
+			SprayerMkIICompat.TryConsumeSprayCan(gun, secondaryCan, target);
+		} else if (primaryMatches) {
+			sprayer.OnUseItem(sprayer.GetUseAmount(), target);
+		}
 	}
 
 	private static void ApplyPaintChannels(

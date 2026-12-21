@@ -5,45 +5,34 @@ using System.Collections.Generic;
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
-using Assets.Scripts.Objects.Electrical;
-using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Structures;
 using LaunchPadBooster.Networking;
-using Signage.Circuitboards;
 using Signage.Compat;
-using Signage.Doors;
 using Signage.Patches;
-using Signage.Pictures;
 using Signage.Signs;
-using Signage.Tape;
 using Stationeers.ModKit;
 
 namespace Signage.Networking;
 
 /// <summary>
 /// Consolidated <see cref="IJoinSuffixSerializer"/> syncing all per-<see cref="Thing"/> Signage
-/// state (signs, strip labels, tape channels, picture frames/decals, circuitboards, and two-sided
-/// door labels) in a single mod-owned block after vanilla world join deserialisation.
+/// state (signs, strip labels, tape channels, picture frames/decals, circuitboards, two-sided
+/// door labels, and door hazard tape overlays) in a single mod-owned block after vanilla world join deserialisation.
 /// </summary>
 internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
-	private const byte WireVersion = 1;
+	private const byte WireVersion = 2;
 
 	/// <inheritdoc />
 	public void SerializeJoinSuffix(RocketBinaryWriter writer) {
-		List<(long id, SignController controller)> signs = new();
-		List<(long id, ITapeColorChannels tape)> tapes = new();
-		List<(long id, PictureFrameController frame)> frames = new();
-		List<(long id, CircuitboardBase board)> boards = new();
-		List<(long id, DoorLabelState state)> doors = new();
-
-		CollectActiveTargets(signs, tapes, frames, boards, doors);
+		JoinStateSnapshot snapshot = JoinStateSnapshot.CollectActiveTargets();
 
 		writer.WriteByte(WireVersion);
-		WriteSigns(writer, signs);
-		JoinStateBlocks.WriteTapes(writer, tapes);
-		JoinStateBlocks.WriteFrames(writer, frames);
-		JoinStateBlocks.WriteBoards(writer, boards);
-		JoinStateBlocks.WriteDoors(writer, doors);
+		WriteSigns(writer, snapshot.Signs);
+		JoinStateBlocks.WriteTapes(writer, snapshot.Tapes);
+		JoinStateBlocks.WriteFrames(writer, snapshot.Frames);
+		JoinStateBlocks.WriteBoards(writer, snapshot.Boards);
+		JoinStateBlocks.WriteDoors(writer, snapshot.Doors);
+		JoinStateBlocks.WriteDoorHazards(writer, snapshot.DoorHazards);
 	}
 
 	/// <inheritdoc />
@@ -59,44 +48,7 @@ internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
 		JoinStateBlocks.ReadFrames(reader);
 		JoinStateBlocks.ReadBoards(reader);
 		JoinStateBlocks.ReadDoors(reader);
-	}
-
-	private static void CollectActiveTargets(
-		List<(long id, SignController controller)> signs,
-		List<(long id, ITapeColorChannels tape)> tapes,
-		List<(long id, PictureFrameController frame)> frames,
-		List<(long id, CircuitboardBase board)> boards,
-		List<(long id, DoorLabelState state)> doors
-	) {
-		foreach (Thing thing in OcclusionManager.AllThings.Active()) {
-			if (!thing.IsAlive() || thing.ReferenceId <= 0 || thing.IsCursor) continue;
-			ClassifyThing(thing, signs, tapes, frames, boards, doors);
-		}
-	}
-
-	private static void ClassifyThing(
-		Thing thing,
-		List<(long id, SignController controller)> signs,
-		List<(long id, ITapeColorChannels tape)> tapes,
-		List<(long id, PictureFrameController frame)> frames,
-		List<(long id, CircuitboardBase board)> boards,
-		List<(long id, DoorLabelState state)> doors
-	) {
-		if (thing.TryGetComponent(out SignController signCtrl)) {
-			signs.Add((thing.ReferenceId, signCtrl));
-		}
-		if (thing.TryGetComponent(out ITapeColorChannels tapeChannels)) {
-			tapes.Add((thing.ReferenceId, tapeChannels));
-		}
-		if (thing is PictureFrame && thing.TryGetComponent(out PictureFrameController frameCtrl)) {
-			frames.Add((thing.ReferenceId, frameCtrl));
-		}
-		if (thing is Circuitboard && thing.TryGetComponent(out CircuitboardBase boardCtrl)) {
-			boards.Add((thing.ReferenceId, boardCtrl));
-		}
-		if (thing is Door door && DoorLabelText.IsTwoSided(door)) {
-			doors.Add((door.ReferenceId, DoorSideLabels.Get(door)));
-		}
+		JoinStateBlocks.ReadDoorHazards(reader);
 	}
 
 	private static void WriteSigns(RocketBinaryWriter writer, List<(long id, SignController controller)> signs) {

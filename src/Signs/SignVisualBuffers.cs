@@ -62,17 +62,19 @@ internal sealed class SignVisualBuffers {
 	/// <summary>Renders standard text/icon/station/strip faces onto the sign's backing textures.</summary>
 	public void RenderStandardFaces(SignController sign, Action scheduleDeferredRefresh) {
 		BindLiveMaterials(sign, normalizeNew: false);
-		Color bg = SignColorAndDefaults.ResolveBackgroundColor(sign);
-		Color? fgOverride = SignColorAndDefaults.ResolveForegroundOverrideColor(sign);
+		Color frontBg = SignColorAndDefaults.ResolveBackgroundColor(sign, isBackFace: false);
+		Color? frontFg = SignColorAndDefaults.ResolveForegroundOverrideColor(sign, isBackFace: false);
 		bool isGlow = sign.IsPhotoluminescent;
 
 		EnsureEmissionTextures(sign, isGlow);
-		SignFaceRenderer.RenderStandardFace(sign, _frontTexture, _frontEmissionTexture, sign.FrontFace, bg, fgOverride, isGlow, isBackFace: false, scheduleDeferredRefresh);
+		SignFaceRenderer.RenderStandardFace(sign, _frontTexture, _frontEmissionTexture, sign.FrontFace, frontBg, frontFg, isGlow && sign.HasFrontPhosphor, isBackFace: false, scheduleDeferredRefresh);
 		if (sign.IsFlagSign) {
-			SignFaceRenderer.RenderStandardFace(sign, _backTexture, _backEmissionTexture, sign.BackFace, bg, fgOverride, isGlow, isBackFace: true, scheduleDeferredRefresh);
+			Color backBg = SignColorAndDefaults.ResolveBackgroundColor(sign, isBackFace: true);
+			Color? backFg = SignColorAndDefaults.ResolveForegroundOverrideColor(sign, isBackFace: true);
+			SignFaceRenderer.RenderStandardFace(sign, _backTexture, _backEmissionTexture, sign.BackFace, backBg, backFg, isGlow && sign.HasBackPhosphor, isBackFace: true, scheduleDeferredRefresh);
 		}
 
-		FinalizeFrameVisuals(sign, bg);
+		FinalizeFrameVisuals(sign, frontBg);
 	}
 
 	/// <summary>Renders picture faces and requests proximity streaming when custom blobs are assigned.</summary>
@@ -131,12 +133,9 @@ internal sealed class SignVisualBuffers {
 		bool frontEnabled = sign.IsPictureSign || sign.FrontFace.Enabled;
 		bool backEnabled = sign.IsPictureSign || sign.BackFace.Enabled;
 
-		Texture2D frontMap = ResolveEmissionMap(sign, _frontMaterial, _frontEmissionTexture, _frontTexture);
-		SignFaceRenderer.ApplyFaceEmission(_frontMaterial, frontMap, lit && frontEnabled, intensity, isPhotoluminescent: sign.IsPhotoluminescent);
-
+		ApplyFaceEmissionSlot(sign, _frontMaterial, _frontEmissionTexture, _frontTexture, IsFaceLit(sign, lit, isBack: false) && frontEnabled, intensity);
 		if (sign.IsFlagSign) {
-			Texture2D backMap = ResolveEmissionMap(sign, _backMaterial, _backEmissionTexture, _backTexture);
-			SignFaceRenderer.ApplyFaceEmission(_backMaterial, backMap, lit && backEnabled, intensity, isPhotoluminescent: sign.IsPhotoluminescent);
+			ApplyFaceEmissionSlot(sign, _backMaterial, _backEmissionTexture, _backTexture, IsFaceLit(sign, lit, isBack: true) && backEnabled, intensity);
 		}
 
 		if (sign.IsPhotoluminescent) {
@@ -145,24 +144,38 @@ internal sealed class SignVisualBuffers {
 		UpdateBacklightGlow(sign.BacklightGlow, bgColor, lit && (frontEnabled || (sign.IsFlagSign && backEnabled)));
 	}
 
+	private static bool IsFaceLit(SignController sign, bool lit, bool isBack) {
+		if (!lit) return false;
+		if (sign.IsBacklit) return true;
+		return isBack ? sign.HasBackPhosphor : sign.HasFrontPhosphor;
+	}
+
+	private static void ApplyFaceEmissionSlot(SignController sign, Material mat, Texture2D emissionTex, Texture2D baseTex, bool enabled, float intensity) {
+		Texture2D map = ResolveEmissionMap(sign, mat, emissionTex, baseTex);
+		SignFaceRenderer.ApplyFaceEmission(mat, map, enabled, intensity, isPhotoluminescent: sign.IsPhotoluminescent);
+	}
+
 	/// <summary>Updates phosphor emission intensity on live face materials after a charge tick.</summary>
 	public void ApplyPhosphorEmission(SignController sign) {
 		float intensity = ComputeEmissionIntensity(sign);
-		SignFaceRenderer.ApplyFaceEmission(_frontMaterial, (_frontEmissionTexture != null ? _frontEmissionTexture : _frontTexture), sign.FrontFace.Enabled, intensity, isPhotoluminescent: true);
+		SignFaceRenderer.ApplyFaceEmission(_frontMaterial, (_frontEmissionTexture != null ? _frontEmissionTexture : _frontTexture), sign.FrontFace.Enabled && sign.HasFrontPhosphor, intensity, isPhotoluminescent: true);
 		if (sign.IsFlagSign) {
-			SignFaceRenderer.ApplyFaceEmission(_backMaterial, (_backEmissionTexture != null ? _backEmissionTexture : _backTexture), sign.BackFace.Enabled, intensity, isPhotoluminescent: true);
+			SignFaceRenderer.ApplyFaceEmission(_backMaterial, (_backEmissionTexture != null ? _backEmissionTexture : _backTexture), sign.BackFace.Enabled && sign.HasBackPhosphor, intensity, isPhotoluminescent: true);
 		}
 	}
 
 	private static float ComputeEmissionIntensity(SignController sign) {
 		if (sign.IsBacklit) return 0.85f;
 		if (!sign.IsPhotoluminescent) return 0f;
-		bool hasLargePhosphorFill = sign.PrimaryPhosphor != PhosphorColorId.None
-			|| sign.IsStationSign
-			|| (sign.FrontFace.Enabled && sign.FrontFace.HasLineBadge)
-			|| (sign.IsFlagSign && sign.BackFace.Enabled && sign.BackFace.HasLineBadge);
-		float maxIntensity = hasLargePhosphorFill ? 0.28f : 0.44f;
+		float maxIntensity = HasLargePhosphorFill(sign) ? 0.28f : 0.44f;
 		return PhosphorPhysics.ComputeEmissionIntensity(sign.PhosphorCharge, maxIntensity);
+	}
+
+	private static bool HasLargePhosphorFill(SignController sign) {
+		if (sign.PrimaryPhosphor != PhosphorColorId.None || sign.IsStationSign) return true;
+		if (sign.IsFlagSign && sign.ResolveBackPrimaryPhosphor() != PhosphorColorId.None) return true;
+		return (sign.FrontFace.Enabled && sign.FrontFace.HasLineBadge)
+			|| (sign.IsFlagSign && sign.BackFace.Enabled && sign.BackFace.HasLineBadge);
 	}
 
 	private void BindLiveMaterials(SignController sign, bool normalizeNew) {

@@ -39,6 +39,11 @@ public sealed class SignSerializationTests {
 			SecondaryColorIndex = 5,
 			PrimaryPhosphor = PhosphorColorId.Green,
 			SecondaryPhosphor = PhosphorColorId.Amber,
+			FrameColorIndex = 1,
+			BackPrimaryColorIndex = 4,
+			BackSecondaryColorIndex = 6,
+			BackPrimaryPhosphor = PhosphorColorId.Blue,
+			BackSecondaryPhosphor = PhosphorColorId.None,
 			FrontPicture = new SignPictureFaceState {
 				Source = PictureSourceKind.CustomBlob,
 				BuiltinIndex = 3,
@@ -72,6 +77,11 @@ public sealed class SignSerializationTests {
 		Assert.Equal(source.SecondaryColorIndex, restored.SecondaryColorIndex);
 		Assert.Equal(source.PrimaryPhosphor, restored.PrimaryPhosphor);
 		Assert.Equal(source.SecondaryPhosphor, restored.SecondaryPhosphor);
+		Assert.Equal(source.FrameColorIndex, restored.FrameColorIndex);
+		Assert.Equal(source.BackPrimaryColorIndex, restored.BackPrimaryColorIndex);
+		Assert.Equal(source.BackSecondaryColorIndex, restored.BackSecondaryColorIndex);
+		Assert.Equal(source.BackPrimaryPhosphor, restored.BackPrimaryPhosphor);
+		Assert.Equal(source.BackSecondaryPhosphor, restored.BackSecondaryPhosphor);
 		Assert.Equal(source.FrontPicture, restored.FrontPicture);
 		Assert.Equal(source.BackPicture, restored.BackPicture);
 	}
@@ -150,6 +160,9 @@ public sealed class SignSerializationTests {
 
 		Assert.Equal(0, sign.FrontFace.BadgeColorIndex);
 		Assert.Equal(10, sign.BackFace.BadgeColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, sign.FrameColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, sign.BackPrimaryColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, sign.BackSecondaryColorIndex);
 	}
 
 	[Fact]
@@ -243,6 +256,11 @@ public sealed class SignSerializationTests {
 			Assert.Equal(first.FrontFace, readFirst.FrontFace);
 			Assert.Equal(first.BackFace, readFirst.BackFace);
 			Assert.Equal(first.FrontPicture, readFirst.FrontPicture);
+			Assert.Equal(first.FrameColorIndex, readFirst.FrameColorIndex);
+			Assert.Equal(first.BackPrimaryColorIndex, readFirst.BackPrimaryColorIndex);
+			Assert.Equal(first.BackSecondaryColorIndex, readFirst.BackSecondaryColorIndex);
+			Assert.Equal(first.BackPrimaryPhosphor, readFirst.BackPrimaryPhosphor);
+			Assert.Equal(first.BackSecondaryPhosphor, readFirst.BackSecondaryPhosphor);
 			Assert.Equal("SECOND SIGN", readSecond.FrontFace.Text);
 			Assert.True(readSecond.FrontFace.Enabled); // Flat sign forces front enabled
 			Assert.Equal(PhosphorColorId.Blue, readSecond.PrimaryPhosphor);
@@ -279,6 +297,11 @@ public sealed class SignSerializationTests {
 		Assert.Equal(source.BackPicture, pictureTarget.BackPicture);
 		Assert.Equal(source.PrimaryPhosphor, pictureTarget.PrimaryPhosphor);
 		Assert.Equal(source.SecondaryPhosphor, pictureTarget.SecondaryPhosphor);
+		Assert.Equal(source.FrameColorIndex, pictureTarget.FrameColorIndex);
+		Assert.Equal(source.BackPrimaryColorIndex, pictureTarget.BackPrimaryColorIndex);
+		Assert.Equal(source.BackSecondaryColorIndex, pictureTarget.BackSecondaryColorIndex);
+		Assert.Equal(source.BackPrimaryPhosphor, pictureTarget.BackPrimaryPhosphor);
+		Assert.Equal(source.BackSecondaryPhosphor, pictureTarget.BackSecondaryPhosphor);
 		Assert.False(pictureTarget.LastBroadcastFlag);
 
 		// Non-picture sign should ignore picture fields in the message

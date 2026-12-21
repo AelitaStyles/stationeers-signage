@@ -45,6 +45,7 @@ internal static class SignageLifecycle {
 		lifecycle.OnClearWorld(PlacementPatches.ClearSessionState);
 
 		lifecycle.OnClearPrefabs(PrefabRegistry.Reset);
+		lifecycle.OnClearPrefabs(DoorHazardMaterialBuilder.Reset);
 
 		// ModLifecycle.RunShutdown executes in reverse registration order.
 		lifecycle.OnShutdown(TextPromptModal.Shutdown);
@@ -67,6 +68,7 @@ internal static class SignageLifecycle {
 		lifecycle.OnShutdown(SignPickerUI.Shutdown);
 		lifecycle.OnShutdown(DoorLabelUI.Shutdown);
 		lifecycle.OnShutdown(DoorLabelIcon.Shutdown);
+		lifecycle.OnShutdown(DoorHazardMaterialBuilder.Reset);
 		lifecycle.OnShutdown(LabelSurfaceRegistry.Shutdown);
 	}
 

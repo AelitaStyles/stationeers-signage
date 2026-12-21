@@ -95,6 +95,7 @@ internal static class SignFaceRenderer {
 				stationCircleMask = RenderMaskOrDefer(layout.StationCircleCode, layout.StationCircleCodeRect, TextAlignmentOptions.Center, scheduleDeferredRefresh);
 			}
 
+			ResolveFacePhosphors(sign, isBackFace, out Paint.PhosphorColorId p1, out Paint.PhosphorColorId p2);
 			SignTextureCompositor.RenderFace(
 				target,
 				layout,
@@ -106,16 +107,26 @@ internal static class SignFaceRenderer {
 				emissionMaskTarget: emissionTarget,
 				rasterizedBadgeMask: badgeMask,
 				rasterizedStationCircleMask: stationCircleMask,
-				primaryPhosphor: sign.PrimaryPhosphor,
-				secondaryPhosphor: sign.SecondaryPhosphor,
+				primaryPhosphor: p1,
+				secondaryPhosphor: p2,
 				rotate90CW: sign.RotateFaceTexture90CW,
-				transparentBackground: isModular && sign.PrimaryPhosphor == Paint.PhosphorColorId.None
+				transparentBackground: isModular && p1 == Paint.PhosphorColorId.None
 			);
 		} finally {
 			if (textMask != null) Object.Destroy(textMask);
 			if (badgeMask != null) Object.Destroy(badgeMask);
 			if (stationCircleMask != null) Object.Destroy(stationCircleMask);
 		}
+	}
+
+	private static void ResolveFacePhosphors(SignController sign, bool isBackFace, out Paint.PhosphorColorId p1, out Paint.PhosphorColorId p2) {
+		if (isBackFace && sign.IsFlagSign) {
+			p1 = sign.ResolveBackPrimaryPhosphor();
+			p2 = sign.ResolveBackSecondaryPhosphor();
+			return;
+		}
+		p1 = sign.PrimaryPhosphor;
+		p2 = sign.SecondaryPhosphor;
 	}
 
 	private static void ComputeCornerRounding(SignController sign, bool isModular, bool isBackFace, out bool roundLeft, out bool roundRight) {

@@ -55,6 +55,7 @@ internal static class TapePrefabBuilder {
 		new(TapeShape.Cross,               1,  "Cross",               "Cross"),
 		new(TapeShape.InnerBend,           1,  "InnerBend",           "Inside Corner"),
 		new(TapeShape.OuterBend,           1,  "OuterBend",           "Outside Corner"),
+		new(TapeShape.Start,               1,  "Start",               "Start"),
 		new(TapeShape.End,                 1,  "End",                 "End")
 	};
 
@@ -69,9 +70,30 @@ internal static class TapePrefabBuilder {
 		SmallGrid cableRef = Prefab.Find<SmallGrid>("StructureCableStraight");
 		int nonBlockingLayer = cableRef != null ? cableRef.gameObject.layer : baseSign1x1.gameObject.layer;
 
-		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitTape,        "Marking Tape", "StructureTape",        "Marking Tape", TapeStyle.Solid,        includeArrow: true);
-		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitHazardTape,  "Hazard Tape",  "StructureHazardTape",  "Hazard Tape",  TapeStyle.HazardStripe, includeArrow: false);
-		RegisterKit(baseKit, baseSign1x1, nonBlockingLayer, PrefabRegistry.KitChevronTape, "Chevron Tape", "StructureChevronTape", "Chevron Tape", TapeStyle.Chevron,      includeArrow: false);
+		RegisterKit(
+			baseKit, baseSign1x1, nonBlockingLayer,
+			PrefabRegistry.KitTape, "Marking Tape",
+			"Solid floor and wall tape for lanes, bays, and sign borders. Paint the roll to set its colour.",
+			"StructureTape", "Marking Tape",
+			"Solid floor or wall marking strip.",
+			TapeStyle.Solid, includeArrow: true
+		);
+		RegisterKit(
+			baseKit, baseSign1x1, nonBlockingLayer,
+			PrefabRegistry.KitHazardTape, "Hazard Tape",
+			"Diagonal warning tape for airlocks, furnace bays, doors, and sign borders. Remove with a Crowbar.",
+			"StructureHazardTape", "Hazard Tape",
+			"Diagonal warning strip for hazard boundaries.",
+			TapeStyle.HazardStripe, includeArrow: false
+		);
+		RegisterKit(
+			baseKit, baseSign1x1, nonBlockingLayer,
+			PrefabRegistry.KitChevronTape, "Chevron Tape",
+			"Directional chevron tape for escape routes and one-way corridors. Paint the roll to set its colour.",
+			"StructureChevronTape", "Chevron Tape",
+			"Directional chevron strip for corridor routing.",
+			TapeStyle.Chevron, includeArrow: false
+		);
 	}
 
 	private static void RegisterKit(
@@ -80,8 +102,10 @@ internal static class TapePrefabBuilder {
 		int nonBlockingLayer,
 		string kitPrefabName,
 		string kitDisplayName,
+		string kitDescription,
 		string piecePrefix,
 		string pieceDisplayPrefix,
+		string pieceDescription,
 		TapeStyle rollStyle,
 		bool includeArrow
 	) {
@@ -109,14 +133,15 @@ internal static class TapePrefabBuilder {
 		PieceSpec[] pieces = rollStyle == TapeStyle.Chevron ? ChevronPieces : StandardPieces;
 		List<Structure> constructables = new(pieces.Length + (includeArrow ? 1 : 0));
 		foreach (PieceSpec piece in pieces) {
-			AddPieceIfCreated(constructables, baseSign1x1, tapeKit, piece, rollStyle, piecePrefix, pieceDisplayPrefix, pieceMat, nonBlockingLayer);
+			AddPieceIfCreated(constructables, baseSign1x1, tapeKit, piece, rollStyle, piecePrefix, pieceDisplayPrefix, pieceDescription, pieceMat, nonBlockingLayer);
 		}
 		if (includeArrow) {
 			PieceSpec arrowSpec = new(TapeShape.Arrow, 1, "Arrow", "Arrow");
-			AddPieceIfCreated(constructables, baseSign1x1, tapeKit, arrowSpec, rollStyle, piecePrefix, pieceDisplayPrefix, pieceMat, nonBlockingLayer);
+			AddPieceIfCreated(constructables, baseSign1x1, tapeKit, arrowSpec, rollStyle, piecePrefix, pieceDisplayPrefix, pieceDescription, pieceMat, nonBlockingLayer);
 		}
 
 		tapeKit.Constructables = constructables;
+		TapePieceBuilder.RegisterKitLocalization(tapeKit, kitDisplayName, kitDescription);
 		PrefabRegistryHelper.RegisterCraftableDynamicThing(tapeKit, MachineTier.TierOne);
 	}
 
@@ -128,6 +153,7 @@ internal static class TapePrefabBuilder {
 		TapeStyle style,
 		string piecePrefix,
 		string pieceDisplayPrefix,
+		string pieceDescription,
 		Material tapeMat,
 		int layer
 	) {
@@ -139,6 +165,7 @@ internal static class TapePrefabBuilder {
 			piece.LengthCells,
 			piecePrefix + piece.Suffix,
 			$"{pieceDisplayPrefix} ({piece.Label})",
+			pieceDescription,
 			tapeMat,
 			layer
 		);

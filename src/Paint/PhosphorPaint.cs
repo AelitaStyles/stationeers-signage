@@ -28,13 +28,15 @@ public readonly struct PhosphorSpec {
 	public readonly PhosphorColorId Id;
 	public readonly string PrefabName;
 	public readonly string DisplayName;
+	public readonly string Description;
 	public readonly Color DaylightColor;
 	public readonly Color GlowColor;
 
-	public PhosphorSpec(PhosphorColorId id, string prefabName, string displayName, Color daylight, Color glow) {
+	public PhosphorSpec(PhosphorColorId id, string prefabName, string displayName, string description, Color daylight, Color glow) {
 		Id = id;
 		PrefabName = prefabName;
 		DisplayName = displayName;
+		Description = description;
 		DaylightColor = daylight;
 		GlowColor = glow;
 	}
@@ -45,12 +47,54 @@ public readonly struct PhosphorSpec {
 /// </summary>
 public static class PhosphorPalette {
 	public static readonly PhosphorSpec[] All = {
-		new(PhosphorColorId.Green, "ItemSprayCanPhosphorGreen", "Spray Paint (Green Phosphor)", new Color(0.86f, 0.91f, 0.80f, 1f), new Color(0.78f, 1.00f, 0.48f, 1f)),
-		new(PhosphorColorId.Aqua,  "ItemSprayCanPhosphorAqua",  "Spray Paint (Aqua Phosphor)",  new Color(0.81f, 0.92f, 0.91f, 1f), new Color(0.36f, 1.00f, 0.90f, 1f)),
-		new(PhosphorColorId.Blue,  "ItemSprayCanPhosphorBlue",  "Spray Paint (Blue Phosphor)",  new Color(0.81f, 0.87f, 0.95f, 1f), new Color(0.30f, 0.62f, 1.00f, 1f)),
-		new(PhosphorColorId.Amber, "ItemSprayCanPhosphorAmber", "Spray Paint (Amber Phosphor)", new Color(0.95f, 0.87f, 0.78f, 1f), new Color(1.00f, 0.66f, 0.22f, 1f)),
-		new(PhosphorColorId.Red,   "ItemSprayCanPhosphorRed",   "Spray Paint (Red Phosphor)",   new Color(0.94f, 0.82f, 0.81f, 1f), new Color(1.00f, 0.32f, 0.28f, 1f)),
-		new(PhosphorColorId.White, "ItemSprayCanPhosphorWhite", "Spray Paint (White Phosphor)", new Color(0.94f, 0.95f, 0.94f, 1f), new Color(0.91f, 0.96f, 1.00f, 1f))
+		new(
+			PhosphorColorId.Green,
+			"ItemSprayCanPhosphorGreen",
+			"Spray Paint (Green Phosphor)",
+			"Strontium-aluminate glow paint for signs, labels, and tape. Standard egress pigment; charges in light and glows through blackouts.",
+			new Color(0.86f, 0.91f, 0.80f, 1f),
+			new Color(0.78f, 1.00f, 0.48f, 1f)
+		),
+		new(
+			PhosphorColorId.Aqua,
+			"ItemSprayCanPhosphorAqua",
+			"Spray Paint (Aqua Phosphor)",
+			"Long-decay aqua phosphor paint for signs, labels, and tape. Popular on Europa where the sun barely helps.",
+			new Color(0.81f, 0.92f, 0.91f, 1f),
+			new Color(0.36f, 1.00f, 0.90f, 1f)
+		),
+		new(
+			PhosphorColorId.Blue,
+			"ItemSprayCanPhosphorBlue",
+			"Spray Paint (Blue Phosphor)",
+			"Low-glare blue phosphor paint for signs, labels, and tape. Suits dim control rooms and airlocks.",
+			new Color(0.81f, 0.87f, 0.95f, 1f),
+			new Color(0.30f, 0.62f, 1.00f, 1f)
+		),
+		new(
+			PhosphorColorId.Amber,
+			"ItemSprayCanPhosphorAmber",
+			"Spray Paint (Amber Phosphor)",
+			"Warm amber phosphor paint for signs, labels, and tape. Common on Vulcan walkways and furnace bays.",
+			new Color(0.95f, 0.87f, 0.78f, 1f),
+			new Color(1.00f, 0.66f, 0.22f, 1f)
+		),
+		new(
+			PhosphorColorId.Red,
+			"ItemSprayCanPhosphorRed",
+			"Spray Paint (Red Phosphor)",
+			"Night-vision-safe red phosphor paint for emergency markings on signs, labels, and tape.",
+			new Color(0.94f, 0.82f, 0.81f, 1f),
+			new Color(1.00f, 0.32f, 0.28f, 1f)
+		),
+		new(
+			PhosphorColorId.White,
+			"ItemSprayCanPhosphorWhite",
+			"Spray Paint (White Phosphor)",
+			"Neutral white phosphor paint for legible text on signs, labels, and tape during power loss.",
+			new Color(0.94f, 0.95f, 0.94f, 1f),
+			new Color(0.91f, 0.96f, 1.00f, 1f)
+		)
 	};
 
 	/// <summary>

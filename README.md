@@ -5,10 +5,10 @@ Stationeers mod adding expanded signs and labels, Console circuitboards, floor/w
 ## Features
 
 ### Signs & Labels
-- **Kit (Sign)** (Autolathe) and **Kit (Backlit Sign)** (Electronics Printer): Icon, Navigation, Picture, and double-sided Flag signs, plus Station Signs when [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245) is installed. Edit with a Labeller.
+- **Kit (Sign)** (Autolathe) and **Kit (Backlit Sign)** (Electronics Printer): Icon, Navigation, Picture, and double-sided Flag signs, plus Station Signs when [Mon-o-Rail](https://steamcommunity.com/sharedfiles/filedetails/?id=3700849245) is installed. Edit with a Labeller. Flag sign front, back, and frame paint independently (aim at the bracket or hold Sprayer MkII's modifier key for the frame).
 - Backlit signs draw 5 W with a built-in backup battery.
 - **Pipe Labels**, [Cable Labels](https://steamcommunity.com/sharedfiles/filedetails/?id=3842098701), and [Modular Consoles Reloaded](https://steamcommunity.com/sharedfiles/filedetails/?id=3755414853) labels: icons, arrows, tape borders, phosphor glow, and paint.
-- **Door Labels**: independent front and back text and icons via Labeller.
+- **Door Labels & Hazard Tape**: independent front and back text and icons via Labeller. Apply Hazard Tape to doors and hatches for a per-side hazard effect (remove with a Crowbar or the same tape).
 - **Tape Borders**: apply Hazard Tape (striped) or Marking Tape (solid) to border any sign or label in its foreground colour. Remove with a Crowbar or the same tape.
 
 ### Console Circuitboards (Electronics Printer)

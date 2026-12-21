@@ -20,7 +20,12 @@ internal static class SignPrefabBuilder {
 		public Sign Source;
 		public string NameKey;
 		public string Display;
+		public string StandardDescription;
+		public string BacklitDescription;
 	}
+
+	private const string BacklitKitDescription =
+		"Illuminated wall and flag signs. Draws 5 W with a small backup cell for dust storms and blackouts.";
 
 	/// <summary>
 	/// Builds and registers all standard and backlit sign kits and layout variants.
@@ -41,24 +46,95 @@ internal static class SignPrefabBuilder {
 
 		baseKit.Constructables = PopulateKitVariants(baseKit, layouts, SignLightingMode.Standard, "", "", hasMonorail);
 		backlitKit.Constructables = PopulateKitVariants(backlitKit, layouts, SignLightingMode.Backlit, "Backlit", "Backlit ", hasMonorail);
+		PrefabLocalization.RegisterThing(backlitKit.PrefabHash, "Kit (Backlit Sign)", BacklitKitDescription);
 		PrefabRegistryHelper.RegisterCraftableDynamicThing(backlitKit, MachineTier.TierOne);
 	}
 
 	private static LayoutSpec[] BuildLayoutSpecs(Sign baseSign1x1, Sign baseSign2x1) => new[] {
-		new LayoutSpec { Layout = SignLayoutMode.Text1x1,      Mount = SignMountMode.Flat, Source = baseSign1x1, NameKey = "StructureSign1x1",              Display = "Sign 1x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Text2x1,      Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1",              Display = "Sign 2x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Icon1x1,      Mount = SignMountMode.Flat, Source = baseSign1x1, NameKey = "StructureSign1x1Icon",          Display = "Icon Sign" },
-		new LayoutSpec { Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1IconArrow",     Display = "Navigation Sign" },
-		new LayoutSpec { Layout = SignLayoutMode.Picture1x1,   Mount = SignMountMode.Flat, Source = baseSign1x1, NameKey = "StructureSign1x1Picture",       Display = "Picture Sign 1x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Picture2x1,   Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1Picture",       Display = "Picture Sign 2x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Station2x1,   Mount = SignMountMode.Flat, Source = baseSign2x1, NameKey = "StructureSign2x1Station",       Display = "Station Sign" },
-		new LayoutSpec { Layout = SignLayoutMode.Text1x1,      Mount = SignMountMode.Flag, Source = baseSign1x1, NameKey = "StructureSign1x1Flag",          Display = "Flag Sign 1x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Text2x1,      Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1Flag",          Display = "Flag Sign 2x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Icon1x1,      Mount = SignMountMode.Flag, Source = baseSign1x1, NameKey = "StructureSign1x1IconFlag",      Display = "Icon Flag Sign" },
-		new LayoutSpec { Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1IconArrowFlag", Display = "Navigation Flag Sign" },
-		new LayoutSpec { Layout = SignLayoutMode.Picture1x1,   Mount = SignMountMode.Flag, Source = baseSign1x1, NameKey = "StructureSign1x1PictureFlag",   Display = "Picture Flag Sign 1x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Picture2x1,   Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1PictureFlag",   Display = "Picture Flag Sign 2x1" },
-		new LayoutSpec { Layout = SignLayoutMode.Station2x1,   Mount = SignMountMode.Flag, Source = baseSign2x1, NameKey = "StructureSign2x1StationFlag",   Display = "Station Flag Sign" }
+		new LayoutSpec {
+			Layout = SignLayoutMode.Text1x1, Mount = SignMountMode.Flat, Source = baseSign1x1,
+			NameKey = "StructureSign1x1", Display = "Sign 1x1",
+			StandardDescription = null,
+			BacklitDescription = "Illuminated text sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Text2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
+			NameKey = "StructureSign2x1", Display = "Sign 2x1",
+			StandardDescription = null,
+			BacklitDescription = "Illuminated text sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Icon1x1, Mount = SignMountMode.Flat, Source = baseSign1x1,
+			NameKey = "StructureSign1x1Icon", Display = "Icon Sign",
+			StandardDescription = "ISO hazard and facility pictogram plate. Readable through a scratched visor; set with a Labeller.",
+			BacklitDescription = "Illuminated ISO pictogram sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
+			NameKey = "StructureSign2x1IconArrow", Display = "Navigation Sign",
+			StandardDescription = "Directional wayfinding plate with pictogram and arrow. Built to keep crews out of the wrong airlock.",
+			BacklitDescription = "Illuminated directional wayfinding sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Picture1x1, Mount = SignMountMode.Flat, Source = baseSign1x1,
+			NameKey = "StructureSign1x1Picture", Display = "Picture Sign 1x1",
+			StandardDescription = "Square plate for diagrams, checklists, or station posters. Set with a Labeller.",
+			BacklitDescription = "Illuminated graphic plate. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Picture2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
+			NameKey = "StructureSign2x1Picture", Display = "Picture Sign 2x1",
+			StandardDescription = "Wide plate for schematics, maps, or colony posters. Set with a Labeller.",
+			BacklitDescription = "Illuminated graphic plate. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Station2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
+			NameKey = "StructureSign2x1Station", Display = "Station Sign",
+			StandardDescription = "Mon-o-Rail platform nameplate with station name and line badges.",
+			BacklitDescription = "Illuminated Mon-o-Rail platform nameplate. Draws 5 W with a backup cell."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Text1x1, Mount = SignMountMode.Flag, Source = baseSign1x1,
+			NameKey = "StructureSign1x1Flag", Display = "Flag Sign 1x1",
+			StandardDescription = "Double-sided corridor sign mounted perpendicular to bulkheads. Front, back, and bracket paint separately.",
+			BacklitDescription = "Double-sided illuminated corridor text sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Text2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
+			NameKey = "StructureSign2x1Flag", Display = "Flag Sign 2x1",
+			StandardDescription = "Double-sided corridor sign mounted perpendicular to bulkheads. Front, back, and bracket paint separately.",
+			BacklitDescription = "Double-sided illuminated corridor text sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Icon1x1, Mount = SignMountMode.Flag, Source = baseSign1x1,
+			NameKey = "StructureSign1x1IconFlag", Display = "Icon Flag Sign",
+			StandardDescription = "Double-sided projecting pictogram marker for corridors and airlock approaches.",
+			BacklitDescription = "Double-sided illuminated pictogram corridor sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
+			NameKey = "StructureSign2x1IconArrowFlag", Display = "Navigation Flag Sign",
+			StandardDescription = "Double-sided projecting directional sign for junctions and shafts.",
+			BacklitDescription = "Double-sided illuminated directional corridor sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Picture1x1, Mount = SignMountMode.Flag, Source = baseSign1x1,
+			NameKey = "StructureSign1x1PictureFlag", Display = "Picture Flag Sign 1x1",
+			StandardDescription = "Double-sided projecting graphic plate visible from either end of a corridor.",
+			BacklitDescription = "Double-sided illuminated graphic corridor sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Picture2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
+			NameKey = "StructureSign2x1PictureFlag", Display = "Picture Flag Sign 2x1",
+			StandardDescription = "Double-sided projecting graphic plate visible from either end of a corridor.",
+			BacklitDescription = "Double-sided illuminated graphic corridor sign. Draws 5 W with a backup cell for power cuts."
+		},
+		new LayoutSpec {
+			Layout = SignLayoutMode.Station2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
+			NameKey = "StructureSign2x1StationFlag", Display = "Station Flag Sign",
+			StandardDescription = "Double-sided Mon-o-Rail platform marker for concourses and transfers.",
+			BacklitDescription = "Double-sided illuminated Mon-o-Rail platform sign. Draws 5 W with a backup cell."
+		}
 	};
 
 	private static List<Structure> PopulateKitVariants(
@@ -73,9 +149,19 @@ internal static class SignPrefabBuilder {
 		foreach (LayoutSpec spec in layouts) {
 			if (spec.Layout == SignLayoutMode.Station2x1 && !hasMonorail) continue;
 
+			string description = lighting == SignLightingMode.Backlit ? spec.BacklitDescription : spec.StandardDescription;
 			Sign entry = IsVanillaBaseSign(lighting, spec)
 				? ConfigureVanillaSign(spec)
-				: CreateVariant(spec.Source, kit, spec.NameKey + suffix, FormatDisplayName(labelPrefix, spec.Display), spec.Layout, spec.Mount, lighting);
+				: CreateVariant(
+					spec.Source,
+					kit,
+					spec.NameKey + suffix,
+					FormatDisplayName(labelPrefix, spec.Display),
+					description,
+					spec.Layout,
+					spec.Mount,
+					lighting
+				);
 			if (entry != null) {
 				targetList.Add(entry);
 			}
@@ -104,6 +190,7 @@ internal static class SignPrefabBuilder {
 		MultiConstructor owningKit,
 		string prefabName,
 		string displayName,
+		string description,
 		SignLayoutMode layout,
 		SignMountMode mount,
 		SignLightingMode lighting
@@ -129,6 +216,7 @@ internal static class SignPrefabBuilder {
 			SignBacklitSetup.Configure(sign, controller, layout, mount);
 		}
 
+		PrefabLocalization.RegisterThing(sign.PrefabHash, displayName, description);
 		PrefabRegistryHelper.RegisterStructurePrefab(sign);
 		return sign;
 	}

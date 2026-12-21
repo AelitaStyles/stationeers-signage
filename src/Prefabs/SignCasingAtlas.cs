@@ -74,7 +74,7 @@ public static class SignCasingAtlas {
 		Transform modelRoot = sign.transform.Find(SignageAssets.ModelRootName);
 		if (modelRoot == null) return;
 
-		int colorIndex = TextureUtility.GetCustomColorIndex(sign.Owner);
+		int colorIndex = SignColorAndDefaults.ResolveFrameColorIndex(sign);
 		BatteryLedState ledState = sign.BacklitPower.ComputeLedState(sign.Owner, sign.IsBacklit);
 		Material targetMat = GetOrCreateCasingMaterial(colorIndex, ledState);
 		if (targetMat == null) return;

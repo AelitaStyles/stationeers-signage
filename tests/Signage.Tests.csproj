@@ -34,6 +34,7 @@
 		<Compile Include="../src/Pictures/PictureSanitizer.cs" Link="Production/Pictures/PictureSanitizer.cs" />
 		<Compile Include="../src/Paint/PhosphorPaint.cs" Link="Production/Paint/PhosphorPaint.cs" />
 		<Compile Include="../src/Paint/PhosphorPhysics.cs" Link="Production/Paint/PhosphorPhysics.cs" />
+		<Compile Include="../src/Doors/DoorHazardState.cs" Link="Production/Doors/DoorHazardState.cs" />
 		<Compile Include="../src/TankLabels/TankLabelGeometry.cs" Link="Production/TankLabels/TankLabelGeometry.cs" />
 	</ItemGroup>
 </Project>

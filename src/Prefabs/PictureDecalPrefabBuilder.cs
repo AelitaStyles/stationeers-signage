@@ -112,6 +112,7 @@ internal static class PictureDecalPrefabBuilder {
 		pf.PaintableMaterial = null;
 		PrefabRegistryHelper.ClearVanillaBuildStateVisuals(pf, quadMr);
 		PrefabRegistryHelper.RebuildThingRenderers(pf, quadMr, backMr);
+		PictureDecalQuadBuilder.RegisterDecalLocalization(pf, displayName);
 		PrefabRegistryHelper.RegisterStructurePrefab(pf);
 		return pf;
 	}
@@ -197,4 +198,11 @@ internal static class PictureDecalQuadBuilder {
 		}
 		pf.Bounds = new Bounds(localCenter, colSize);
 	}
+
+	internal static void RegisterDecalLocalization(PictureFrame pf, string displayName) =>
+		PrefabLocalization.RegisterThing(
+			pf.PrefabHash,
+			displayName,
+			"Frameless wall decal with transparency support. Flush-mounted for hull stencils and bulkhead markings."
+		);
 }

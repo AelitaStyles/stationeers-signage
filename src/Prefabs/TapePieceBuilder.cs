@@ -28,6 +28,7 @@ internal static class TapePieceBuilder {
 		int lengthCells,
 		string prefabName,
 		string displayName,
+		string description,
 		Material tapeMat,
 		int layer
 	) {
@@ -58,9 +59,14 @@ internal static class TapePieceBuilder {
 		if (owningKit.Thumbnail != null) {
 			sign.Thumbnail = owningKit.Thumbnail;
 		}
+		PrefabLocalization.RegisterThing(sign.PrefabHash, displayName, description);
 		PrefabRegistryHelper.RegisterStructurePrefab(sign);
 		return sign;
 	}
+
+	/// <summary>Registers display name and Stationpedia description for a tape roll kit.</summary>
+	internal static void RegisterKitLocalization(MultiConstructor kit, string displayName, string description) =>
+		PrefabLocalization.RegisterThing(kit.PrefabHash, displayName, description);
 
 	private static void ConfigureClone(Sign clone, MultiConstructor owningKit, string displayName, int lengthCells, int layer) =>
 		TankLabelStructureBuilder.ConfigureNonBlockingSignClone(clone, owningKit, displayName, lengthCells, layer);

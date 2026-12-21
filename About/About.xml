@@ -6,7 +6,7 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>2.3.0</Version>
+	<Version>2.3.1</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
@@ -49,6 +49,11 @@
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 2.3.1:[/h3]
+		[list]
+		[*]Fixed Signage circuitboard screens not displaying on 2x2 and 3x3 Large Consoles
+		[/list]
+
 		[h3]Version 2.3.0:[/h3]
 		[list]
 		[*]Paint the front, back, and frame of Flag signs independently (aim at the bracket or hold Shift for the frame)

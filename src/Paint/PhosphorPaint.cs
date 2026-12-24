@@ -51,7 +51,7 @@ public static class PhosphorPalette {
 			PhosphorColorId.Green,
 			"ItemSprayCanPhosphorGreen",
 			"Spray Paint (Green Phosphor)",
-			"Strontium-aluminate glow paint for signs, labels, and tape. Standard egress pigment; charges in light and glows through blackouts.",
+			"Strontium-aluminate glow paint for signs, labels, and tape. Charges in light and holds a steady green afterglow during blackouts.",
 			new Color(0.86f, 0.91f, 0.80f, 1f),
 			new Color(0.78f, 1.00f, 0.48f, 1f)
 		),
@@ -59,7 +59,7 @@ public static class PhosphorPalette {
 			PhosphorColorId.Aqua,
 			"ItemSprayCanPhosphorAqua",
 			"Spray Paint (Aqua Phosphor)",
-			"Long-decay aqua phosphor paint for signs, labels, and tape. Popular on Europa where the sun barely helps.",
+			"Cyan-green photoluminescent paint with a long afterglow decay, well suited to dim bases on Europa. Works on signs, labels, and tape.",
 			new Color(0.81f, 0.92f, 0.91f, 1f),
 			new Color(0.36f, 1.00f, 0.90f, 1f)
 		),
@@ -67,7 +67,7 @@ public static class PhosphorPalette {
 			PhosphorColorId.Blue,
 			"ItemSprayCanPhosphorBlue",
 			"Spray Paint (Blue Phosphor)",
-			"Low-glare blue phosphor paint for signs, labels, and tape. Suits dim control rooms and airlocks.",
+			"Low-glare blue glow paint for signs, labels, and tape in dark control rooms and airlocks.",
 			new Color(0.81f, 0.87f, 0.95f, 1f),
 			new Color(0.30f, 0.62f, 1.00f, 1f)
 		),
@@ -75,7 +75,7 @@ public static class PhosphorPalette {
 			PhosphorColorId.Amber,
 			"ItemSprayCanPhosphorAmber",
 			"Spray Paint (Amber Phosphor)",
-			"Warm amber phosphor paint for signs, labels, and tape. Common on Vulcan walkways and furnace bays.",
+			"Warm amber glow paint for signs, labels, and tape, often used around furnace bays and Vulcan walkways.",
 			new Color(0.95f, 0.87f, 0.78f, 1f),
 			new Color(1.00f, 0.66f, 0.22f, 1f)
 		),
@@ -83,7 +83,7 @@ public static class PhosphorPalette {
 			PhosphorColorId.Red,
 			"ItemSprayCanPhosphorRed",
 			"Spray Paint (Red Phosphor)",
-			"Night-vision-safe red phosphor paint for emergency markings on signs, labels, and tape.",
+			"Deep red photoluminescent paint for emergency markings on signs, labels, and tape without ruining dark adaptation.",
 			new Color(0.94f, 0.82f, 0.81f, 1f),
 			new Color(1.00f, 0.32f, 0.28f, 1f)
 		),
@@ -91,7 +91,7 @@ public static class PhosphorPalette {
 			PhosphorColorId.White,
 			"ItemSprayCanPhosphorWhite",
 			"Spray Paint (White Phosphor)",
-			"Neutral white phosphor paint for legible text on signs, labels, and tape during power loss.",
+			"Neutral white glow paint for keeping text legible on signs, labels, and tape when the lights drop out.",
 			new Color(0.94f, 0.95f, 0.94f, 1f),
 			new Color(0.91f, 0.96f, 1.00f, 1f)
 		)

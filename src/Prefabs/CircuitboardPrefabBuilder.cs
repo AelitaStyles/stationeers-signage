@@ -37,7 +37,7 @@ internal static class CircuitboardPrefabBuilder {
 			baseBoard,
 			SignName,
 			"Circuitboard (Sign)",
-			"Console sign controller with text, icon, navigation, and hazard-border modes. Supports Recatek IC10 control (Mode, Setting, Color).",
+			"Console sign controller with text, icon, navigation, and hazard-border modes. Supports IC10 control (Mode, Setting, Color).",
 			MachineTier.TierOne
 		);
 		BuildBoard<PictureCircuitboard>(

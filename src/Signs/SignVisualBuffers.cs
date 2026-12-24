@@ -32,9 +32,6 @@ internal sealed class SignVisualBuffers {
 		}
 
 		(int w, int h) = SignSurfaceResolver.GetCanvasSize(sign);
-		if (SignSurfaceResolver.IsSquarishModularPlate(sign.OwnerStructure, sign.FrontFaceRenderer, sign.FrontMaterialIndex)) {
-			sign.LayoutMode = SignLayoutMode.Icon1x1;
-		}
 
 		DestroyAndClear(ref _frontTexture);
 		DestroyAndClear(ref _backTexture);

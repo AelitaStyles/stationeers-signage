@@ -45,6 +45,7 @@ public struct SignFaceLayout {
 /// </summary>
 public static class SignLayoutCalculator {
 	private const float IconPaddingFraction = 0.11f;
+	internal const float SquareStripAspectThreshold = 1.25f;
 
 	/// <summary>
 	/// Calculates all active element rects for a face of the given pixel size and layout mode.
@@ -78,13 +79,26 @@ public static class SignLayoutCalculator {
 
 		int innerW = Mathf.Max(16, width - insetX * 2);
 		int innerH = Mathf.Max(16, height - insetTop - insetBottom);
-		ComputeStandardLayout(innerW, innerH, layoutMode, isStrip, face, ref layout);
+		bool isSquareStrip = isStrip && width <= height * SquareStripAspectThreshold;
+		ComputeStandardLayout(innerW, innerH, layoutMode, isStrip, isSquareStrip, face, ref layout);
 		OffsetRects(ref layout, insetX, insetBottom);
 
 		return layout;
 	}
 
-	private static void ComputeStandardLayout(int innerW, int innerH, SignLayoutMode layoutMode, bool isStrip, SignFaceState face, ref SignFaceLayout layout) {
+	private static void ComputeStandardLayout(
+		int innerW,
+		int innerH,
+		SignLayoutMode layoutMode,
+		bool isStrip,
+		bool isSquareStrip,
+		SignFaceState face,
+		ref SignFaceLayout layout
+	) {
+		if (isSquareStrip) {
+			ComputeSquareStrip(innerW, innerH, face, ref layout);
+			return;
+		}
 		bool isWide = layoutMode is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.StripLabel;
 		if (!isWide) {
 			Compute1x1(innerW, innerH, face, ref layout);
@@ -210,6 +224,130 @@ public static class SignLayoutCalculator {
 
 		if (!string.IsNullOrWhiteSpace(face.Text)) {
 			TrySetText(pad, pad, width - pad * 2, height - pad * 2, TextAlignmentOptions.Center, ref layout);
+		}
+	}
+
+	/// <summary>Precomputed padding and bounds for square or tall strip-label plates (e.g. 1x1 Modular Console labels).</summary>
+	private readonly struct SquareStripMetrics {
+		public readonly int Width;
+		public readonly int Height;
+		public readonly int Pad;
+		public readonly int AvailW;
+		public readonly int AvailH;
+		public readonly int Gap;
+		public readonly bool ArrowOnLeft;
+
+		public SquareStripMetrics(int width, int height, ArrowDirection arrow) {
+			Width = width;
+			Height = height;
+			int minDim = Mathf.Min(width, height);
+			Pad = Mathf.RoundToInt(minDim * 0.08f);
+			AvailW = width - Pad * 2;
+			AvailH = height - Pad * 2;
+			Gap = Mathf.RoundToInt(AvailH * 0.06f);
+			ArrowOnLeft = arrow is ArrowDirection.Left or ArrowDirection.UpLeft or ArrowDirection.DownLeft;
+		}
+	}
+
+	private static void ComputeSquareStrip(int width, int height, SignFaceState face, ref SignFaceLayout layout) {
+		bool hasHero = face.HasLineBadge || face.HasIcon;
+		bool hasText = !string.IsNullOrWhiteSpace(face.Text);
+		bool hasArrow = face.Arrow != ArrowDirection.None;
+		SquareStripMetrics m = new(width, height, face.Arrow);
+
+		int mask = (hasHero ? 4 : 0) | (hasText ? 2 : 0) | (hasArrow ? 1 : 0);
+		switch (mask) {
+			case 7:
+				ComputeSquareHeroTextArrow(m, face, ref layout);
+				break;
+			case 6:
+				ComputeSquareHeroText(m, face, ref layout);
+				break;
+			case 5:
+				ComputeSquareHeroArrow(m, face, ref layout);
+				break;
+			case 3:
+				ComputeSquareTextArrow(m, ref layout);
+				break;
+			default:
+				ComputeSquareSingle(m, hasHero, hasText, hasArrow, face, ref layout);
+				break;
+		}
+	}
+
+	private static void ComputeSquareHeroTextArrow(SquareStripMetrics m, SignFaceState face, ref SignFaceLayout layout) {
+		int textH = Mathf.RoundToInt((m.AvailH - m.Gap) * 0.34f);
+		int topY = m.Pad + textH + m.Gap;
+		int topH = m.AvailH - textH - m.Gap;
+		int pairGap = Mathf.RoundToInt(m.AvailW * 0.07f);
+		int heroBox = Mathf.Min(topH, Mathf.RoundToInt((m.AvailW - pairGap) * 0.56f));
+		int arrowBox = Mathf.Min(topH, Mathf.RoundToInt((m.AvailW - pairGap) * 0.44f));
+		int startX = (m.Width - (heroBox + pairGap + arrowBox)) / 2;
+
+		layout.HasHero = true;
+		layout.HasArrow = true;
+		AssignHeroArrowPair(startX, pairGap, heroBox, arrowBox, topY + (topH - heroBox) / 2, topY + (topH - arrowBox) / 2, m.ArrowOnLeft, ref layout);
+		TrySetText(m.Pad, m.Pad, m.AvailW, textH, TextAlignmentOptions.Center, ref layout);
+		PopulateLineBadgeText(face, ref layout);
+	}
+
+	private static void ComputeSquareHeroText(SquareStripMetrics m, SignFaceState face, ref SignFaceLayout layout) {
+		int heroBox = Mathf.Min(m.AvailW, Mathf.RoundToInt((m.AvailH - m.Gap) * 0.60f));
+		int textH = m.AvailH - heroBox - m.Gap;
+
+		layout.HasHero = true;
+		layout.HeroRect = new RectInt((m.Width - heroBox) / 2, m.Pad + textH + m.Gap, heroBox, heroBox);
+		TrySetText(m.Pad, m.Pad, m.AvailW, textH, TextAlignmentOptions.Center, ref layout);
+		PopulateLineBadgeText(face, ref layout);
+	}
+
+	private static void ComputeSquareHeroArrow(SquareStripMetrics m, SignFaceState face, ref SignFaceLayout layout) {
+		int pairGap = Mathf.RoundToInt(m.AvailW * 0.08f);
+		int heroBox = Mathf.Min(m.AvailH, Mathf.RoundToInt((m.AvailW - pairGap) * 0.56f));
+		int arrowBox = Mathf.Min(m.AvailH, Mathf.RoundToInt((m.AvailW - pairGap) * 0.44f));
+		int startX = (m.Width - (heroBox + pairGap + arrowBox)) / 2;
+
+		layout.HasHero = true;
+		layout.HasArrow = true;
+		AssignHeroArrowPair(startX, pairGap, heroBox, arrowBox, (m.Height - heroBox) / 2, (m.Height - arrowBox) / 2, m.ArrowOnLeft, ref layout);
+		PopulateLineBadgeText(face, ref layout);
+	}
+
+	private static void ComputeSquareTextArrow(SquareStripMetrics m, ref SignFaceLayout layout) {
+		int arrowBox = Mathf.Min(m.AvailW, Mathf.RoundToInt((m.AvailH - m.Gap) * 0.54f));
+		int textH = m.AvailH - arrowBox - m.Gap;
+
+		layout.HasArrow = true;
+		layout.ArrowRect = new RectInt((m.Width - arrowBox) / 2, m.Pad + textH + m.Gap, arrowBox, arrowBox);
+		TrySetText(m.Pad, m.Pad, m.AvailW, textH, TextAlignmentOptions.Center, ref layout);
+	}
+
+	private static void ComputeSquareSingle(
+		SquareStripMetrics m,
+		bool hasHero,
+		bool hasText,
+		bool hasArrow,
+		SignFaceState face,
+		ref SignFaceLayout layout
+	) {
+		if (hasText) {
+			TrySetText(m.Pad, m.Pad, m.AvailW, m.AvailH, TextAlignmentOptions.Center, ref layout);
+			return;
+		}
+
+		int minDim = Mathf.Min(m.Width, m.Height);
+		int pad = Mathf.RoundToInt(minDim * IconPaddingFraction);
+		int box = minDim - pad * 2;
+		int cx = (m.Width - box) / 2;
+		int cy = (m.Height - box) / 2;
+
+		if (hasHero) {
+			layout.HasHero = true;
+			layout.HeroRect = new RectInt(cx, cy, box, box);
+			PopulateLineBadgeText(face, ref layout);
+		} else if (hasArrow) {
+			layout.HasArrow = true;
+			layout.ArrowRect = new RectInt(cx, cy, box, box);
 		}
 	}
 

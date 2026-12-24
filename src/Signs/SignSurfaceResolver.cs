@@ -58,10 +58,6 @@ internal static class SignSurfaceResolver {
 		);
 	}
 
-	/// <summary>Returns <c>true</c> when a Modular Consoles plate is nearly square and should use the 1x1 icon layout.</summary>
-	internal static bool IsSquarishModularPlate(Structure owner, MeshRenderer frontRenderer, int frontMaterialIndex) =>
-		IsModularLabel(owner) && ResolveStripAspect(owner, frontRenderer, frontMaterialIndex) <= 1.25f;
-
 	/// <summary>Computes the backing texture resolution in pixels for <paramref name="sign"/>.</summary>
 	internal static (int Width, int Height) GetCanvasSize(SignController sign) {
 		if (!sign.IsStripLabel && !sign.IsModularLabel) {
@@ -69,7 +65,7 @@ internal static class SignSurfaceResolver {
 		}
 		bool isModular = sign.IsModularLabel;
 		float aspect = ResolveStripAspect(sign.OwnerStructure, sign.FrontFaceRenderer, sign.FrontMaterialIndex);
-		if (isModular && aspect <= 1.25f) {
+		if (isModular && aspect <= SignLayoutCalculator.SquareStripAspectThreshold) {
 			int squareH = Mathf.Clamp(Mathf.RoundToInt(512f / aspect / 4f) * 4, 384, 704);
 			return (512, squareH);
 		}

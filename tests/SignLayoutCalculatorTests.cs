@@ -201,4 +201,112 @@ public sealed class SignLayoutCalculatorTests {
 		Assert.True(smallLayout.TextRect.width > 0);
 		Assert.True(smallLayout.TextRect.height > 0);
 	}
+
+	[Fact]
+	public void Compute_SquareStripLabel_TextOnly_CentresTextInsideBounds() {
+		SignFaceState face = SignFaceState.Blank;
+		face.Text = "MAIN\nPOWER";
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 600, SignLayoutMode.StripLabel, face);
+
+		Assert.True(layout.HasText);
+		Assert.False(layout.HasHero);
+		Assert.False(layout.HasArrow);
+		Assert.False(layout.RoundLeftCorners);
+		Assert.False(layout.RoundRightCorners);
+		Assert.Equal(TextAlignmentOptions.Center, layout.TextAlignment);
+		AssertInsideBounds(layout.TextRect, 512, 600);
+	}
+
+	[Fact]
+	public void Compute_SquareStripLabel_IconOnly_CentresHeroInsideBounds() {
+		SignFaceState face = SignFaceState.Blank;
+		face.IconKey = IconRegistry.ToKey(SignIconId.ChemO2);
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 600, SignLayoutMode.StripLabel, face);
+
+		Assert.True(layout.HasHero);
+		Assert.False(layout.HasText);
+		Assert.False(layout.HasArrow);
+		Assert.Equal(layout.HeroRect.width, layout.HeroRect.height);
+		AssertInsideBounds(layout.HeroRect, 512, 600);
+	}
+
+	[Fact]
+	public void Compute_SquareStripLabel_ArrowOnly_CentresArrowInsideBounds() {
+		SignFaceState face = SignFaceState.Blank;
+		face.Arrow = ArrowDirection.Up;
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 600, SignLayoutMode.StripLabel, face);
+
+		Assert.True(layout.HasArrow);
+		Assert.False(layout.HasHero);
+		Assert.False(layout.HasText);
+		Assert.Equal(layout.ArrowRect.width, layout.ArrowRect.height);
+		AssertInsideBounds(layout.ArrowRect, 512, 600);
+	}
+
+	[Fact]
+	public void Compute_SquareStripLabel_IconAndText_StacksHeroAboveText() {
+		SignFaceState face = SignFaceState.Blank;
+		face.BadgeColorIndex = 2;
+		face.BadgeCode = "O2";
+		face.Text = "SUPPLY";
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 600, SignLayoutMode.StripLabel, face);
+
+		Assert.True(layout.HasHero);
+		Assert.True(layout.HasText);
+		Assert.True(layout.HasBadgeText);
+		Assert.False(layout.HasArrow);
+		Assert.Equal(TextAlignmentOptions.Center, layout.TextAlignment);
+		AssertInsideBounds(layout.HeroRect, 512, 600);
+		AssertInsideBounds(layout.TextRect, 512, 600);
+		AssertInsideBounds(layout.BadgeTextRect, 512, 600);
+		Assert.True(layout.HeroRect.yMin >= layout.TextRect.yMax);
+	}
+
+	[Fact]
+	public void Compute_SquareStripLabel_ArrowAndText_StacksArrowAboveText() {
+		SignFaceState face = SignFaceState.Blank;
+		face.Arrow = ArrowDirection.Right;
+		face.Text = "VALVE";
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 600, SignLayoutMode.StripLabel, face);
+
+		Assert.True(layout.HasArrow);
+		Assert.True(layout.HasText);
+		Assert.False(layout.HasHero);
+		Assert.Equal(TextAlignmentOptions.Center, layout.TextAlignment);
+		AssertInsideBounds(layout.ArrowRect, 512, 600);
+		AssertInsideBounds(layout.TextRect, 512, 600);
+		Assert.True(layout.ArrowRect.yMin >= layout.TextRect.yMax);
+	}
+
+	[Theory]
+	[InlineData(ArrowDirection.Left, true)]
+	[InlineData(ArrowDirection.Right, false)]
+	public void Compute_SquareStripLabel_HeroArrowAndText_PlacesPairAboveText(ArrowDirection arrow, bool arrowOnLeft) {
+		SignFaceState face = SignFaceState.Blank;
+		face.IconKey = IconRegistry.ToKey(SignIconId.Airlock);
+		face.Arrow = arrow;
+		face.Text = "LOCK";
+		face.BorderStyle = SignBorderStyle.Hazard;
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 600, SignLayoutMode.StripLabel, face);
+
+		Assert.True(layout.HasHero);
+		Assert.True(layout.HasArrow);
+		Assert.True(layout.HasText);
+		AssertInsideBounds(layout.HeroRect, 512, 600);
+		AssertInsideBounds(layout.ArrowRect, 512, 600);
+		AssertInsideBounds(layout.TextRect, 512, 600);
+		Assert.True(layout.HeroRect.yMin >= layout.TextRect.yMax);
+		Assert.True(layout.ArrowRect.yMin >= layout.TextRect.yMax);
+		if (arrowOnLeft) {
+			Assert.True(layout.ArrowRect.xMax < layout.HeroRect.xMin);
+		} else {
+			Assert.True(layout.HeroRect.xMax < layout.ArrowRect.xMin);
+		}
+	}
 }

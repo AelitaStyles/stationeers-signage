@@ -24,6 +24,7 @@ public abstract class CircuitboardBase : CircuitboardScreenHost {
 
 	internal bool IsConfigScreenWide => IsConfigWide;
 
+	/// <summary>Broadcasts this circuitboard's serialised configuration to connected multiplayer peers.</summary>
 	protected void BroadcastConfig() {
 		if (Board != null) {
 			SignageNetwork.SendCircuitboardConfig(this);

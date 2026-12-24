@@ -3,10 +3,10 @@
 
 using System;
 using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using Signage.Config;
-using Signage.Utilities;
+using Stationeers.ModKit;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Pictures;
@@ -258,8 +258,8 @@ public static class PictureSanitizer {
 			return TrySanitizeGifForUpload(rawBytes, allowGif, out sanitizedBytes, out sha256Hex, out error);
 		}
 		if (fmt == DetectedImageFormat.WebP
-			&& TryHandleAnimatedWebP(rawBytes, allowGif, out bool handled, out sanitizedBytes, out sha256Hex, out error)) {
-			return handled;
+			&& TryHandleAnimatedWebP(rawBytes, allowGif, out sanitizedBytes, out sha256Hex, out error)) {
+			return true;
 		}
 		if (error != null) return false;
 
@@ -335,12 +335,10 @@ public static class PictureSanitizer {
 	private static bool TryHandleAnimatedWebP(
 		byte[] rawBytes,
 		bool allowGif,
-		out bool handled,
 		out byte[] sanitizedBytes,
 		out string sha256Hex,
 		out string error
 	) {
-		handled = false;
 		sanitizedBytes = null;
 		sha256Hex = null;
 		error = null;
@@ -368,7 +366,6 @@ public static class PictureSanitizer {
 
 		sanitizedBytes = cleanWebP;
 		sha256Hex = ComputeSha256Hex(cleanWebP);
-		handled = true;
 		return true;
 	}
 
@@ -390,7 +387,7 @@ public static class PictureSanitizer {
 
 		try {
 			int maxDim = SignageConfig.EffectiveMaxTextureDimension;
-			Texture2D working = TextureUtility.ResizeIfLarger(decoded, maxDim);
+			Texture2D working = PrefabTextureHelper.ResizeIfLarger(decoded, maxDim);
 			try {
 				bool hasTransparency = (fmt == DetectedImageFormat.Png || fmt == DetectedImageFormat.WebP)
 					&& (preferAlpha || HasAnyTransparency(working));
@@ -455,7 +452,8 @@ public static class PictureSanitizer {
 	}
 
 	/// <summary>
-	/// Validates that an import URL uses http/https and does not point to loopback/private/link-local addresses.
+	/// Validates that an import URL uses http/https and does not point to loopback, private,
+	/// link-local, CGNAT, multicast, or internal host addresses.
 	/// </summary>
 	public static bool TryValidateImportUrl(string url, out Uri uri, out string error) {
 		uri = null;
@@ -473,15 +471,15 @@ public static class PictureSanitizer {
 			error = "HTTP/HTTPS URLs only.";
 			return false;
 		}
-		if (uri.IsLoopback || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase)) {
-			error = "Local URLs not allowed.";
+		if (uri.IsLoopback || PublicUrlValidator.IsPrivateOrLocalHost(uri.DnsSafeHost)) {
+			error = "Local or private network URLs are not allowed.";
 			return false;
 		}
 
 		try {
-			IPAddress[] addrs = Dns.GetHostAddresses(uri.Host);
+			IPAddress[] addrs = Dns.GetHostAddresses(uri.DnsSafeHost);
 			for (int i = 0; i < addrs.Length; i++) {
-				if (IsPrivateOrReservedIp(addrs[i])) {
+				if (PublicUrlValidator.IsPrivateOrLocalHost(addrs[i].ToString())) {
 					error = "Private network addresses not allowed.";
 					return false;
 				}
@@ -491,26 +489,6 @@ public static class PictureSanitizer {
 		}
 
 		return true;
-	}
-
-	private static bool IsPrivateOrReservedIp(IPAddress ip) {
-		if (IPAddress.IsLoopback(ip)) return true;
-		if (ip.AddressFamily == AddressFamily.InterNetwork) return IsPrivateIpv4(ip.GetAddressBytes());
-		if (ip.AddressFamily == AddressFamily.InterNetworkV6) return IsPrivateIpv6(ip);
-		return false;
-	}
-
-	private static bool IsPrivateIpv4(byte[] b) {
-		if (b[0] is 0 or 10 or 127) return true;
-		if (b[0] == 169 && b[1] == 254) return true; // 169.254.0.0/16 link-local
-		if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true; // 172.16.0.0/12
-		return b[0] == 192 && b[1] == 168; // 192.168.0.0/16
-	}
-
-	private static bool IsPrivateIpv6(IPAddress ip) {
-		if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return true;
-		byte[] b = ip.GetAddressBytes();
-		return (b[0] & 0xFE) == 0xFC; // fc00::/7 ULA
 	}
 
 	private static bool HasAnyTransparency(Texture2D tex) {
@@ -530,7 +508,7 @@ public static class PictureSanitizer {
 		int dim = Mathf.Max(working.width, working.height);
 		while (encoded != null && encoded.Length > maxBytes && dim > 128) {
 			dim = Mathf.Max(128, (int)(dim * 0.75f));
-			Texture2D smaller = TextureUtility.ResizeIfLarger(working, dim);
+			Texture2D smaller = PrefabTextureHelper.ResizeIfLarger(working, dim);
 			encoded = encoder(smaller);
 			if (smaller != working) {
 				UnityEngine.Object.Destroy(smaller);

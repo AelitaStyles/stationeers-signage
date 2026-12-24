@@ -51,7 +51,7 @@ internal static class DoorLabelCommitter {
 			FrontIconKey = frontIconKey,
 			BackIconKey = backIconKey
 		}, broadcast: true);
-		if (labeller != null) {
+		if (labeller.IsAlive()) {
 			labeller.PlaySound(Labeller.LabelConfirmHash);
 		}
 	}

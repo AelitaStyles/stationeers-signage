@@ -146,6 +146,7 @@ internal static class PictureDecalPrefabBuilder {
 
 /// <summary>Builds front/back flush decal quads and collider bounds for <see cref="PictureDecalPrefabBuilder"/>.</summary>
 internal static class PictureDecalQuadBuilder {
+	/// <summary>Creates the front cutout quad renderer for a flush-mounted Picture Decal prefab.</summary>
 	internal static MeshRenderer CreateFrontQuad(
 		GameObject root,
 		Vector3 localCenter,
@@ -155,11 +156,13 @@ internal static class PictureDecalQuadBuilder {
 		GameObject quadGo = new GameObject("FlushDecalQuad") { layer = root.layer };
 		quadGo.transform.SetParent(root.transform, false);
 		quadGo.transform.localPosition = localCenter;
-		quadGo.transform.localScale = new Vector3(DecalVisuals.BaseDecalSize, DecalVisuals.BaseDecalSize, 1f);
+		quadGo.transform.localScale = new Vector3(PictureDecalVisuals.BaseDecalSize, PictureDecalVisuals.BaseDecalSize, 1f);
 		quadGo.AddComponent<MeshFilter>().sharedMesh = PictureFrameCleaner.CreateQuad(1f, 1f, flipNormal: facingNegZ);
 
 		MeshRenderer quadMr = quadGo.AddComponent<MeshRenderer>();
-		Material decalMat = PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat);
+		Material decalMat = PrefabRegistry.TrackGeneratedAsset(
+			PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat, hideFlags: HideFlags.HideAndDontSave)
+		);
 		if (decalMat != null) {
 			// Two slots satisfy vanilla PictureFrame.Awake's Renderers[0].Materials[1] lookup.
 			quadMr.sharedMaterials = new[] { decalMat, decalMat };
@@ -167,6 +170,7 @@ internal static class PictureDecalQuadBuilder {
 		return quadMr;
 	}
 
+	/// <summary>Creates the opaque rear silhouette-backing quad renderer behind a Picture Decal.</summary>
 	internal static MeshRenderer CreateBackQuad(
 		GameObject frontQuadGo,
 		int layer,
@@ -180,7 +184,9 @@ internal static class PictureDecalQuadBuilder {
 		backGo.AddComponent<MeshFilter>().sharedMesh = PictureFrameCleaner.CreateQuad(1f, 1f, flipNormal: !facingNegZ);
 
 		MeshRenderer backMr = backGo.AddComponent<MeshRenderer>();
-		Material backMat = PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat);
+		Material backMat = PrefabRegistry.TrackGeneratedAsset(
+			PrefabMaterialHelper.CreateCutoutDecalMaterial(sourcePicMat, hideFlags: HideFlags.HideAndDontSave)
+		);
 		if (backMat != null) {
 			backMat.name = "SignageDecalBacking";
 			backMat.color = new Color(0.92f, 0.92f, 0.92f, 1f);
@@ -189,8 +195,9 @@ internal static class PictureDecalQuadBuilder {
 		return backMr;
 	}
 
+	/// <summary>Sizes the decal prefab's selection collider and structure bounds to match the base quad.</summary>
 	internal static void ConfigureDecalBounds(PictureFrame pf, GameObject go, Vector3 localCenter) {
-		Vector3 colSize = new(DecalVisuals.BaseDecalSize, DecalVisuals.BaseDecalSize, 0.02f);
+		Vector3 colSize = new(PictureDecalVisuals.BaseDecalSize, PictureDecalVisuals.BaseDecalSize, 0.02f);
 		BoxCollider col = ComponentLookup.FindBoxCollider(go);
 		if (col != null) {
 			col.center = localCenter;
@@ -199,6 +206,7 @@ internal static class PictureDecalQuadBuilder {
 		pf.Bounds = new Bounds(localCenter, colSize);
 	}
 
+	/// <summary>Registers the display name and Stationpedia description for a Picture Decal prefab.</summary>
 	internal static void RegisterDecalLocalization(PictureFrame pf, string displayName) =>
 		PrefabLocalization.RegisterThing(
 			pf.PrefabHash,

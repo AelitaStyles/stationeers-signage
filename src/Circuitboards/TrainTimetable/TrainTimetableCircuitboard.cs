@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using Signage.Compat;
@@ -45,6 +46,7 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 	protected override ScreenScaleMode MainScaleMode => ScreenScaleMode.PhysicalDensity;
 	protected override float MainReferenceSize => 400f;
 
+	/// <inheritdoc />
 	protected override void BuildMainScreen(RectTransform viewport) {
 		ScreenBuilder.SetBackdropColor(MainScreenRoot, ScreenTheme.LcdBlack);
 		_rowList = new TrainTimetableRowList();
@@ -54,16 +56,19 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 		RefreshTimetableRows();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildConfigScreen(RectTransform viewport) {
 		_configScreen = new TrainTimetableConfigScreen(this);
 		_configScreen.Build(viewport);
 	}
 
+	/// <inheritdoc />
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		_maxVisibleRows = Mathf.Clamp(Mathf.FloorToInt((virtualSize.y - 80f) / 48f), 3, 10);
 		RefreshTimetableRows();
 	}
 
+	/// <inheritdoc />
 	protected override void OnModeChanged(bool isNormal) {
 		if (!isNormal) {
 			if (_stopJunctions.Count == 0) {
@@ -73,17 +78,20 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <summary>Rescans Mon-O-Rail routes for station stops and broadcasts the updated configuration.</summary>
 	internal void RefreshStationsAndBroadcast() {
 		RefreshStations();
 		BroadcastConfig();
 	}
 
+	/// <summary>Updates the timetable board title header and broadcasts the change.</summary>
 	internal void SetBoardTitle(string submitted) {
 		BoardTitle = string.IsNullOrWhiteSpace(submitted) ? "NEXT TRAINS" : submitted.Trim();
 		if (_headerTitle != null) _headerTitle.text = BoardTitle.ToUpperInvariant();
 		BroadcastConfig();
 	}
 
+	/// <summary>Refreshes displayed arrival rows and broadcasts watched-stop changes to peers.</summary>
 	internal void NotifyStopsMutated() {
 		RefreshTimetableRows();
 		BroadcastConfig();
@@ -131,7 +139,10 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 			return;
 		}
 
-		Dictionary<long, WatchedStop> watchedById = watched.ToDictionary(w => w.ReferenceId);
+		Dictionary<long, WatchedStop> watchedById = new(watched.Count);
+		for (int i = 0; i < watched.Count; i++) {
+			watchedById[watched[i].ReferenceId] = watched[i];
+		}
 		Dictionary<long, object> watchedJunctions = ResolveLiveWatchedJunctions(watched);
 		var inbound = MonorailTopologyReader.ReadInboundArrivals(watchedJunctions);
 		List<TrainTimetableRowList.ArrivalEntry> arrivals = BuildSortedArrivals(inbound, watchedById);
@@ -180,15 +191,18 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 		return arrivals;
 	}
 
+	/// <inheritdoc />
 	public override void RefreshAfterExternalUpdate() {
 		RefreshStations();
 		RefreshTimetableRows();
 		_configScreen?.RefreshAfterExternalUpdate(IsNormalMode);
 	}
 
+	/// <inheritdoc />
 	public override string SerializePayload() =>
 		TrainTimetablePayloadCodec.Serialize(BoardTitle, Stops);
 
+	/// <inheritdoc />
 	public override void DeserializePayload(string payload) {
 		if (TrainTimetablePayloadCodec.TryDeserialize(payload, Stops, out string title)) {
 			BoardTitle = title;
@@ -198,6 +212,10 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 
 /// <summary>Serialises and deserialises <see cref="TrainTimetableCircuitboard"/> payloads.</summary>
 internal static class TrainTimetablePayloadCodec {
+	private const int MaxStops = 256;
+	private const int MaxLabelLength = 64;
+
+	/// <summary>Encodes the timetable title and watched stops into a <c>TTBL1</c> payload string.</summary>
 	internal static string Serialize(string boardTitle, List<TrainTimetableCircuitboard.WatchedStop> stops) {
 		StringBuilder sb = new();
 		sb.Append("TTBL1|").Append(PayloadEncoding.Encode(boardTitle ?? "NEXT TRAINS")).Append('|');
@@ -211,28 +229,49 @@ internal static class TrainTimetablePayloadCodec {
 		return sb.ToString();
 	}
 
+	/// <summary>Decodes a <c>TTBL1</c> payload string into <paramref name="stops"/> and <paramref name="boardTitle"/>.</summary>
 	internal static bool TryDeserialize(string payload, List<TrainTimetableCircuitboard.WatchedStop> stops, out string boardTitle) {
 		boardTitle = "NEXT TRAINS";
 		if (string.IsNullOrEmpty(payload)) return false;
 		string[] parts = payload.Split('|');
 		if (parts.Length < 3 || parts[0] != "TTBL1") return false;
 
-		boardTitle = PayloadEncoding.Decode(parts[1], "NEXT TRAINS");
+		boardTitle = Clamp(PayloadEncoding.Decode(parts[1], "NEXT TRAINS"));
 		stops.Clear();
 		if (string.IsNullOrEmpty(parts[2])) return true;
 
+		HashSet<long> seenIds = new();
 		foreach (string tok in parts[2].Split(';')) {
-			string[] f = tok.Split(':');
-			if (f.Length < 5 || !long.TryParse(f[0], out long sid)) continue;
-			if (!int.TryParse(f[2], out int col) || !TransitPalette.IsValid(col)) col = TransitPalette.DefaultIndex;
-			stops.Add(new TrainTimetableCircuitboard.WatchedStop {
-				ReferenceId = sid,
-				Watched = f[1] == "1",
-				LineColorIndex = col,
-				StationName = PayloadEncoding.Decode(f[3]),
-				PlatformLabel = PayloadEncoding.Decode(f[4], "Plat 1")
-			});
+			if (stops.Count >= MaxStops) break;
+			if (TryParseStop(tok, seenIds, out TrainTimetableCircuitboard.WatchedStop stop)) {
+				stops.Add(stop);
+			}
 		}
 		return true;
 	}
+
+	private static bool TryParseStop(string tok, HashSet<long> seenIds, out TrainTimetableCircuitboard.WatchedStop stop) {
+		stop = null;
+		string[] f = tok.Split(':');
+		if (f.Length < 5
+			|| !long.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long sid)
+			|| !seenIds.Add(sid)) {
+			return false;
+		}
+		if (!int.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int col)
+			|| !TransitPalette.IsValid(col)) {
+			col = TransitPalette.DefaultIndex;
+		}
+		stop = new TrainTimetableCircuitboard.WatchedStop {
+			ReferenceId = sid,
+			Watched = f[1] == "1",
+			LineColorIndex = col,
+			StationName = Clamp(PayloadEncoding.Decode(f[3])),
+			PlatformLabel = Clamp(PayloadEncoding.Decode(f[4], "Plat 1"))
+		};
+		return true;
+	}
+
+	private static string Clamp(string value) =>
+		!string.IsNullOrEmpty(value) && value.Length > MaxLabelLength ? value.Substring(0, MaxLabelLength) : (value ?? string.Empty);
 }

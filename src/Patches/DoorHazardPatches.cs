@@ -10,9 +10,8 @@ using Assets.Scripts.Objects.Structures;
 using HarmonyLib;
 using Signage.Doors;
 using Signage.Tape;
-using Signage.Utilities;
 using Stationeers.ModKit;
-using UnityEngine;
+using Stationeers.PrefabKit;
 
 namespace Signage.Patches;
 
@@ -128,7 +127,7 @@ public static class DoorHazardPatches {
 
 	private static DoorHazardSideState BuildDesiredSideState(Stackable stack, TapeRoll roll) => new() {
 		Enabled = true,
-		PrimaryColor = TextureUtility.GetCustomColorIndex(stack),
+		PrimaryColor = PrefabTextureHelper.GetCustomColorIndex(stack),
 		SecondaryColor = roll.SecondaryColorIndex,
 		PrimaryPhosphor = roll.PrimaryPhosphor,
 		SecondaryPhosphor = roll.SecondaryPhosphor

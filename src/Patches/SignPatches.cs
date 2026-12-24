@@ -199,8 +199,6 @@ public static class SignPatches {
 			controller.RefreshVisuals();
 		}
 	}
-
-	// --- Paint refresh & Save/Load ---
 }
 
 /// <summary>

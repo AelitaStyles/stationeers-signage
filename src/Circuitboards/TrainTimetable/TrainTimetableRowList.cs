@@ -17,6 +17,7 @@ namespace Signage.Circuitboards;
 /// for <see cref="TrainTimetableCircuitboard"/>.
 /// </summary>
 internal sealed class TrainTimetableRowList {
+	/// <summary>Live inbound train arrival row data passed to <see cref="ApplyArrivals"/>.</summary>
 	internal struct ArrivalEntry {
 		public long TrainId;
 		public long StationId;
@@ -27,6 +28,7 @@ internal sealed class TrainTimetableRowList {
 		public Color LineColor;
 	}
 
+	/// <summary>Animated UI widget references and interpolation state for one arrival row.</summary>
 	internal sealed class TimetableRowView {
 		public (long trainId, long stationId) Key;
 		public RectTransform Root;
@@ -222,6 +224,7 @@ internal sealed class TrainTimetableRowList {
 
 /// <summary>Constructs the LED header, masked rows stage, and individual arrival row hierarchies.</summary>
 internal static class TimetableRowBuilder {
+	/// <summary>Creates the amber LED board title header and divider inside <paramref name="viewport"/>.</summary>
 	internal static TextMeshProUGUI CreateHeader(RectTransform viewport, string boardTitle) {
 		GameObject hdr = ScreenBuilder.CreateRow(viewport, "LedHeader", height: 34f, spacing: 8f);
 		TextMeshProUGUI headerTitle = UiPrimitives.CreateLabel(hdr.transform, (boardTitle ?? "NEXT TRAINS").ToUpperInvariant(), 22f, TrainTimetableRowList.AmberMain, FontStyles.Bold);
@@ -233,6 +236,7 @@ internal static class TimetableRowBuilder {
 		return headerTitle;
 	}
 
+	/// <summary>Creates the masked arrival rows container and empty-state notice label.</summary>
 	internal static (RectTransform container, TextMeshProUGUI emptyLabel) CreateRowsContainer(RectTransform viewport, float topInset) {
 		GameObject rowsGo = UiPrimitives.CreateChild(viewport, "TimetableRows", typeof(RectTransform), typeof(RectMask2D), typeof(LayoutElement));
 		LayoutElement le = rowsGo.GetComponent<LayoutElement>();
@@ -251,6 +255,7 @@ internal static class TimetableRowBuilder {
 		return (rowsGo.GetComponent<RectTransform>(), emptyLabel);
 	}
 
+	/// <summary>Instantiates a single animated arrival row widget inside <paramref name="rowsContainer"/>.</summary>
 	internal static TrainTimetableRowList.TimetableRowView CreateRowView(
 		RectTransform rowsContainer,
 		(long trainId, long stationId) key,

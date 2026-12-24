@@ -3,10 +3,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Icons;
+using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -120,15 +120,8 @@ public static class BuiltinPictureRegistry {
 	/// Destroys all decoded builtin picture textures and clears the cache on prefab reset or teardown.
 	/// </summary>
 	internal static void ClearDecodedTextures() {
-		DestroyTextureCache(DecodedTextureCache);
-		DestroyTextureCache(DecodedModArtworkCache);
-	}
-
-	private static void DestroyTextureCache<TKey>(Dictionary<TKey, Texture2D> cache) {
-		foreach (Texture2D tex in cache.Values.Where(t => t != null)) {
-			Object.Destroy(tex);
-		}
-		cache.Clear();
+		PrefabCacheCleanup.DestroyAndClear(DecodedTextureCache);
+		PrefabCacheCleanup.DestroyAndClear(DecodedModArtworkCache);
 	}
 
 	/// <summary>

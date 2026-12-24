@@ -180,6 +180,7 @@ internal static class TransitMapLabelsOverlay {
 
 /// <summary>Builds multi-line network station labels and legend rows for <see cref="TransitMapCircuitboard"/>.</summary>
 internal static class TransitMapNetworkOverlay {
+	/// <summary>Creates a drop-shadowed uppercase station label anchored at normalised schematic coordinates.</summary>
 	internal static void CreateStationLabel(RectTransform labelOverlay, string text, float normX, float normY) {
 		if (labelOverlay == null || string.IsNullOrWhiteSpace(text)) return;
 		bool placeBelow = normY < 0.32f;
@@ -202,6 +203,7 @@ internal static class TransitMapNetworkOverlay {
 		drop.effectDistance = new Vector2(1f, -1f);
 	}
 
+	/// <summary>Adds a colour-coded line entry to the floating transit map legend card.</summary>
 	internal static void BuildLegendRow(
 		Transform legendList,
 		TransitMapRenderer.ActiveLineChain chain,

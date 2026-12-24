@@ -381,6 +381,7 @@ internal static class SignBoardStaticAssets {
 	private static Texture2D _hazardStripeTexture;
 	private static Sprite _innerCardSprite;
 
+	/// <summary>Destroys cached hazard stripe and inner card GPU assets.</summary>
 	internal static void Clear() {
 		if (_hazardStripeTexture != null) {
 			Object.Destroy(_hazardStripeTexture);
@@ -394,6 +395,7 @@ internal static class SignBoardStaticAssets {
 		}
 	}
 
+	/// <summary>Returns the cached rounded inner card sprite used inside hazard borders.</summary>
 	internal static Sprite GetInnerCardSprite() {
 		if (_innerCardSprite == null) {
 			_innerCardSprite = ProceduralSprites.CreateRounded(64, 64, radius: 22, borderWidth: 0, Color.white, Color.clear);
@@ -401,6 +403,7 @@ internal static class SignBoardStaticAssets {
 		return _innerCardSprite;
 	}
 
+	/// <summary>Returns the cached diagonal scrolling hazard stripe texture.</summary>
 	internal static Texture2D GetHazardStripeTexture() {
 		if (_hazardStripeTexture != null) return _hazardStripeTexture;
 

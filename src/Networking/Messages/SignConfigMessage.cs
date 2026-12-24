@@ -1,14 +1,15 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using LaunchPadBooster.Networking;
 using Signage.Config;
+using Signage.Icons;
 using Signage.Pictures;
 using Signage.Signs;
 using Stationeers.ModKit;
+using Stationeers.ModKit.Networking;
 
 namespace Signage.Networking.Messages;
 
@@ -114,32 +115,50 @@ public sealed class SignConfigMessage : INetworkMessage {
 
 	/// <inheritdoc />
 	public void Process(long clientId) {
-		if (!ThingLifetime.TryFindAlive(ThingId, out Structure structure)
-			|| !structure.TryGetComponent(out SignController sign)) {
+		if (!ThingLifetime.TryFindAlive(ThingId, out Structure structure)) {
 			return;
 		}
 
-		if (NetworkManager.IsServer && sign.IsPictureSign && !ArePictureFacesValidOnServer(sign, clientId)) {
-			Client sender = Client.Find(clientId);
-			if (sender != null) {
-				SignSerialization.CreateMessage(sign).SendToClient(sender);
+		SignController sign = SignageJoinStateSerializer.ResolveOrAttachSignController(structure);
+		if (sign == null) {
+			return;
+		}
+
+		if (NetworkManager.IsServer) {
+			if ((sign.IsPictureSign && !ArePictureFacesValidOnServer(sign, clientId))
+				|| !SignSerialization.ApplyClientMessage(sign, this)) {
+				SignSerialization.CreateMessage(sign).SendToClientId(clientId);
+				return;
 			}
+
+			SignConfigMessage authoritative = SignSerialization.CreateMessage(sign);
+			bool modified = !SignSerialization.MessagesEqual(this, authoritative);
+			authoritative.SendAll(modified ? -1 : clientId);
 			return;
 		}
 
 		SignSerialization.ApplyMessage(sign, this);
-
-		if (NetworkManager.IsServer) {
-			SignSerialization.CreateMessage(sign).SendAll(clientId);
-		}
 	}
 
 	private bool ArePictureFacesValidOnServer(SignController sign, long clientId) =>
-		ValidatePictureFaceOnServer(clientId, FrontPictureSource, FrontPictureHash)
-		&& (!sign.IsFlagSign || ValidatePictureFaceOnServer(clientId, BackPictureSource, BackPictureHash));
+		ValidatePictureFaceOnServer(clientId, sign.FrontPicture, FrontPictureSource, FrontPictureIndex, FrontPictureHash)
+		&& (!sign.IsFlagSign || ValidatePictureFaceOnServer(clientId, sign.BackPicture, BackPictureSource, BackPictureIndex, BackPictureHash));
 
-	private static bool ValidatePictureFaceOnServer(long clientId, byte rawSource, string hash) {
-		if ((PictureSourceKind)rawSource != PictureSourceKind.CustomBlob) {
+	private static bool ValidatePictureFaceOnServer(
+		long clientId,
+		SignPictureFaceState current,
+		byte rawSource,
+		int builtinIndex,
+		string hash
+	) {
+		PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(rawSource);
+		if (kind == PictureSourceKind.ModArtwork) {
+			return !string.IsNullOrEmpty(IconRegistry.SanitizeKey(hash));
+		}
+		if (kind != PictureSourceKind.CustomBlob) {
+			return true;
+		}
+		if (SignSerialization.IsPictureFaceUnchanged(current, rawSource, builtinIndex, hash)) {
 			return true;
 		}
 		if (!SignageConfig.IsConnectionAllowedToUpload(clientId)) {

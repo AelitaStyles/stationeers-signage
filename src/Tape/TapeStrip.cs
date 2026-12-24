@@ -4,8 +4,8 @@
 using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Paint;
-using Signage.Utilities;
 using Stationeers.ModKit;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Tape;
@@ -52,7 +52,7 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 
 	private void Awake() {
 		_owner = GetComponent<Thing>();
-		TextureUtility.EnsureRendererPropertyDictionaries(_owner);
+		PrefabRegistryHelper.EnsureRendererPropertyDictionaries(_owner);
 		TapeCursorHelper.ReleaseInheritedSignTexture(_owner);
 
 		if (TapeRenderer == null) {
@@ -162,8 +162,8 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 		SyncPhosphorRegistration();
 		if (GameManager.IsBatchMode || TapeRenderer == null || (_owner != null && _owner.IsCursor)) return;
 
-		int colorIdx = TextureUtility.GetCustomColorIndex(_owner);
-		Color? painted = colorIdx >= 0 ? GameManager.GetColorSwatch(colorIdx)?.Color : null;
+		int colorIdx = PrefabTextureHelper.GetCustomColorIndex(_owner);
+		Color? painted = ResolveSwatchColor(colorIdx);
 		int secIdx = ResolveSecondaryColor(SecondaryColorIndex, out Color? secondary);
 		PhosphorColorId p1 = PrimaryPhosphor;
 		PhosphorColorId p2 = SupportsSecondary ? SecondaryPhosphor : PhosphorColorId.None;
@@ -175,6 +175,9 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 
 		ApplyPhosphorState(p1, p2);
 	}
+
+	private static Color? ResolveSwatchColor(int colorIdx) =>
+		colorIdx >= 0 && GameManager.IsValidColor(colorIdx) ? GameManager.GetColorSwatch(colorIdx)?.Color : null;
 
 	private void ApplyPhosphorState(PhosphorColorId p1, PhosphorColorId p2) {
 		if (p1 != PhosphorColorId.None || p2 != PhosphorColorId.None) {
@@ -196,7 +199,7 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 		&& (ignoreCursor || _owner == null || !_owner.IsCursor);
 
 	/// <summary>
-	/// Resolves a secondary paint swatch index to its Color, or returns -1 when unset/invalid.
+	/// Resolves a secondary paint swatch index to its colour, or returns -1 when unset or invalid.
 	/// </summary>
 	public static int ResolveSecondaryColor(int secondaryColorIndex, out Color? color) =>
 		TapeCursorHelper.ResolveSecondaryColor(secondaryColorIndex, out color);
@@ -233,7 +236,7 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 		if (TapeRenderer == null) return;
 		_mpb ??= new MaterialPropertyBlock();
 		float intensity = PhosphorPhysics.ComputeEmissionIntensity(PhosphorCharge, 0.38f);
-		_mpb.SetColor(TextureUtility.EmissionColorId, _cachedGlowColor * intensity);
+		_mpb.SetColor(PrefabTextureHelper.EmissionColorId, _cachedGlowColor * intensity);
 		TapeRenderer.SetPropertyBlock(_mpb);
 		_lastRenderedCharge = PhosphorCharge;
 	}
@@ -243,11 +246,14 @@ public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
 /// Helper for tape strip construction cursor preview materials and world-aligned hazard stripe variant selection.
 /// </summary>
 internal static class TapeCursorHelper {
+	/// <summary>Returns a small random stagger delay so newly placed phosphor strips do not all sample light on the same frame.</summary>
 	internal static float NextPhosphorJitter() => Random.Range(0.25f, 2.25f);
 
+	/// <summary>Returns the phosphor emission colour tint for a solid or patterned tape strip.</summary>
 	internal static Color ResolveGlowColor(TapeStyle style, PhosphorColorId primary) =>
 		style == TapeStyle.Solid ? PhosphorPalette.GetGlowColor(primary) : Color.white;
 
+	/// <summary>Samples incident light at <paramref name="tf"/> and advances normalised phosphor charge.</summary>
 	internal static float StepPhosphorCharge(
 		Transform tf,
 		float currentCharge,
@@ -269,6 +275,7 @@ internal static class TapeCursorHelper {
 		return PhosphorPhysics.StepCharge(currentCharge, lux, gameHours);
 	}
 
+	/// <summary>Resolves a secondary paint swatch index to its colour, or returns <c>-1</c> when unset or invalid.</summary>
 	internal static int ResolveSecondaryColor(int secondaryColorIndex, out Color? color) {
 		if (secondaryColorIndex >= 0 && GameManager.IsValidColor(secondaryColorIndex)) {
 			ColorSwatch swatch = GameManager.GetColorSwatch(secondaryColorIndex);
@@ -281,6 +288,7 @@ internal static class TapeCursorHelper {
 		return -1;
 	}
 
+	/// <summary>Releases any unused <c>Sign._textTexture</c> allocated by the vanilla Sign base class on tape clones.</summary>
 	internal static void ReleaseInheritedSignTexture(Thing owner) {
 		if (owner is Sign sign && sign._textTexture != null) {
 			Object.Destroy(sign._textTexture);
@@ -288,18 +296,23 @@ internal static class TapeCursorHelper {
 		}
 	}
 
+	/// <summary>Creates a translucent Fade-mode preview material for a live tape construction cursor.</summary>
 	internal static Material CreateFadeCursorMaterial(TapeStyle style, int variant) {
 		Material template = TapeMaterialCache.GetOrCreateSharedTapeMaterial(style, -1, null, -1, null, PhosphorColorId.None, PhosphorColorId.None, variant);
 		if (template == null) return null;
 
-		Material mat = new Material(template) { name = $"SignageTapeCursor_{style}" };
-		Stationeers.PrefabKit.PrefabMaterialHelper.ConfigureStandardBlendMode(mat, Stationeers.PrefabKit.StandardBlendMode.Fade);
+		Material mat = new Material(template) {
+			name = $"SignageTapeCursor_{style}",
+			hideFlags = HideFlags.HideAndDontSave
+		};
+		PrefabMaterialHelper.ConfigureStandardBlendMode(mat, StandardBlendMode.Fade);
 		Color c = mat.color;
 		c.a = 0.40f;
 		mat.color = c;
 		return mat;
 	}
 
+	/// <summary>Computes the 2-bit world-aligned diagonal phase and slope variant for seamless hazard stripe joins.</summary>
 	internal static int ResolveWorldHazardVariant(Transform tf) {
 		Vector3 axisSum = ResolveSurfaceAxisSum(tf.forward);
 		float sx = Vector3.Dot(tf.right, axisSum);

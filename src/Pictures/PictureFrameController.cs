@@ -5,7 +5,7 @@ using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Icons;
 using Signage.Networking;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Pictures;
@@ -15,8 +15,8 @@ namespace Signage.Pictures;
 /// custom artwork blobs, builtin pictures, cover UV tiling, and decal scaling.
 /// </summary>
 public class PictureFrameController : MonoBehaviour {
-	public const float MinDecalScale = DecalVisuals.MinDecalScale;
-	public const float MaxDecalScale = DecalVisuals.MaxDecalScale;
+	public const float MinDecalScale = PictureDecalVisuals.MinDecalScale;
+	public const float MaxDecalScale = PictureDecalVisuals.MaxDecalScale;
 
 	public bool IsDecal;
 	public MeshRenderer DecalRenderer;
@@ -57,21 +57,39 @@ public class PictureFrameController : MonoBehaviour {
 	}
 
 	/// <summary>
+	/// Clamps a builtin picture index into <paramref name="frame"/>'s available picture list (or non-negative when unavailable).
+	/// </summary>
+	internal static int ClampBuiltinIndex(PictureFrame frame, int index) {
+		int count = frame?.PicturesToChooseFrom?.Count ?? 0;
+		return count > 0 ? Mathf.Clamp(index, 0, count - 1) : Mathf.Max(0, index);
+	}
+
+	/// <summary>
+	/// Sanitises a frame's image hash or mod artwork key according to <paramref name="kind"/>.
+	/// </summary>
+	internal static string SanitizeImageHash(PictureSourceKind kind, string rawHash) => kind switch {
+		PictureSourceKind.CustomBlob => PictureSanitizer.IsValidHash(rawHash) ? rawHash : string.Empty,
+		PictureSourceKind.ModArtwork => IconRegistry.SanitizeKey(rawHash),
+		_ => string.Empty
+	};
+
+	/// <summary>
 	/// Selects a builtin picture by index and optionally syncs over multiplayer.
 	/// </summary>
 	public void SetBuiltinPicture(int index, bool broadcast = true) {
+		int clampedIndex = ClampBuiltinIndex(_frame, index);
 		SourceKind = PictureSourceKind.Builtin;
 		ImageHash = string.Empty;
 		IsStreamedIn = false;
 		_boundTexture = null;
 
 		if (_frame != null) {
-			_frame.CurrentPictureIndex = index;
+			_frame.CurrentPictureIndex = clampedIndex;
 			ApplyBuiltinTexture();
 		}
 
 		if (broadcast) {
-			SignageNetwork.SendPictureSet(_frame, SourceKind, index, string.Empty, DecalScale);
+			SignageNetwork.SendPictureSet(_frame, SourceKind, clampedIndex, string.Empty, DecalScale);
 		}
 	}
 
@@ -117,14 +135,14 @@ public class PictureFrameController : MonoBehaviour {
 	/// Updates the decal scale multiplier and resizes the quad/collider immediately.
 	/// </summary>
 	public void SetDecalScale(float scale, bool broadcast = true) {
-		DecalScale = Mathf.Clamp(scale, MinDecalScale, MaxDecalScale);
+		DecalScale = IsDecal ? Mathf.Clamp(scale, MinDecalScale, MaxDecalScale) : 1f;
 		if (IsDecal) {
 			Texture tex = null;
 			if (!GameManager.IsBatchMode) {
 				Material mat = ResolvePictureMaterial();
 				tex = mat != null ? mat.mainTexture : _boundTexture;
 			}
-			DecalVisuals.UpdateDimensions(this, _frame, tex);
+			PictureDecalVisuals.UpdateDimensions(this, _frame, tex);
 		}
 		if (broadcast && _frame != null) {
 			SignageNetwork.SendPictureSet(_frame, SourceKind, _frame.CurrentPictureIndex, ImageHash, DecalScale);
@@ -181,7 +199,7 @@ public class PictureFrameController : MonoBehaviour {
 			mat.mainTextureOffset = Vector2.zero;
 			_boundTexture = placeholder;
 			if (IsDecal) {
-				DecalVisuals.UpdateBacking(this, null, ref _backAlphaMask, ref _ownedBackMaterial);
+				PictureDecalVisuals.UpdateBacking(this, null, ref _backAlphaMask, ref _ownedBackMaterial);
 			}
 		}
 	}
@@ -214,8 +232,8 @@ public class PictureFrameController : MonoBehaviour {
 		if (IsDecal) {
 			mat.mainTextureScale = Vector2.one;
 			mat.mainTextureOffset = Vector2.zero;
-			DecalVisuals.UpdateDimensions(this, _frame, tex);
-			DecalVisuals.UpdateBacking(this, tex, ref _backAlphaMask, ref _ownedBackMaterial);
+			PictureDecalVisuals.UpdateDimensions(this, _frame, tex);
+			PictureDecalVisuals.UpdateBacking(this, tex, ref _backAlphaMask, ref _ownedBackMaterial);
 			return;
 		}
 		// Vanilla PictureFrameImages are pre-squashed into 1024x1024 squares to unsquash 1:1 on the 4:3 / 3:4 canvas.
@@ -226,7 +244,7 @@ public class PictureFrameController : MonoBehaviour {
 			mat.mainTextureOffset = Vector2.zero;
 			return;
 		}
-		TextureUtility.ApplyCoverTiling(mat, tex, GetFrameAspect());
+		PrefabTextureHelper.ApplyCoverTiling(mat, tex, GetFrameAspect());
 	}
 
 	private float GetFrameAspect() {

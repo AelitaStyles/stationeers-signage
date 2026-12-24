@@ -2,10 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Collections.Concurrent;
 using Assets.Scripts.Objects;
 using Signage.Signs;
-using Signage.Utilities;
 using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -17,8 +15,7 @@ namespace Signage.Prefabs;
 /// and normalises sign label face materials onto the player-build Standard shader.
 /// </summary>
 public static class SignModelLoader {
-	private static readonly ConcurrentDictionary<(Mesh Mesh, int Submesh), float> SubmeshAspectCache = new();
-
+	/// <summary>Discovered front/back label renderers, slot indices, and casing atlas flag on an imported sign model.</summary>
 	private sealed class ModelScanResult {
 		public MeshRenderer FrontMr;
 		public MeshRenderer BackMr;
@@ -26,23 +23,6 @@ public static class SignModelLoader {
 		public int BackMatIdx;
 		public bool FoundCasingAtlas;
 	}
-
-	/// <summary>
-	/// Clears cached submesh aspect ratios on <see cref="Assets.Scripts.Objects.Prefab.Clear"/>.
-	/// </summary>
-	internal static void Reset() => SubmeshAspectCache.Clear();
-
-	/// <summary>
-	/// Measures the physical UV aspect ratio (|dP/du| / |dP/dv|) of a readable label submesh,
-	/// returning <paramref name="defaultAspect"/> if the mesh is unreadable or degenerate.
-	/// </summary>
-	internal static float MeasureSubmeshUvAspect(
-		MeshRenderer renderer,
-		int submeshIndex,
-		float minAspect,
-		float maxAspect,
-		float defaultAspect
-	) => PrefabRegistryHelper.MeasureSubmeshUvAspect(renderer, submeshIndex, minAspect, maxAspect, defaultAspect);
 
 	/// <summary>
 	/// Replaces the vanilla flat Sign mesh with the matching Flag or Backlit model from the embedded asset pack.
@@ -180,7 +160,7 @@ public static class SignModelLoader {
 		bool updated = false;
 		Material mat = mats[slot];
 		if (casingAtlasTex != null && mat.mainTexture == null) {
-			mat = new Material(mat) { name = mat.name, mainTexture = casingAtlasTex };
+			mat = PrefabRegistry.TrackGeneratedAsset(new Material(mat) { name = mat.name, mainTexture = casingAtlasTex, hideFlags = HideFlags.HideAndDontSave });
 			mats[slot] = mat;
 			updated = true;
 		}
@@ -236,6 +216,7 @@ public static class SignModelLoader {
 
 /// <summary>Normalises sign label face materials onto the player-build Standard shader.</summary>
 internal static class SignLabelMaterialHelper {
+	/// <summary>Rebinds <paramref name="mat"/> onto the player Standard shader with matte-satin finish.</summary>
 	internal static void NormalizeLabelMaterial(Material mat) {
 		if (mat == null) return;
 
@@ -250,6 +231,7 @@ internal static class SignLabelMaterialHelper {
 		Stationeers.PrefabKit.PrefabMaterialHelper.ConfigureMatteMaterial(mat, glossiness: 0.22f, metallic: 0f, clearMapsAndKeywords: true);
 	}
 
+	/// <summary>Replaces the material at <paramref name="slotIndex"/> with a fresh normalised label face material.</summary>
 	internal static void EnsureLabelMaterialSlot(MeshRenderer mr, int slotIndex) {
 		Material[] mats = mr.sharedMaterials;
 		if (mats == null || slotIndex < 0 || slotIndex >= mats.Length) return;
@@ -257,7 +239,7 @@ internal static class SignLabelMaterialHelper {
 		Shader playerStandard = Shader.Find("Standard");
 		if (playerStandard == null) return;
 
-		Material labelMat = new Material(playerStandard) { name = "SignageLabelFace" };
+		Material labelMat = PrefabRegistry.TrackGeneratedAsset(new Material(playerStandard) { name = "SignageLabelFace", hideFlags = HideFlags.HideAndDontSave });
 		NormalizeLabelMaterial(labelMat);
 		labelMat.mainTexture = null;
 

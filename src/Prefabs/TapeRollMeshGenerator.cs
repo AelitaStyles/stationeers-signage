@@ -93,7 +93,7 @@ internal static class TapeRollMeshGenerator {
 			AddAnnularRing(verts, normals, uvs, subTris[coreSlot], center, heightAxis, innerR, coreR, -halfH, facePositive: false);
 		}
 
-		Mesh mesh = new Mesh { name = meshName, subMeshCount = subMeshCount };
+		Mesh mesh = new Mesh { name = meshName, subMeshCount = subMeshCount, hideFlags = HideFlags.HideAndDontSave };
 		mesh.SetVertices(verts);
 		mesh.SetNormals(normals);
 		mesh.SetUVs(0, uvs);
@@ -101,7 +101,7 @@ internal static class TapeRollMeshGenerator {
 			mesh.SetTriangles(subTris[s], s);
 		}
 		mesh.RecalculateBounds();
-		return mesh;
+		return PrefabRegistry.TrackGeneratedAsset(mesh);
 	}
 
 	private static Vector3 RollPoint(Vector3 center, int heightAxis, float radialX, float axial, float radialZ) => heightAxis switch {

@@ -54,8 +54,12 @@ internal static class ClientIpResolver {
 
 	private static bool TryParseUsableIp(string raw, out IPAddress ip) {
 		ip = null;
-		if (string.IsNullOrWhiteSpace(raw)
-			|| !UploadAccessList.TryParseStrictIp(raw, out IPAddress parsed)
+		if (string.IsNullOrWhiteSpace(raw)) {
+			return false;
+		}
+
+		string cleaned = StripOptionalPort(raw.Trim());
+		if (!UploadAccessList.TryParseStrictIp(cleaned, out IPAddress parsed)
 			|| IPAddress.Any.Equals(parsed)
 			|| IPAddress.IPv6Any.Equals(parsed)
 			|| IPAddress.None.Equals(parsed)) {
@@ -64,5 +68,21 @@ internal static class ClientIpResolver {
 
 		ip = parsed;
 		return true;
+	}
+
+	private static string StripOptionalPort(string raw) {
+		if (raw.StartsWith("[", StringComparison.Ordinal)) {
+			int closeBracket = raw.IndexOf(']');
+			if (closeBracket > 1) {
+				return raw.Substring(1, closeBracket - 1);
+			}
+			return raw;
+		}
+
+		int colon = raw.LastIndexOf(':');
+		if (colon > 0 && raw.IndexOf(':') == colon) {
+			return raw.Substring(0, colon);
+		}
+		return raw;
 	}
 }

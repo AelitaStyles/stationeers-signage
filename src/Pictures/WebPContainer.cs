@@ -82,6 +82,7 @@ public static class WebPContainer {
 		return width > 0 && height > 0;
 	}
 
+	/// <summary>Accumulated chunk validation state while sanitising a RIFF WebP container.</summary>
 	private struct SanitizeContext {
 		public int Width;
 		public int Height;

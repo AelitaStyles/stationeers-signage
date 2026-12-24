@@ -134,6 +134,7 @@ internal sealed class TransitMapConfigScreen {
 
 /// <summary>Builds the interactive Stations tab rows and rename/merge prompts for <see cref="TransitMapConfigScreen"/>.</summary>
 internal static class TransitMapStationListBuilder {
+	/// <summary>Populates station rows inside <paramref name="listContent"/> for all discovered stops.</summary>
 	internal static void Build(RectTransform listContent, TransitMapCircuitboard board, System.Action onRebuild) {
 		if (board.Stations.Count == 0) {
 			UiPrimitives.CreateLabel(listContent, "No stations found.", 13f, ScreenTheme.TextMuted, FontStyles.Italic);
@@ -211,6 +212,7 @@ internal sealed class TransitMapLineEditorPage {
 		_onLinesChanged = onLinesChanged;
 	}
 
+	/// <summary>Builds the line editor sub-page inside <paramref name="viewport"/>.</summary>
 	public void Build(RectTransform viewport) {
 		_root = ScreenBuilder.CreatePage(viewport, "EditLinePage");
 		ScreenLayoutBuilder.CreateSubPageHeader(_root.transform, "EDIT LINE", _onBack, "EditLineHeader");
@@ -225,14 +227,19 @@ internal sealed class TransitMapLineEditorPage {
 		UiPrimitives.AddFlexSpacer(_root.transform);
 	}
 
+	/// <summary>Clears the currently selected line index.</summary>
 	public void ClearEditingIndex() => _editingLineIndex = -1;
+
+	/// <summary>Sets the line index to display in the editor sub-page.</summary>
 	public void SetEditingIndex(int index) => _editingLineIndex = index;
 
+	/// <summary>Shows or hides the line editor sub-page, refreshing its controls when shown.</summary>
 	public void SetActive(bool active) {
 		if (_root != null) _root.SetActive(active);
 		if (active) RefreshWidgets();
 	}
 
+	/// <summary>Refreshes line editor controls when the sub-page is currently visible.</summary>
 	public void RefreshIfActive() {
 		if (_root != null && _root.activeSelf) RefreshWidgets();
 	}

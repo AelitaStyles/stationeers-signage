@@ -17,6 +17,7 @@ namespace Signage.UI;
 /// </summary>
 public sealed class SignPickerUI : ModalWindowBase {
 	protected override string InputStateKey => "SignageSignPicker";
+	/// <inheritdoc />
 	protected override void OnEscapePressed() => Close();
 
 	private static SignPickerUI _instance;
@@ -152,9 +153,13 @@ public sealed class SignPickerUI : ModalWindowBase {
 
 	private void CopyOtherFace() {
 		if (_editingBack) {
+			SignBorderStyle existingBorder = _draftBack.BorderStyle;
 			_draftBack = _draftFront.Mirrored();
+			_draftBack.BorderStyle = existingBorder;
 		} else {
+			SignBorderStyle existingBorder = _draftFront.BorderStyle;
 			_draftFront = _draftBack.Mirrored();
+			_draftFront.BorderStyle = existingBorder;
 		}
 		SyncUiFromDraft();
 	}
@@ -168,6 +173,9 @@ public sealed class SignPickerUI : ModalWindowBase {
 
 	private void ApplyAndClose() {
 		if (_target != null && _target.OwnerStructure.IsAlive()) {
+			// Preserve live border styles in case tape was applied or removed while the picker was open.
+			_draftFront.BorderStyle = _target.FrontFace.BorderStyle;
+			_draftBack.BorderStyle = _target.BackFace.BorderStyle;
 			_target.ApplyConfig(_draftFront, _draftBack, broadcast: true);
 		}
 		Close();
@@ -240,6 +248,7 @@ internal sealed class SignPickerFlagBar {
 		_onCopyOtherFace = onCopyOtherFace;
 	}
 
+	/// <summary>Builds the Front/Back flag tab bar, face toggle, copy button, and hidden-face notice.</summary>
 	public void Build(Transform panel) {
 		_flagTabBar = ButtonBuilder.CreateTabBar(panel, "FlagTabBar");
 		_frontTabBtn = ButtonBuilder.CreateTab(_flagTabBar.transform, "Front", () => _onSwitchFace(false));
@@ -255,6 +264,7 @@ internal sealed class SignPickerFlagBar {
 		ModalBuilder.CreateOverlayLabel(_disabledNotice.transform, "Face hidden.", paddingX: 12f, paddingY: 4f);
 	}
 
+	/// <summary>Synchronises flag tab selection, enable toggle, and copy label to the active draft face.</summary>
 	public void Sync(bool isFlag, bool editingBack, bool faceEnabled) {
 		_flagTabBar.SetActive(isFlag);
 		_flagControlsRow.SetActive(isFlag);
@@ -285,6 +295,7 @@ internal sealed class SignPickerTextArrowSection {
 		_setDraft = setDraft;
 	}
 
+	/// <summary>Builds the multi-line sign text input and direction arrow dropdown inside <paramref name="panel"/>.</summary>
 	public void Build(Transform panel) {
 		_textSection = ModalBuilder.CreateSection(panel, "TextSection");
 		_textInput = InputFieldBuilder.Create(_textSection.transform, "Sign text", 128, height: 88f, multiLine: true);
@@ -302,11 +313,13 @@ internal sealed class SignPickerTextArrowSection {
 		}, 34f);
 	}
 
+	/// <summary>Shows or hides the text input and arrow dropdown sections.</summary>
 	public void SetVisibility(bool showText, bool showArrow) {
 		_textSection.SetActive(showText);
 		_arrowSection.SetActive(showArrow);
 	}
 
+	/// <summary>Populates the text field and arrow dropdown from <paramref name="face"/>.</summary>
 	public void SyncValues(SignFaceState face, bool isStation) {
 		InputFieldBuilder.SetPlaceholder(_textInput, isStation ? "Station name" : "Sign text");
 		_textInput.SetTextWithoutNotify(face.Text ?? string.Empty);

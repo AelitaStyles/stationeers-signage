@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using Assets.Scripts;
@@ -104,21 +105,25 @@ public sealed class LocalMapSnapshot {
 		}
 	}
 
+	private const int MaxDoors = 2048;
+	private const int MaxRoomNameLength = 64;
+
 	private static void ParseOrigin(string section, LocalMapSnapshot snap) {
 		string[] origin = section.Split(',');
 		if (origin.Length != 2) return;
-		if (int.TryParse(origin[0], out int ox)) snap.ConsoleCellX = ox;
-		if (int.TryParse(origin[1], out int oz)) snap.ConsoleCellZ = oz;
+		if (int.TryParse(origin[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int ox)) snap.ConsoleCellX = ox;
+		if (int.TryParse(origin[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int oz)) snap.ConsoleCellZ = oz;
 	}
 
 	private static void ParseDoorsSection(string payload, HashSet<(int X, int Z, int Dir)> doors) {
 		if (string.IsNullOrEmpty(payload)) return;
 		foreach (string tok in payload.Split(',')) {
+			if (doors.Count >= MaxDoors) break;
 			string[] dParts = tok.Split('/');
 			if (dParts.Length == 3
-				&& int.TryParse(dParts[0], out int dx)
-				&& int.TryParse(dParts[1], out int dz)
-				&& int.TryParse(dParts[2], out int dir)) {
+				&& int.TryParse(dParts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dx)
+				&& int.TryParse(dParts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dz)
+				&& int.TryParse(dParts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dir)) {
 				doors.Add((dx, dz, dir & 3));
 			}
 		}
@@ -126,17 +131,18 @@ public sealed class LocalMapSnapshot {
 
 	private static void TryParseRoomSection(string section, List<RoomEntry> rooms, ref int totalCells) {
 		string[] parts = section.Split(':');
-		if (parts.Length < 5 || !long.TryParse(parts[0], out long roomId)) return;
+		if (parts.Length < 5 || !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long roomId)) return;
 
-		if (!int.TryParse(parts[2], out int colorIndex) || (colorIndex >= 0 && !TransitPalette.IsValid(colorIndex))) {
+		if (!int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int colorIndex) || (colorIndex >= 0 && !TransitPalette.IsValid(colorIndex))) {
 			colorIndex = -1;
 		}
 
+		string decodedName = PayloadEncoding.Decode(parts[3], $"Room {roomId}");
 		RoomEntry entry = new() {
 			RoomId = roomId,
 			Hidden = parts[1] == "1",
 			ColorIndex = colorIndex,
-			Name = PayloadEncoding.Decode(parts[3], $"Room {roomId}")
+			Name = decodedName.Length > MaxRoomNameLength ? decodedName.Substring(0, MaxRoomNameLength) : decodedName
 		};
 
 		ParseRoomCells(parts[4], entry.Cells, ref totalCells);
@@ -151,7 +157,8 @@ public sealed class LocalMapSnapshot {
 			if (totalCells >= LocalMapScanner.MaxTotalCells) break;
 			int slash = tok.IndexOf('/');
 			if (slash <= 0) continue;
-			if (int.TryParse(tok.Substring(0, slash), out int cx) && int.TryParse(tok.Substring(slash + 1), out int cz)) {
+			if (int.TryParse(tok.Substring(0, slash), NumberStyles.Integer, CultureInfo.InvariantCulture, out int cx)
+				&& int.TryParse(tok.Substring(slash + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int cz)) {
 				cells.Add((cx, cz));
 				totalCells++;
 			}
@@ -177,6 +184,7 @@ public static class LocalMapScanner {
 		(-1, 0, 3)
 	};
 
+	/// <summary>Intermediate cell-to-room lookup collected during a single-level floor scan.</summary>
 	private sealed class LevelScanData {
 		public Dictionary<(int x, int z), Room> CellToRoom;
 		public Dictionary<Room, List<(int x, int z)>> RoomCells;
@@ -418,6 +426,7 @@ internal static class LocalMapDoorDetector {
 	private const int BigGridStep = 20;
 	private const int HalfBigGrid = 10;
 
+	/// <summary>Returns <c>true</c> when a door structure spans the cell edge in direction <c>(dx, dz)</c>.</summary>
 	internal static bool HasDoorOnEdge(GridController gridWorld, int cx, int cy, int cz, int dx, int dz) {
 		int fx = cx + dx * HalfBigGrid;
 		int fz = cz + dz * HalfBigGrid;

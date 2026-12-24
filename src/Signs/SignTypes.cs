@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using Assets.Scripts;
-using Assets.Scripts.Objects;
-using DLC;
 using Signage.Icons;
 using Signage.Pictures;
 using UnityEngine;

@@ -3,7 +3,6 @@
 
 using System;
 using System.Reflection;
-using Signage.Utilities;
 using Stationeers.PrefabKit;
 using UnityEngine;
 
@@ -22,7 +21,7 @@ internal static class IconTextureLoader {
 		Texture2D readable = texture;
 		bool createdTemp = false;
 		if (!texture.isReadable) {
-			readable = TextureUtility.BlitToReadable(texture, texture.width, texture.height, mipChain: false, makeNoLongerReadable: false);
+			readable = PrefabTextureHelper.BlitToReadable(texture, texture.width, texture.height, mipChain: false, makeNoLongerReadable: false);
 			if (readable == null) return Array.Empty<byte>();
 			createdTemp = true;
 		}
@@ -57,7 +56,8 @@ internal static class IconTextureLoader {
 		Texture2D tex = new(size, size, TextureFormat.RGBA32, mipChain: false) {
 			name = "SignageIcon_Circle",
 			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Bilinear
+			filterMode = FilterMode.Bilinear,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		tex.SetPixels32(pixels);
 		tex.Apply(updateMipmaps: false, makeNoLongerReadable: makeNoLongerReadable);
@@ -68,7 +68,7 @@ internal static class IconTextureLoader {
 	/// Downsamples <paramref name="src"/> to a square non-readable GPU thumbnail of <paramref name="targetSize"/>.
 	/// </summary>
 	internal static Texture2D DownsampleToGpuOnly(Texture2D src, int targetSize) {
-		Texture2D thumb = TextureUtility.BlitToReadable(
+		Texture2D thumb = PrefabTextureHelper.BlitToReadable(
 			src,
 			targetSize,
 			targetSize,
@@ -79,6 +79,7 @@ internal static class IconTextureLoader {
 		if (thumb != null) {
 			thumb.wrapMode = TextureWrapMode.Clamp;
 			thumb.filterMode = FilterMode.Bilinear;
+			thumb.hideFlags = HideFlags.HideAndDontSave;
 		}
 		return thumb;
 	}
@@ -102,6 +103,7 @@ internal static class IconTextureLoader {
 		}
 		tex.wrapMode = TextureWrapMode.Clamp;
 		tex.filterMode = FilterMode.Bilinear;
+		tex.hideFlags = HideFlags.HideAndDontSave;
 		return tex;
 	}
 }

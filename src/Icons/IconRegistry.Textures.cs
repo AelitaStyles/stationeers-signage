@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using Assets.Scripts;
 using UnityEngine;
 
 namespace Signage.Icons;
@@ -14,7 +15,7 @@ public static partial class IconRegistry {
 	/// Lazily decodes and caches the full-resolution readable icon texture for the given icon key.
 	/// </summary>
 	public static Texture2D GetIconTexture(string key) {
-		if (string.IsNullOrEmpty(key)) return null;
+		if (GameManager.IsBatchMode || string.IsNullOrEmpty(key)) return null;
 		Initialize();
 		if (BuiltinIconTextures.TryGetValue(key, out Texture2D cachedBuiltin)) {
 			return cachedBuiltin;
@@ -41,7 +42,7 @@ public static partial class IconRegistry {
 	/// Lazily creates a 64x64 non-readable GPU thumbnail for the given icon key.
 	/// </summary>
 	public static Texture2D GetPickerThumbnail(string key) {
-		if (string.IsNullOrEmpty(key)) return null;
+		if (GameManager.IsBatchMode || string.IsNullOrEmpty(key)) return null;
 		Initialize();
 		if (BuiltinIcons.TryGetValue(key, out BuiltinIconEntry builtinEntry)) {
 			return GetOrCreateBuiltinThumbnail(key, builtinEntry);
@@ -95,7 +96,7 @@ public static partial class IconRegistry {
 	/// Lazily decodes and caches the requested arrow texture.
 	/// </summary>
 	public static Texture2D GetArrowTexture(ArrowDirection dir) {
-		if (dir == ArrowDirection.None) return null;
+		if (GameManager.IsBatchMode || dir == ArrowDirection.None) return null;
 		Initialize();
 		if (ArrowTextures.TryGetValue(dir, out Texture2D cached)) {
 			return cached;

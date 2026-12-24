@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Signs;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -27,7 +26,7 @@ public static class SignCasingAtlas {
 
 	private static Material _baseCasingMaterial;
 
-	private static readonly Stationeers.PrefabKit.MaterialVariantCache<(int colorIndex, BatteryLedState led)> CachedMaterials = new();
+	private static readonly MaterialVariantCache<(int colorIndex, BatteryLedState led)> CachedMaterials = new();
 
 	/// <summary>Caches the shared vanilla sign casing material as the base template for recolouring.</summary>
 	internal static void RegisterBaseMaterial(Material mat) {
@@ -67,14 +66,14 @@ public static class SignCasingAtlas {
 	/// Applies the cached painted casing &amp; battery LED material to a sign's custom embedded model.
 	/// </summary>
 	public static void ApplyCasingMaterial(SignController sign) {
-		if (sign == null || !sign.UsesCustomAtlas || _baseCasingMaterial == null) {
+		if (GameManager.IsBatchMode || sign == null || !sign.UsesCustomAtlas || _baseCasingMaterial == null) {
 			return;
 		}
 
 		Transform modelRoot = sign.transform.Find(SignageAssets.ModelRootName);
 		if (modelRoot == null) return;
 
-		int colorIndex = SignColorAndDefaults.ResolveFrameColorIndex(sign);
+		int colorIndex = SignRuntime.ResolveFrameColorIndex(sign);
 		BatteryLedState ledState = sign.BacklitPower.ComputeLedState(sign.Owner, sign.IsBacklit);
 		Material targetMat = GetOrCreateCasingMaterial(colorIndex, ledState);
 		if (targetMat == null) return;
@@ -91,7 +90,7 @@ public static class SignCasingAtlas {
 
 		if (!ReplaceCasingSlots(sign, mr, mats, targetMat)) return;
 
-		Stationeers.PrefabKit.PrefabRegistryHelper.ApplySharedMaterials(sign.Owner, mr, mats, notifyRenderStateChanged: true);
+		PrefabRegistryHelper.ApplySharedMaterials(sign.Owner, mr, mats, notifyRenderStateChanged: true);
 	}
 
 	private static bool ReplaceCasingSlots(SignController sign, MeshRenderer mr, Material[] mats, Material targetMat) {
@@ -159,9 +158,9 @@ public static class SignCasingAtlas {
 			Texture2D mask = SignCasingTextureBuilder.GetOrCreateLedEmissionMask();
 			Color c = ledColor;
 			float boost = ledState == BatteryLedState.Blue ? 1.8f : 1.35f;
-			TextureUtility.SetEmission(mat, c * boost, mask, emissiveIsBlack: true);
+			PrefabTextureHelper.SetEmission(mat, c * boost, mask, emissiveIsBlack: true);
 		} else {
-			TextureUtility.ClearEmission(mat);
+			PrefabTextureHelper.ClearEmission(mat);
 		}
 		return tex;
 	}
@@ -184,6 +183,7 @@ internal static class SignCasingTextureBuilder {
 	private static int _baseAtlasHeight;
 	private static Texture2D _ledEmissionMask;
 
+	/// <summary>Destroys the cached LED emission mask and clears copied base atlas pixels.</summary>
 	internal static void Reset() {
 		if (_ledEmissionMask != null) {
 			Object.Destroy(_ledEmissionMask);
@@ -194,6 +194,7 @@ internal static class SignCasingTextureBuilder {
 		_baseAtlasHeight = 0;
 	}
 
+	/// <summary>Captures a readable pixel copy of the shared casing colour atlas if not already loaded.</summary>
 	internal static bool EnsureBaseAtlasPixels(Material baseCasingMaterial) {
 		if (_baseAtlasPixels != null) return true;
 
@@ -207,7 +208,7 @@ internal static class SignCasingTextureBuilder {
 			return true;
 		}
 
-		Texture2D readable = TextureUtility.CopyToReadable(srcTex);
+		Texture2D readable = PrefabTextureHelper.CopyToReadable(srcTex);
 		if (readable == null) return false;
 		try {
 			_baseAtlasWidth = readable.width;
@@ -219,6 +220,7 @@ internal static class SignCasingTextureBuilder {
 		}
 	}
 
+	/// <summary>Builds a recoloured casing atlas texture with the requested outer paint and battery LED swatch.</summary>
 	internal static Texture2D BuildAtlasTexture(
 		int colorIndex,
 		BatteryLedState ledState,
@@ -249,13 +251,15 @@ internal static class SignCasingTextureBuilder {
 		Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: true) {
 			name = $"SignageAtlas_c{colorIndex}_{ledState}",
 			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Bilinear
+			filterMode = FilterMode.Bilinear,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		tex.SetPixels32(pixels);
 		tex.Apply(updateMipmaps: true, makeNoLongerReadable: true);
 		return tex;
 	}
 
+	/// <summary>Returns the cached binary emission mask isolating the battery LED region of the casing atlas.</summary>
 	internal static Texture2D GetOrCreateLedEmissionMask() {
 		if (_ledEmissionMask != null) return _ledEmissionMask;
 
@@ -278,7 +282,8 @@ internal static class SignCasingTextureBuilder {
 		_ledEmissionMask = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: false) {
 			name = "SignageLedEmissionMask",
 			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Point
+			filterMode = FilterMode.Point,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		_ledEmissionMask.SetPixels32(pixels);
 		_ledEmissionMask.Apply(updateMipmaps: false, makeNoLongerReadable: true);

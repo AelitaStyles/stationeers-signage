@@ -2,12 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using Assets.Scripts;
-using Assets.Scripts.Objects;
-using Signage.Icons;
 using Signage.Paint;
 using Signage.Pictures;
-using Signage.Utilities;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -40,6 +36,8 @@ internal sealed class SignVisualBuffers {
 			sign.LayoutMode = SignLayoutMode.Icon1x1;
 		}
 
+		DestroyAndClear(ref _frontTexture);
+		DestroyAndClear(ref _backTexture);
 		_frontTexture = CreateSignTexture(w, h);
 		if (_frontMaterial != null) _frontMaterial.mainTexture = _frontTexture;
 
@@ -62,15 +60,15 @@ internal sealed class SignVisualBuffers {
 	/// <summary>Renders standard text/icon/station/strip faces onto the sign's backing textures.</summary>
 	public void RenderStandardFaces(SignController sign, Action scheduleDeferredRefresh) {
 		BindLiveMaterials(sign, normalizeNew: false);
-		Color frontBg = SignColorAndDefaults.ResolveBackgroundColor(sign, isBackFace: false);
-		Color? frontFg = SignColorAndDefaults.ResolveForegroundOverrideColor(sign, isBackFace: false);
+		Color frontBg = SignRuntime.ResolveBackgroundColor(sign, isBackFace: false);
+		Color? frontFg = SignRuntime.ResolveForegroundOverrideColor(sign, isBackFace: false);
 		bool isGlow = sign.IsPhotoluminescent;
 
 		EnsureEmissionTextures(sign, isGlow);
 		SignFaceRenderer.RenderStandardFace(sign, _frontTexture, _frontEmissionTexture, sign.FrontFace, frontBg, frontFg, isGlow && sign.HasFrontPhosphor, isBackFace: false, scheduleDeferredRefresh);
 		if (sign.IsFlagSign) {
-			Color backBg = SignColorAndDefaults.ResolveBackgroundColor(sign, isBackFace: true);
-			Color? backFg = SignColorAndDefaults.ResolveForegroundOverrideColor(sign, isBackFace: true);
+			Color backBg = SignRuntime.ResolveBackgroundColor(sign, isBackFace: true);
+			Color? backFg = SignRuntime.ResolveForegroundOverrideColor(sign, isBackFace: true);
 			SignFaceRenderer.RenderStandardFace(sign, _backTexture, _backEmissionTexture, sign.BackFace, backBg, backFg, isGlow && sign.HasBackPhosphor, isBackFace: true, scheduleDeferredRefresh);
 		}
 
@@ -80,7 +78,7 @@ internal sealed class SignVisualBuffers {
 	/// <summary>Renders picture faces and requests proximity streaming when custom blobs are assigned.</summary>
 	public void RenderPictureFaces(SignController sign) {
 		BindLiveMaterials(sign, normalizeNew: true);
-		Color bg = SignColorAndDefaults.ResolveBackgroundColor(sign);
+		Color bg = SignRuntime.ResolveBackgroundColor(sign);
 
 		BindPictureMaterial(sign, _frontMaterial, SignPictureTextureResolver.ResolvePictureFaceTexture(sign.FrontPicture));
 		if (sign.IsFlagSign) {
@@ -106,7 +104,7 @@ internal sealed class SignVisualBuffers {
 			changed |= BindPictureMaterial(sign, _backMaterial, tex);
 		}
 		if (changed) {
-			UpdateEmission(sign, SignColorAndDefaults.ResolveBackgroundColor(sign));
+			UpdateEmission(sign, SignRuntime.ResolveBackgroundColor(sign));
 		}
 	}
 
@@ -122,7 +120,7 @@ internal sealed class SignVisualBuffers {
 			changed |= BindPictureMaterial(sign, _backMaterial, placeholder);
 		}
 		if (changed) {
-			UpdateEmission(sign, SignColorAndDefaults.ResolveBackgroundColor(sign));
+			UpdateEmission(sign, SignRuntime.ResolveBackgroundColor(sign));
 		}
 	}
 
@@ -247,7 +245,8 @@ internal sealed class SignVisualBuffers {
 	private static Texture2D CreateSignTexture(int width, int height) => new(width, height, TextureFormat.RGBA32, mipChain: true) {
 		wrapMode = TextureWrapMode.Clamp,
 		filterMode = FilterMode.Trilinear,
-		anisoLevel = 4
+		anisoLevel = 4,
+		hideFlags = HideFlags.HideAndDontSave
 	};
 
 	private static void DestroyAndClear<T>(ref T asset) where T : Object {

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using Assets.Scripts.Objects;
-using Signage.Signs;
 using Signage.Tape;
 using Stationeers.ModKit;
 using Stationeers.PrefabKit;
@@ -13,7 +12,7 @@ namespace Signage.Prefabs;
 /// <summary>
 /// Clones and configures individual SmallGrid tape strip structure prefabs from <c>StructureSign1x1</c>.
 /// </summary>
-internal static class TapePieceBuilder {
+internal static class TapeStripPrefabBuilder {
 	// Wall/floor outer cladding sits at +/-0.130 m from the BigGrid plane; 0.131 m (+1 mm) sits flush with zero z-fighting.
 	private const float TapeSurfaceOffset = 0.131f;
 
@@ -43,7 +42,9 @@ internal static class TapePieceBuilder {
 		PrefabRegistryHelper.StripMeshComponents(go);
 		sign.MeshRenderer = null;
 
-		Mesh mesh = TapeMeshBuilder.CreateTapeMesh(shape, TapeSurfaceOffset, lengthCells, planarHazardUvs: style == TapeStyle.HazardStripe);
+		Mesh mesh = PrefabRegistry.TrackGeneratedAsset(
+			TapeMeshBuilder.CreateTapeMesh(shape, TapeSurfaceOffset, lengthCells, planarHazardUvs: style == TapeStyle.HazardStripe)
+		);
 		MeshRenderer tapeMr = TapePieceGeometry.AttachTapeMesh(go, mesh, tapeMat, layer);
 		TapePieceGeometry.ConfigureBoundsAndCollider(sign, go, mesh.bounds, layer);
 
@@ -72,7 +73,7 @@ internal static class TapePieceBuilder {
 		TankLabelStructureBuilder.ConfigureNonBlockingSignClone(clone, owningKit, displayName, lengthCells, layer);
 }
 
-/// <summary>Attaches tape mesh renderers and configures trigger colliders for <see cref="TapePieceBuilder"/>.</summary>
+/// <summary>Attaches tape mesh renderers and configures trigger colliders for <see cref="TapeStripPrefabBuilder"/>.</summary>
 internal static class TapePieceGeometry {
 	/// <summary>Creates a child MeshFilter and MeshRenderer for a tape strip mesh.</summary>
 	internal static MeshRenderer AttachTapeMesh(GameObject root, Mesh mesh, Material tapeMat, int layer) {

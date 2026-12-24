@@ -4,7 +4,7 @@
 using Assets.Scripts;
 using Assets.Scripts.Objects.Items;
 using Signage.Paint;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Prefabs;
@@ -36,9 +36,10 @@ internal static class PhosphorCanMaterials {
 
 	/// <summary>Captures the shared source texture and paint material from the vanilla spray can.</summary>
 	public static SourceContext CaptureSource(SprayCan sourceCan) {
+		if (GameManager.IsBatchMode) return new SourceContext();
 		Material origPaint = sourceCan.PaintMaterial;
-		Texture mainTex = !GameManager.IsBatchMode ? FindFirstMainTexture(sourceCan) : null;
-		Texture2D readable = mainTex != null ? TextureUtility.CopyToReadable(mainTex) : null;
+		Texture mainTex = FindFirstMainTexture(sourceCan);
+		Texture2D readable = mainTex != null ? PrefabTextureHelper.CopyToReadable(mainTex) : null;
 
 		return new SourceContext {
 			Standard = Shader.Find("Standard"),
@@ -54,6 +55,7 @@ internal static class PhosphorCanMaterials {
 
 	/// <summary>Applies phosphor paint and recoloured can body/strip materials to a cloned spray can.</summary>
 	public static void ApplyToCan(SprayCan can, SourceContext ctx, PhosphorSpec spec) {
+		if (GameManager.IsBatchMode) return;
 		Material paintMat = CreatePaintMaterial(ctx, spec);
 		if (paintMat != null) {
 			can.PaintMaterial = paintMat;
@@ -81,6 +83,8 @@ internal static class PhosphorCanMaterials {
 		if (paintMat != null) {
 			paintMat.name = $"SignagePhosphorPaint_{spec.Id}";
 			paintMat.color = spec.DaylightColor;
+			paintMat.hideFlags = HideFlags.HideAndDontSave;
+			PrefabRegistry.TrackGeneratedAsset(paintMat);
 		}
 		return paintMat;
 	}
@@ -122,14 +126,14 @@ internal static class PhosphorCanMaterials {
 			Material m = CloneWithStandardShader(current, ctx.Standard, $"SignagePhosphorCanMat_{spec.Id}");
 			m.color = Color.white;
 			m.mainTexture = canAlbedo;
-			TextureUtility.SetEmission(m, Color.white * 0.24f, canEmission);
+			PrefabTextureHelper.SetEmission(m, Color.white * 0.24f, canEmission);
 			return m;
 		}
 
 		if (IsOriginalPaintMaterial(current, ctx)) {
 			Material m = CloneWithStandardShader(current, ctx.Standard, $"SignagePhosphorStripMat_{spec.Id}");
 			m.color = spec.DaylightColor;
-			TextureUtility.SetEmission(m, spec.GlowColor * 0.24f, emissionMap: null);
+			PrefabTextureHelper.SetEmission(m, spec.GlowColor * 0.24f, emissionMap: null);
 			return m;
 		}
 
@@ -143,7 +147,7 @@ internal static class PhosphorCanMaterials {
 	}
 
 	private static Material CloneWithStandardShader(Material source, Shader standard, string name) {
-		Material m = new Material(source) { name = name };
+		Material m = PrefabRegistry.TrackGeneratedAsset(new Material(source) { name = name, hideFlags = HideFlags.HideAndDontSave });
 		if (standard != null && (m.shader == null || m.shader.name == "Standard")) {
 			m.shader = standard;
 		}
@@ -214,10 +218,11 @@ internal static class PhosphorCanMaterials {
 		Texture2D tex = new Texture2D(width, height, TextureFormat.RGBA32, mipChain: true) {
 			name = name,
 			filterMode = FilterMode.Trilinear,
-			anisoLevel = 4
+			anisoLevel = 4,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		tex.SetPixels32(pixels);
 		tex.Apply(updateMipmaps: true, makeNoLongerReadable: true);
-		return tex;
+		return PrefabRegistry.TrackGeneratedAsset(tex);
 	}
 }

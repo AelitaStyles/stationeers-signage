@@ -32,6 +32,11 @@ public static class SignageNetwork {
 	public static void Register(Mod mod) => SignageNetworkRegistration.Register(mod);
 
 	/// <summary>
+	/// Unsubscribes live configuration change hooks on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() => SignageNetworkRegistration.Shutdown();
+
+	/// <summary>
 	/// Sends each connected remote client its current effective upload policy so UI updates live
 	/// whenever the server's mode, limits, or access lists change.
 	/// </summary>
@@ -115,12 +120,17 @@ public static class SignageNetwork {
 	/// <summary>Checks and records a per-client custom picture upload against the rolling 1-minute rate limit.</summary>
 	internal static bool CheckUploadRateLimit(long hostId) =>
 		PicturePolicySync.CheckUploadRateLimit(hostId);
+
+	/// <summary>Checks and records a per-client picture blob fetch against the rolling 1-minute rate limit.</summary>
+	internal static bool CheckFetchRateLimit(long hostId) =>
+		PicturePolicySync.CheckFetchRateLimit(hostId);
 }
 
 /// <summary>
 /// Constructs and dispatches outbound Signage network messages to connected peers.
 /// </summary>
 internal static class SignageNetworkSenders {
+	/// <summary>Sends a circuitboard's serialised configuration payload to connected peers.</summary>
 	internal static void SendCircuitboardConfig(CircuitboardBase board) {
 		if (board == null || board.Board == null) return;
 		new CircuitboardConfigMessage {
@@ -129,6 +139,7 @@ internal static class SignageNetworkSenders {
 		}.SendToPeers();
 	}
 
+	/// <summary>Sends a two-sided door's label state to peers, skipping <paramref name="exceptHostId"/>.</summary>
 	internal static void SendDoorLabels(Door door, long exceptHostId) {
 		if (door == null || (!NetworkManager.IsClient && !NetworkManager.IsServer)) return;
 		DoorLabelState state = DoorSideLabels.Get(door);
@@ -143,6 +154,7 @@ internal static class SignageNetworkSenders {
 		message.SendToPeersExcept(exceptHostId);
 	}
 
+	/// <summary>Sends a door's Hazard Tape overlay state from the server to connected clients.</summary>
 	internal static void SendDoorHazard(Door door, long exceptHostId) {
 		if (door == null || !NetworkManager.IsServer) return;
 		DoorHazardState state = DoorHazardOverlay.Get(door);
@@ -162,26 +174,29 @@ internal static class SignageNetworkSenders {
 		message.SendToPeersExcept(exceptHostId);
 	}
 
+	/// <summary>Sends a sign or strip label's configuration snapshot to connected peers.</summary>
 	internal static void SendSignConfig(SignController sign) {
 		if (sign == null || sign.OwnerStructure == null) return;
 		SignSerialization.CreateMessage(sign).SendToPeers();
 	}
 
+	/// <summary>Broadcasts a tape strip or roll's secondary colour and phosphor channels from the server.</summary>
 	internal static void SendTapeColor(
 		Thing tapeThing,
 		int secondaryColorIndex,
 		PhosphorColorId primaryPhosphor,
 		PhosphorColorId secondaryPhosphor
 	) {
-		if (tapeThing == null) return;
+		if (tapeThing == null || !NetworkManager.IsServer) return;
 		new TapeColorMessage {
 			ThingId = tapeThing.ReferenceId,
 			SecondaryColorIndex = secondaryColorIndex,
 			PrimaryPhosphor = (byte)primaryPhosphor,
 			SecondaryPhosphor = (byte)secondaryPhosphor
-		}.SendToPeers();
+		}.SendAll(-1);
 	}
 
+	/// <summary>Sends a Picture Frame or Decal's picture selection and scale to connected peers.</summary>
 	internal static void SendPictureSet(PictureFrame frame, PictureSourceKind sourceKind, int builtinIndex, string imageHash, float decalScale) {
 		if (frame == null) return;
 		new PictureSetMessage {
@@ -195,9 +210,10 @@ internal static class SignageNetworkSenders {
 }
 
 /// <summary>
-/// Registers Signage network messages, RPCs, join serializers, and live config change hooks.
+/// Registers Signage network messages, RPCs, join serialisers, and live config change hooks.
 /// </summary>
 internal static class SignageNetworkRegistration {
+	/// <summary>Registers Signage network messages, RPCs, join serialisers, and config change listeners.</summary>
 	internal static void Register(Mod mod) {
 		mod.Networking.Required = true;
 		mod.Networking.VersionValidator = VersionValidators.SameMinor(mod);
@@ -223,6 +239,19 @@ internal static class SignageNetworkRegistration {
 		}
 		if (SignageConfig.MaxTextureDimension != null) {
 			SignageConfig.MaxTextureDimension.SettingChanged += OnServerPolicyConfigChanged;
+		}
+	}
+
+	/// <summary>Unsubscribes server policy config change listeners on plugin teardown.</summary>
+	internal static void Shutdown() {
+		if (SignageConfig.CustomUploadMode != null) {
+			SignageConfig.CustomUploadMode.SettingChanged -= OnServerPolicyConfigChanged;
+		}
+		if (SignageConfig.MaxUploadBytes != null) {
+			SignageConfig.MaxUploadBytes.SettingChanged -= OnServerPolicyConfigChanged;
+		}
+		if (SignageConfig.MaxTextureDimension != null) {
+			SignageConfig.MaxTextureDimension.SettingChanged -= OnServerPolicyConfigChanged;
 		}
 	}
 

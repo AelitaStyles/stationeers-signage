@@ -7,7 +7,6 @@ using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Paint;
 using Signage.Prefabs;
-using Signage.Utilities;
 using Stationeers.PrefabKit;
 using UnityEngine;
 
@@ -38,7 +37,7 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 
 	private void Awake() {
 		_owner = GetComponent<Thing>();
-		TextureUtility.EnsureRendererPropertyDictionaries(_owner);
+		PrefabRegistryHelper.EnsureRendererPropertyDictionaries(_owner);
 		RefreshColors();
 	}
 
@@ -57,8 +56,8 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 		if (_owner == null) _owner = GetComponent<Thing>();
 		if (_owner == null) return;
 
-		int colorIdx = TextureUtility.GetCustomColorIndex(_owner);
-		Color? painted = colorIdx >= 0 ? GameManager.GetColorSwatch(colorIdx)?.Color : null;
+		int colorIdx = PrefabTextureHelper.GetCustomColorIndex(_owner);
+		Color? painted = colorIdx >= 0 && GameManager.IsValidColor(colorIdx) ? GameManager.GetColorSwatch(colorIdx)?.Color : null;
 		int secIdx = TapeStrip.ResolveSecondaryColor(SecondaryColorIndex, out Color? secondary);
 		PhosphorColorId p1 = PrimaryPhosphor;
 		PhosphorColorId p2 = SupportsSecondary ? SecondaryPhosphor : PhosphorColorId.None;
@@ -90,7 +89,7 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 			sideColor = painted ?? TapeStrip.DefaultDaylight;
 			return;
 		}
-		sideColor = painted.HasValue && TextureUtility.GetLuminance(painted.Value) > 0.52f
+		sideColor = painted.HasValue && PrefabTextureHelper.GetLuminance(painted.Value) > 0.52f
 			? painted.Value
 			: TapeStrip.DefaultDaylight;
 	}
@@ -112,7 +111,7 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 		if (_owner == null) _owner = GetComponent<Thing>();
 		if (_owner == null) return null;
 
-		int c1 = TextureUtility.GetCustomColorIndex(_owner);
+		int c1 = PrefabTextureHelper.GetCustomColorIndex(_owner);
 		int c2 = SupportsSecondary ? SecondaryColorIndex : -1;
 		PhosphorColorId p1 = PrimaryPhosphor;
 		PhosphorColorId p2 = SupportsSecondary ? SecondaryPhosphor : PhosphorColorId.None;
@@ -127,16 +126,10 @@ public class TapeRoll : MonoBehaviour, ITapeColorChannels {
 internal static class TapeRollThumbnailCache {
 	private static readonly Dictionary<(TapeStyle style, int c1, int c2, PhosphorColorId p1, PhosphorColorId p2), Sprite> Cache = new();
 
-	internal static void Reset() {
-		foreach (Sprite sprite in Cache.Values) {
-			if (sprite == null) continue;
-			Texture2D tex = sprite.texture;
-			Object.Destroy(sprite);
-			if (tex != null) Object.Destroy(tex);
-		}
-		Cache.Clear();
-	}
+	/// <summary>Destroys all cached tape roll thumbnail sprites and textures.</summary>
+	internal static void Reset() => PrefabCacheCleanup.DestroyAndClear(Cache, destroyTextures: true);
 
+	/// <summary>Returns a cached 3D-rendered sprite matching the roll's painted and phosphor channels.</summary>
 	internal static Sprite GetOrCreate(Thing owner, TapeStyle style, int c1, int c2, PhosphorColorId p1, PhosphorColorId p2) {
 		if (c1 < 0 && c2 < 0 && p1 == PhosphorColorId.None && p2 == PhosphorColorId.None) {
 			return owner.Thumbnail;
@@ -155,6 +148,8 @@ internal static class TapeRollThumbnailCache {
 			renderSize: 256
 		);
 		if (rendered != null) {
+			rendered.hideFlags = HideFlags.HideAndDontSave;
+			if (rendered.texture != null) rendered.texture.hideFlags = HideFlags.HideAndDontSave;
 			Cache[key] = rendered;
 			return rendered;
 		}

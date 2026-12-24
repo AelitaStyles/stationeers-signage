@@ -45,14 +45,16 @@ internal static class TankLabelMaterials {
 		Shader std = foundStd != null ? foundStd : sourceMats[labelIdx].shader;
 		_casingMaterial = new Material(std) {
 			name = "TankLabelCasingMat",
-			color = new Color(0.24f, 0.26f, 0.29f, 1f)
+			color = new Color(0.24f, 0.26f, 0.29f, 1f),
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		_casingMaterial.SetFloat("_Metallic", 0.55f);
 		_casingMaterial.SetFloat("_Glossiness", 0.45f);
 
 		_kitLabelMaterial = new Material(sourceMats[labelIdx]) {
 			name = "TankLabelPreviewMat",
-			color = Color.white
+			color = Color.white,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		if (!GameManager.IsBatchMode) {
 			_kitPreviewTexture = BuildKitPreviewTexture();
@@ -78,7 +80,8 @@ internal static class TankLabelMaterials {
 		const int h = 104;
 		Texture2D tex = new(w, h, TextureFormat.RGBA32, mipChain: false) {
 			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Bilinear
+			filterMode = FilterMode.Bilinear,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 
 		Color32 bg = new(226, 230, 235, 255);

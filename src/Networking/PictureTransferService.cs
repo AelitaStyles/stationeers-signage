@@ -119,15 +119,25 @@ internal static class PictureTransferService {
 }
 
 /// <summary>
-/// Manages per-client picture upload policy broadcasts and rolling 1-minute upload rate limits.
+/// Manages per-client picture upload policy broadcasts and rolling 1-minute upload/fetch rate limits.
 /// </summary>
 internal static class PicturePolicySync {
-	private static readonly Dictionary<long, Queue<DateTime>> UploadTimestampsByHost = new();
+	private const int MaxFetchesPerMinute = 60;
+	private const int PruneThreshold = 32;
 
-	/// <summary>Clears server picture policy overrides and per-host upload rate-limit windows on world unload.</summary>
+	private static readonly Dictionary<long, Queue<DateTime>> UploadTimestampsByHost = new();
+	private static readonly Dictionary<long, Queue<DateTime>> FetchTimestampsByHost = new();
+	private static volatile int _sessionGeneration;
+
+	/// <summary>Monotonically increasing counter incremented on each world unload or session reset.</summary>
+	internal static int SessionGeneration => _sessionGeneration;
+
+	/// <summary>Clears server picture policy overrides and per-host upload/fetch rate-limit windows on world unload.</summary>
 	internal static void ClearSessionState() {
+		_sessionGeneration++;
 		SignageConfig.ClearServerPicturePolicy();
 		UploadTimestampsByHost.Clear();
+		FetchTimestampsByHost.Clear();
 	}
 
 	/// <summary>Sends each connected remote client its current effective upload policy.</summary>
@@ -150,22 +160,50 @@ internal static class PicturePolicySync {
 	}
 
 	/// <summary>Checks and records a per-client custom picture upload against the rolling 1-minute rate limit.</summary>
-	internal static bool CheckUploadRateLimit(long clientId) {
+	internal static bool CheckUploadRateLimit(long clientId) =>
+		CheckRateLimit(UploadTimestampsByHost, clientId, SignageConfig.MaxUploadsPerMinute.Value);
+
+	/// <summary>Checks and records a per-client picture blob fetch against the rolling 1-minute rate limit.</summary>
+	internal static bool CheckFetchRateLimit(long clientId) =>
+		CheckRateLimit(FetchTimestampsByHost, clientId, MaxFetchesPerMinute);
+
+	private static bool CheckRateLimit(Dictionary<long, Queue<DateTime>> buckets, long clientId, int maxPerMinute) {
 		DateTime now = DateTime.UtcNow;
-		if (!UploadTimestampsByHost.TryGetValue(clientId, out Queue<DateTime> queue)) {
+		if (!buckets.TryGetValue(clientId, out Queue<DateTime> queue)) {
+			if (buckets.Count >= PruneThreshold) {
+				PruneExpiredBuckets(buckets, now);
+			}
 			queue = new Queue<DateTime>();
-			UploadTimestampsByHost[clientId] = queue;
+			buckets[clientId] = queue;
 		}
 
-		while (queue.Count > 0 && (now - queue.Peek()).TotalSeconds > 60.0) {
-			queue.Dequeue();
-		}
-
-		if (queue.Count >= SignageConfig.MaxUploadsPerMinute.Value) {
+		DrainExpired(queue, now);
+		if (queue.Count >= maxPerMinute) {
 			return false;
 		}
 
 		queue.Enqueue(now);
 		return true;
+	}
+
+	private static void DrainExpired(Queue<DateTime> queue, DateTime now) {
+		while (queue.Count > 0 && (now - queue.Peek()).TotalSeconds > 60.0) {
+			queue.Dequeue();
+		}
+	}
+
+	private static void PruneExpiredBuckets(Dictionary<long, Queue<DateTime>> buckets, DateTime now) {
+		List<long> stale = null;
+		foreach (var kv in buckets) {
+			DrainExpired(kv.Value, now);
+			if (kv.Value.Count == 0) {
+				stale ??= new List<long>();
+				stale.Add(kv.Key);
+			}
+		}
+		if (stale == null) return;
+		for (int i = 0; i < stale.Count; i++) {
+			buckets.Remove(stale[i]);
+		}
 	}
 }

@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Collections.Generic;
 using Assets.Scripts.Objects;
 using Signage.Compat;
 using Signage.Pictures;
 using Signage.TankLabels;
 using Signage.Tape;
 using Stationeers.PrefabKit;
+using Object = UnityEngine.Object;
 
 namespace Signage.Prefabs;
 
@@ -24,7 +26,18 @@ public static class PrefabRegistry {
 	public const string KitChevronTape = "ItemKitChevronTape";
 	public const string KitTankLabel = "ItemTankLabel";
 
+	private static readonly List<Object> GeneratedAssets = new();
 	private static bool _registered;
+
+	/// <summary>
+	/// Records a prefab-owned procedural mesh, material, or texture so <see cref="Reset"/> destroys it cleanly.
+	/// </summary>
+	internal static T TrackGeneratedAsset<T>(T asset) where T : Object {
+		if (asset != null) {
+			GeneratedAssets.Add(asset);
+		}
+		return asset;
+	}
 
 	/// <summary>
 	/// Registers all Signage prefabs if vanilla prefabs are loaded. Safe to invoke multiple times.
@@ -57,11 +70,16 @@ public static class PrefabRegistry {
 		_registered = false;
 		PrefabCloneHelper.Reset();
 		SignCasingAtlas.Reset();
-		SignModelLoader.Reset();
 		TapeStrip.ResetStaticCaches();
 		TapeRoll.ResetThumbnailCache();
 		TankLabelMeshBuilder.ResetCache();
 		TankLabelPrefabBuilder.Reset();
 		BuiltinPictureRegistry.ClearDecodedTextures();
+		for (int i = 0; i < GeneratedAssets.Count; i++) {
+			if (GeneratedAssets[i] != null) {
+				Object.Destroy(GeneratedAssets[i]);
+			}
+		}
+		GeneratedAssets.Clear();
 	}
 }

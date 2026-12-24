@@ -8,10 +8,11 @@ using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
 using HarmonyLib;
+using Signage.Doors;
 using Signage.Networking;
 using Signage.Paint;
 using Signage.Tape;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Patches;
@@ -59,6 +60,7 @@ public static class TapePatches {
 	[HarmonyPrefix]
 	[HarmonyPatch(typeof(Thing), nameof(Thing.GetThumbnail), new Type[0])]
 	private static bool TapeRollGetThumbnailPrefix(Thing __instance, ref Sprite __result) {
+		if (GameManager.IsBatchMode) return true;
 		TapeRoll roll = __instance.GetComponent<TapeRoll>();
 		if (roll != null) {
 			Sprite thumb = roll.GetOrCreateRollThumbnail();
@@ -78,7 +80,7 @@ public static class TapePatches {
 	private static void MultiConstructorConstructPrefix(MultiConstructor __instance) {
 		TapeRoll roll = __instance.GetComponent<TapeRoll>();
 		if (roll != null) {
-			_pendingRollPrimaryColor = TextureUtility.GetCustomColorIndex(__instance);
+			_pendingRollPrimaryColor = PrefabTextureHelper.GetCustomColorIndex(__instance);
 			_pendingRollSecondaryColor = roll.SupportsSecondary ? roll.SecondaryColorIndex : -1;
 			_pendingRollPrimaryPhosphor = roll.PrimaryPhosphor;
 			_pendingRollSecondaryPhosphor = roll.SupportsSecondary ? roll.SecondaryPhosphor : PhosphorColorId.None;
@@ -201,9 +203,13 @@ public static class TapePatches {
 	/// <summary>Applies saved secondary colour and phosphor channels onto a tape strip or roll.</summary>
 	internal static void ApplySavedChannels(ITapeColorChannels target, int secondaryColorIndex, int rawPrimary, int rawSecondary) {
 		if (target == null) return;
-		target.SecondaryColorIndex = secondaryColorIndex;
+		target.SecondaryColorIndex = target.SupportsSecondary
+			? DoorHazardSideState.SanitiseColorIndex(secondaryColorIndex)
+			: -1;
 		target.PrimaryPhosphor = PhosphorPalette.Sanitize(rawPrimary);
-		target.SecondaryPhosphor = PhosphorPalette.Sanitize(rawSecondary);
+		target.SecondaryPhosphor = target.SupportsSecondary
+			? PhosphorPalette.Sanitize(rawSecondary)
+			: PhosphorColorId.None;
 		target.RefreshColors();
 	}
 }

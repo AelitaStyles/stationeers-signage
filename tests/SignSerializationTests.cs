@@ -364,4 +364,150 @@ public sealed class SignSerializationTests {
 		Assert.Equal(expected, mirrored.Arrow);
 		Assert.Equal("EXIT", mirrored.Text);
 	}
+
+	[Fact]
+	public void ReadFromSaveDataAndApplyMessage_SanitiseOutOfRangeColorIndices() {
+		SignSaveData badSave = new() {
+			BadgePaletteVersion = 1,
+			SecondaryColorIndex = 9999,
+			FrameColorIndex = -50,
+			BackPrimaryColorIndex = 500,
+			BackSecondaryColorIndex = -99
+		};
+		SignController fromSave = new() { MountMode = SignMountMode.Flag };
+		SignSerialization.ReadFromSaveData(fromSave, badSave);
+
+		Assert.Equal(-1, fromSave.SecondaryColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, fromSave.FrameColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, fromSave.BackPrimaryColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, fromSave.BackSecondaryColorIndex);
+
+		SignConfigMessage badMsg = new() {
+			SecondaryColorIndex = -2,
+			FrameColorIndex = 99999,
+			BackPrimaryColorIndex = 99999,
+			BackSecondaryColorIndex = -10
+		};
+		SignController fromMsg = new() { MountMode = SignMountMode.Flag };
+		SignSerialization.ApplyMessage(fromMsg, badMsg);
+
+		Assert.Equal(-1, fromMsg.SecondaryColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, fromMsg.FrameColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, fromMsg.BackPrimaryColorIndex);
+		Assert.Equal(SignController.InheritColorIndex, fromMsg.BackSecondaryColorIndex);
+	}
+
+	[Fact]
+	public void ReadFromSaveData_SanitisesOutOfRangeBadgeColorIndex() {
+		SignSaveData badSave = new() {
+			BadgePaletteVersion = 1,
+			FrontBadgeColor = 99,
+			BackBadgeColor = -5
+		};
+		SignController sign = new() { MountMode = SignMountMode.Flag };
+		SignSerialization.ReadFromSaveData(sign, badSave);
+
+		Assert.Equal(-1, sign.FrontFace.BadgeColorIndex);
+		Assert.Equal(-1, sign.BackFace.BadgeColorIndex);
+	}
+
+	[Fact]
+	public void ApplyClientMessage_PreservesServerAuthoritativePaintPhosphorFrameAndBorders() {
+		SignController sign = CreateSampleSign(isFlag: true, isPicture: false);
+		SignConfigMessage spoofed = SignSerialization.CreateMessage(sign);
+		spoofed.FrontText = "UPDATED FRONT";
+		spoofed.BackText = "UPDATED BACK";
+		spoofed.FrontBorderStyle = (byte)SignBorderStyle.None;
+		spoofed.BackBorderStyle = (byte)SignBorderStyle.Hazard;
+		spoofed.SecondaryColorIndex = 11;
+		spoofed.PrimaryPhosphor = (byte)PhosphorColorId.Red;
+		spoofed.SecondaryPhosphor = (byte)PhosphorColorId.Aqua;
+		spoofed.FrameColorIndex = 9;
+		spoofed.BackPrimaryColorIndex = 8;
+		spoofed.BackSecondaryColorIndex = 7;
+		spoofed.BackPrimaryPhosphor = (byte)PhosphorColorId.White;
+		spoofed.BackSecondaryPhosphor = (byte)PhosphorColorId.Green;
+
+		bool applied = SignSerialization.ApplyClientMessage(sign, spoofed);
+
+		Assert.True(applied);
+		Assert.Equal("UPDATED FRONT", sign.FrontFace.Text);
+		Assert.Equal("UPDATED BACK", sign.BackFace.Text);
+		Assert.Equal(SignBorderStyle.Hazard, sign.FrontFace.BorderStyle);
+		Assert.Equal(SignBorderStyle.Solid, sign.BackFace.BorderStyle);
+		Assert.Equal(5, sign.SecondaryColorIndex);
+		Assert.Equal(PhosphorColorId.Green, sign.PrimaryPhosphor);
+		Assert.Equal(PhosphorColorId.Amber, sign.SecondaryPhosphor);
+		Assert.Equal(1, sign.FrameColorIndex);
+		Assert.Equal(4, sign.BackPrimaryColorIndex);
+		Assert.Equal(6, sign.BackSecondaryColorIndex);
+		Assert.Equal(PhosphorColorId.Blue, sign.BackPrimaryPhosphor);
+		Assert.Equal(PhosphorColorId.None, sign.BackSecondaryPhosphor);
+		Assert.False(SignSerialization.MessagesEqual(spoofed, SignSerialization.CreateMessage(sign)));
+	}
+
+	[Fact]
+	public void ApplyClientMessage_PictureSign_UpdatesPicturesOnlyAndSanitisesInvalidValues() {
+		SignController sign = CreateSampleSign(isFlag: true, isPicture: true);
+		string originalFrontText = sign.FrontFace.Text;
+
+		SignConfigMessage msg = SignSerialization.CreateMessage(sign);
+		msg.FrontText = "SPOOFED";
+		msg.FrontBorderStyle = (byte)SignBorderStyle.None;
+		msg.FrontPictureSource = (byte)PictureSourceKind.Builtin;
+		msg.FrontPictureIndex = -7;
+		msg.BackPictureSource = (byte)PictureSourceKind.ModArtwork;
+		msg.BackPictureHash = "invalid key without colon";
+
+		bool applied = SignSerialization.ApplyClientMessage(sign, msg);
+
+		Assert.True(applied);
+		Assert.Equal(originalFrontText, sign.FrontFace.Text);
+		Assert.Equal(SignBorderStyle.Hazard, sign.FrontFace.BorderStyle);
+		Assert.Equal(PictureSourceKind.Builtin, sign.FrontPicture.Source);
+		Assert.Equal(0, sign.FrontPicture.BuiltinIndex);
+		Assert.Equal(PictureSourceKind.Builtin, sign.BackPicture.Source);
+		Assert.Equal(string.Empty, sign.BackPicture.ImageHash);
+	}
+
+	[Fact]
+	public void ApplyClientMessage_FlatPlainTextSign_IsRejected() {
+		SignController sign = new() {
+			MountMode = SignMountMode.Flat,
+			LayoutMode = SignLayoutMode.Text1x1,
+			FrontFace = new SignFaceState { Enabled = true, Text = "ORIGINAL", BorderStyle = SignBorderStyle.Solid }
+		};
+		SignConfigMessage msg = SignSerialization.CreateMessage(sign);
+		msg.FrontText = "SPOOFED";
+		msg.FrontBorderStyle = (byte)SignBorderStyle.Hazard;
+
+		bool applied = SignSerialization.ApplyClientMessage(sign, msg);
+
+		Assert.False(applied);
+		Assert.Equal("ORIGINAL", sign.FrontFace.Text);
+		Assert.Equal(SignBorderStyle.Solid, sign.FrontFace.BorderStyle);
+	}
+
+	[Fact]
+	public void IsPictureFaceUnchanged_MatchesIdenticalFacesAndDetectsChanges() {
+		string hashA = new('a', 64);
+		string hashB = new('b', 64);
+		SignPictureFaceState customFace = new() {
+			Source = PictureSourceKind.CustomBlob,
+			BuiltinIndex = 0,
+			ImageHash = hashA
+		};
+		SignPictureFaceState builtinFace = new() {
+			Source = PictureSourceKind.Builtin,
+			BuiltinIndex = 4,
+			ImageHash = string.Empty
+		};
+
+		Assert.True(SignSerialization.IsPictureFaceUnchanged(customFace, (byte)PictureSourceKind.CustomBlob, 0, hashA));
+		Assert.False(SignSerialization.IsPictureFaceUnchanged(customFace, (byte)PictureSourceKind.CustomBlob, 0, hashB));
+		Assert.False(SignSerialization.IsPictureFaceUnchanged(customFace, (byte)PictureSourceKind.Builtin, 0, string.Empty));
+		Assert.True(SignSerialization.IsPictureFaceUnchanged(builtinFace, (byte)PictureSourceKind.Builtin, 4, string.Empty));
+		Assert.False(SignSerialization.IsPictureFaceUnchanged(builtinFace, (byte)PictureSourceKind.Builtin, 5, string.Empty));
+		Assert.False(SignSerialization.IsPictureFaceUnchanged(builtinFace, (byte)PictureSourceKind.CustomBlob, 0, hashA));
+	}
 }

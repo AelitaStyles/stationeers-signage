@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Objects.Motherboards;
@@ -28,6 +29,7 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		public string Body { get; set; } = string.Empty;
 	}
 
+	/// <summary>Active kiosk display state for <see cref="InfopointCircuitboard"/>.</summary>
 	internal enum LiveViewState {
 		Idle,
 		Menu,
@@ -52,9 +54,9 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 	public IReadOnlyList<InfoPage> Pages => _pages;
 	internal List<InfoPage> PageList => _pages;
 
-	// Live view state
-	private LiveViewState _liveState = LiveViewState.Idle;
-	private int _activePageIndex;
+	// Live view state (volatile so off-thread IC10 GetLogicValue reads stay coherent)
+	private volatile LiveViewState _liveState = LiveViewState.Idle;
+	private volatile int _activePageIndex;
 	private float _lastInteractionTime;
 	private float _sensorClearedAt = -1f;
 	private float _nextSensorPollTime;
@@ -78,26 +80,32 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 	private Color AccentColor => TransitPalette.GetColor(AccentColorIndex);
 	private bool IsHeldOpenExternally => _currentlyTriggeredSensors.Count > 0 || _logicForceOpen || _logicPageOverride > 0;
 
+	/// <summary>Guarantees the kiosk always retains at least one topic page.</summary>
 	internal void EnsureAtLeastOnePage() {
 		if (_pages.Count == 0) {
 			_pages.Add(new InfoPage { Title = "Information", Body = string.Empty });
 		}
 	}
 
+	/// <summary>Refreshes live kiosk visuals and broadcasts updated configuration to peers.</summary>
 	internal void NotifyConfigMutated() {
 		ApplyVisualState();
 		BroadcastConfig();
 	}
 
+	/// <summary>Removes the topic page at <paramref name="index"/>, clamping the active page index.</summary>
 	internal void DeletePageAt(int index) {
 		_pages.RemoveAt(index);
 		_activePageIndex = Mathf.Clamp(_activePageIndex, 0, _pages.Count - 1);
 		NotifyConfigMutated();
 	}
 
+	/// <summary>Returns <c>true</c> when the occupancy sensor with <paramref name="sensorId"/> is linked to this kiosk.</summary>
 	internal bool IsSensorLinked(long sensorId) => _linkedSensorIds.Contains(sensorId);
 
+	/// <summary>Links or unlinks an occupancy sensor and immediately updates kiosk visibility if triggered.</summary>
 	internal void SetSensorLinked(OccupancySensor sensor, bool isOn) {
+		if (sensor == null) return;
 		long id = sensor.ReferenceId;
 		if (isOn) {
 			_linkedSensorIds.Add(id);
@@ -113,11 +121,13 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		BroadcastConfig();
 	}
 
+	/// <summary>Finds all <see cref="OccupancySensor"/> devices connected to this console's data network.</summary>
 	internal List<OccupancySensor> FindNetworkSensors() =>
 		InfopointSensorLookup.Find(HostConsole);
 
 	// --- Screens ---
 
+	/// <inheritdoc />
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		if (virtualSize.x <= 1f || virtualSize.y <= 1f) return;
 		bool wide = ScreenViewportScaler.ClassifyAspect(virtualSize) == ScreenAspectLayout.Wide;
@@ -127,21 +137,25 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <inheritdoc />
 	protected override void BuildMainScreen(RectTransform viewport) {
 		_liveScreen = new InfopointLiveScreen(HandleManualOpen, HandleManualClose, HandlePageBack, HandleSelectTopic);
 		_liveScreen.Build(viewport, Title, AccentColor);
 		ApplyVisualState();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildConfigScreen(RectTransform viewport) {
 		_configScreen = new InfopointConfigScreen(this);
 		_configScreen.Build(viewport);
 	}
 
+	/// <inheritdoc />
 	protected override void OnConfigViewportSizeChanged(Vector2 virtualSize) {
 		_configScreen?.RebuildPageList();
 	}
 
+	/// <inheritdoc />
 	protected override void OnModeChanged(bool isNormal) {
 		if (!isNormal) {
 			_configScreen?.ShowMainPage();
@@ -150,6 +164,7 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 
 	// --- Interaction, Presence & Animation ---
 
+	/// <inheritdoc />
 	public override void OnLinkedSensorTriggered(OccupancySensor sensor, bool isTriggered) {
 		if (ReferenceEquals(sensor, null)) return;
 		_pendingSensorEvents.Enqueue((sensor.ReferenceId, isTriggered));
@@ -306,12 +321,15 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 
 	// --- IC10 direct Console logic ---
 
+	/// <inheritdoc />
 	public override bool CanLogicRead(LogicType logicType) =>
 		logicType is LogicType.Setting or LogicType.Open or LogicType.Mode;
 
+	/// <inheritdoc />
 	public override bool CanLogicWrite(LogicType logicType) =>
 		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode;
 
+	/// <inheritdoc />
 	public override double GetLogicValue(LogicType logicType) {
 		if (logicType is LogicType.Setting or LogicType.Open) {
 			if (_logicForceOpen || _logicPageOverride > 0) return 1.0;
@@ -325,6 +343,7 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		return 0.0;
 	}
 
+	/// <inheritdoc />
 	public override bool SetLogicValue(LogicType logicType, double value) {
 		if (double.IsNaN(value) || double.IsInfinity(value)) return true;
 		int iv = ClampLogicToInt(value);
@@ -374,16 +393,19 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 
 	// --- Save / Sync ---
 
+	/// <inheritdoc />
 	public override void RefreshAfterExternalUpdate() {
 		ApplyVisualState();
 		_configScreen?.RefreshAfterExternalUpdate(IsNormalMode);
 	}
 
+	/// <inheritdoc />
 	public override string SerializePayload() {
 		EnsureAtLeastOnePage();
 		return InfopointPayloadCodec.Serialize(this, _linkedSensorIds, _logicForceOpen, _logicPageOverride);
 	}
 
+	/// <inheritdoc />
 	public override void DeserializeClientPayload(string payload, long senderHostId = -1) {
 		bool savedForceOpen = _logicForceOpen;
 		int savedPageOverride = _logicPageOverride;
@@ -393,6 +415,7 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 		ApplyLogicStateToLiveView();
 	}
 
+	/// <inheritdoc />
 	public override void DeserializePayload(string payload) {
 		if (!InfopointPayloadCodec.TryDeserialize(payload, this, _linkedSensorIds, out bool forceOpen, out int pageOverride)) {
 			return;
@@ -405,6 +428,11 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 
 /// <summary>Serialises and deserialises <see cref="InfopointCircuitboard"/> payloads.</summary>
 internal static class InfopointPayloadCodec {
+	private const int MaxLinkedSensors = 64;
+	private const int MaxTitleLength = 128;
+	private const int MaxBodyLength = 4096;
+
+	/// <summary>Encodes an Infopoint board's pages, linked sensors, and logic overrides into an <c>INFO1</c> payload string.</summary>
 	internal static string Serialize(InfopointCircuitboard board, HashSet<long> sensorIds, bool forceOpen, int pageOverride) {
 		string sensors = string.Join(",", sensorIds);
 		StringBuilder pagesSb = new();
@@ -417,6 +445,7 @@ internal static class InfopointPayloadCodec {
 		return $"INFO1|{board.AccentColorIndex}|{PayloadEncoding.Encode(board.Title)}|{sensors}|{pagesSb}|{(forceOpen ? 1 : 0)}|{pageOverride}";
 	}
 
+	/// <summary>Decodes an <c>INFO1</c> payload string into <paramref name="board"/> and its linked sensor set.</summary>
 	internal static bool TryDeserialize(
 		string payload,
 		InfopointCircuitboard board,
@@ -430,15 +459,15 @@ internal static class InfopointPayloadCodec {
 		string[] parts = payload.Split('|');
 		if (parts.Length < 7 || parts[0] != "INFO1") return false;
 
-		if (int.TryParse(parts[1], out int accent)) {
+		if (int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int accent)) {
 			board.AccentColorIndex = TransitPalette.IsValid(accent) ? accent : TransitPalette.DefaultIndex;
 		}
-		board.Title = PayloadEncoding.Decode(parts[2], "INFORMATION");
+		board.Title = Clamp(PayloadEncoding.Decode(parts[2], "INFORMATION"), MaxTitleLength);
 		ParseSensors(parts[3], sensorIds);
 		ParsePages(parts[4], board);
 
 		forceOpen = parts[5] == "1";
-		if (int.TryParse(parts[6], out int lo)) {
+		if (int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int lo)) {
 			pageOverride = lo <= 0 ? 0 : Mathf.Clamp(lo, 1, board.PageList.Count);
 		}
 		return true;
@@ -452,19 +481,23 @@ internal static class InfopointPayloadCodec {
 				int sep = tok.IndexOf(':');
 				if (sep < 0) continue;
 				board.PageList.Add(new InfopointCircuitboard.InfoPage {
-					Title = PayloadEncoding.Decode(tok.Substring(0, sep), "Information"),
-					Body = PayloadEncoding.Decode(tok.Substring(sep + 1))
+					Title = Clamp(PayloadEncoding.Decode(tok.Substring(0, sep), "Information"), MaxTitleLength),
+					Body = Clamp(PayloadEncoding.Decode(tok.Substring(sep + 1)), MaxBodyLength)
 				});
 			}
 		}
 		board.EnsureAtLeastOnePage();
 	}
 
+	private static string Clamp(string value, int maxLen) =>
+		!string.IsNullOrEmpty(value) && value.Length > maxLen ? value.Substring(0, maxLen) : (value ?? string.Empty);
+
 	private static void ParseSensors(string raw, HashSet<long> sensorIds) {
 		sensorIds.Clear();
 		if (string.IsNullOrEmpty(raw)) return;
 		foreach (string tok in raw.Split(',')) {
-			if (long.TryParse(tok, out long id)) sensorIds.Add(id);
+			if (sensorIds.Count >= MaxLinkedSensors) break;
+			if (long.TryParse(tok, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id)) sensorIds.Add(id);
 		}
 	}
 }

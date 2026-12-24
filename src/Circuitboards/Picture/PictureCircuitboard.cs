@@ -66,6 +66,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <inheritdoc />
 	protected override void OnBoardReady() {
 		PictureStreamManager.RegisterBoard(this);
 		if (HasCustomBlobSlides) {
@@ -73,22 +74,26 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <inheritdoc />
 	protected override void OnDestroy() {
 		PictureStreamManager.UnregisterBoard(this);
 		base.OnDestroy();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildMainScreen(RectTransform viewport) {
 		_stage = new PictureSlideStage();
 		_stage.Build(viewport);
 		SnapToCurrentSlide();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildConfigScreen(RectTransform viewport) {
 		_configScreen = new PictureBoardConfigScreen(this);
 		_configScreen.Build(viewport);
 	}
 
+	/// <inheritdoc />
 	protected override void OnModeChanged(bool isNormal) {
 		_isNormalModeSnapshot = isNormal;
 		if (!isNormal) {
@@ -97,15 +102,18 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <inheritdoc />
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		if (virtualSize.x <= 1f || virtualSize.y <= 1f) return;
 		_stage?.UpdateAspect(virtualSize.x / virtualSize.y);
 	}
 
+	/// <inheritdoc />
 	protected override void OnConfigViewportSizeChanged(Vector2 virtualSize) {
 		_configScreen?.RebuildSlideList();
 	}
 
+	/// <summary>Selects a slideshow interval preset index and broadcasts the change.</summary>
 	internal void SetIntervalIndex(int idx) {
 		int next = Mathf.Clamp(idx, 0, PictureBoardState.IntervalPresetsSeconds.Length - 1);
 		if (IntervalIndex == next) return;
@@ -114,6 +122,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		BroadcastConfig();
 	}
 
+	/// <summary>Selects the slide transition mode (crossfade or cut) and broadcasts the change.</summary>
 	internal void SetTransitionMode(int idx) {
 		int next = Mathf.Clamp(idx, 0, PictureBoardState.TransitionLabels.Length - 1);
 		if (TransitionMode == next) return;
@@ -121,6 +130,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		BroadcastConfig();
 	}
 
+	/// <summary>Selects the playback mode (auto, hold, or shuffle) and broadcasts the change.</summary>
 	internal void SetPlaybackMode(int idx) {
 		int next = Mathf.Clamp(idx, 0, PictureBoardState.PlaybackModeLabels.Length - 1);
 		if (PlaybackMode == next) return;
@@ -155,6 +165,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		BroadcastConfig();
 	}
 
+	/// <summary>Reorders the currently selected slide up or down by <paramref name="delta"/> positions.</summary>
 	internal void MoveSelectedSlide(int delta) {
 		if (_configScreen == null) return;
 		int from = _configScreen.SelectedSlideIndex;
@@ -175,6 +186,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		BroadcastConfig();
 	}
 
+	/// <summary>Deletes the currently selected slide, clamping selection and playback indices.</summary>
 	internal void DeleteSelectedSlide() {
 		if (_configScreen == null) return;
 		int idx = _configScreen.SelectedSlideIndex;
@@ -319,6 +331,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		_stage.TransitionToSlide(Slides, targetIndex, allowCrossfade: TransitionMode == 0);
 	}
 
+	/// <summary>Resolves the display texture for <paramref name="slide"/>, falling back to the placeholder.</summary>
 	internal static Texture2D ResolveSlideTexture(PictureSlide slide) =>
 		PictureSlideStage.ResolveSlideTexture(slide);
 
@@ -338,12 +351,15 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 
 	// --- IC10 direct Console logic ---
 
+	/// <inheritdoc />
 	public override bool CanLogicRead(LogicType logicType) =>
 		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode or LogicType.Setting;
 
+	/// <inheritdoc />
 	public override bool CanLogicWrite(LogicType logicType) =>
 		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode or LogicType.Setting;
 
+	/// <inheritdoc />
 	public override double GetLogicValue(LogicType logicType) => logicType switch {
 		LogicType.Open => _isNormalModeSnapshot ? 0.0 : 1.0,
 		LogicType.Activate => _lastLogicActivate ? 1.0 : 0.0,
@@ -352,6 +368,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		_ => 0.0
 	};
 
+	/// <inheritdoc />
 	public override bool SetLogicValue(LogicType logicType, double value) {
 		if (double.IsNaN(value) || double.IsInfinity(value)) return true;
 		int iv = ClampLogicToInt(value);
@@ -392,6 +409,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		return true;
 	}
 
+	/// <inheritdoc />
 	public override void RefreshAfterExternalUpdate() {
 		_configScreen?.SyncSettingsDropdowns();
 		_configScreen?.RebuildSlideList();
@@ -401,24 +419,34 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <inheritdoc />
 	public override string SerializePayload() =>
 		PictureBoardState.SerializePayload(Slides, IntervalIndex, TransitionMode, PlaybackMode, -1, PlaybackMode == 1 ? _currentSlideIndex : -1);
 
+	/// <inheritdoc />
 	public override void DeserializeClientPayload(string payload, long senderHostId = -1) {
+		HashSet<string> existingCustomHashes = PictureBoardState.CollectCustomBlobHashes(Slides);
 		DeserializePayload(payload);
 
-		// Reject custom blob slides that are disallowed or not cached on the server;
-		// CircuitboardConfigMessage echoes the authoritative payload back to the sender when stripped.
-		bool uploadsAllowed = SignageConfig.IsConnectionAllowedToUpload(senderHostId);
-		for (int i = Slides.Count - 1; i >= 0; i--) {
-			PictureSlide s = Slides[i];
-			if (s.Source == PictureSourceKind.CustomBlob
-				&& (!uploadsAllowed || !PictureCache.HasCachedBlob(s.Key))) {
-				Slides.RemoveAt(i);
-			}
+		// Reject newly introduced custom blob slides that are disallowed or not cached on the server,
+		// while preserving existing custom blobs already accepted on this board so non-uploaders
+		// can adjust settings or built-in slides without wiping an uploader's slides.
+		PictureBoardState.StripDisallowedNewCustomSlides(
+			Slides,
+			existingCustomHashes,
+			SignageConfig.IsConnectionAllowedToUpload(senderHostId),
+			PictureCache.HasCachedBlob
+		);
+
+		if (Slides.Count == 0) {
+			_currentSlideIndex = -1;
+		} else if (_currentSlideIndex >= Slides.Count) {
+			_currentSlideIndex = Slides.Count - 1;
 		}
+		_currentSlideSnapshot = _currentSlideIndex;
 	}
 
+	/// <inheritdoc />
 	public override void DeserializePayload(string payload) {
 		int interval = IntervalIndex;
 		int transition = TransitionMode;

@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using Assets.Scripts.Objects;
-using Assets.Scripts.UI;
 using Assets.Scripts.Util;
 using HarmonyLib;
 using Signage.Prefabs;
@@ -11,8 +9,7 @@ using Stationeers.PrefabKit;
 namespace Signage.Patches;
 
 /// <summary>
-/// Hooks fabricator UI population, Stationpedia initialisation, and recipe list generation
-/// so Signage's custom prefabs, thumbnails, and recipes are always registered in time.
+/// Hooks fabricator recipe list generation so Signage's custom prefabs appear in crafting menus.
 /// </summary>
 [HarmonyPatch]
 public static class CraftingPatches {

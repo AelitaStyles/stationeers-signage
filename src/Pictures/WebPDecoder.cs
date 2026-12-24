@@ -7,6 +7,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Signage.Config;
+using Stationeers.ModKit;
 
 namespace Signage.Pictures;
 
@@ -17,22 +18,24 @@ namespace Signage.Pictures;
 /// </summary>
 public static class WebPDecoder {
 	private const int WebPDemuxAbiVersion = 0x0107;
-	private const string WebPResourceName = "Signage.Native.win-x64.webp.dll";
-	private const string DemuxResourceName = "Signage.Native.win-x64.webpdemux.dll";
+	private const string ResourcePrefix = "Signage.Native.win-x64.";
 	private const string NativeFolderTag = "win-x64-1.6.0";
 	private const float MinValidDelaySeconds = 0.02f;
 	private const float DefaultFrameDelaySeconds = 0.10f;
 
+	private static readonly string[] NativeDllLoadOrder = { "webp.dll", "webpdemux.dll" };
 	private static readonly object LoadLock = new();
-	private static bool _loadAttempted;
-	private static bool _nativeLoaded;
+	private static volatile bool _loadAttempted;
+	private static volatile bool _nativeLoaded;
 
+	/// <summary>Unmanaged libwebp byte buffer descriptor passed to native P/Invoke calls.</summary>
 	[StructLayout(LayoutKind.Sequential)]
 	private struct WebPData {
 		public IntPtr Bytes;
 		public UIntPtr Size;
 	}
 
+	/// <summary>Unmanaged libwebpdemux animation metadata struct returned by <c>WebPAnimDecoderGetInfo</c>.</summary>
 	[StructLayout(LayoutKind.Sequential)]
 	private struct WebPAnimInfo {
 		public uint CanvasWidth;
@@ -45,9 +48,6 @@ public static class WebPDecoder {
 		public uint Pad2;
 		public uint Pad3;
 	}
-
-	[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-	private static extern IntPtr LoadLibraryW(string lpLibFileName);
 
 	[DllImport("webpdemux.dll", CallingConvention = CallingConvention.Cdecl)]
 	private static extern IntPtr WebPAnimDecoderNewInternal(ref WebPData webpData, IntPtr decOptions, int abiVersion);
@@ -279,63 +279,21 @@ public static class WebPDecoder {
 		if (_loadAttempted) return _nativeLoaded;
 		lock (LoadLock) {
 			if (_loadAttempted) return _nativeLoaded;
-			_loadAttempted = true;
 			_nativeLoaded = TryLoadNativeLibraries();
+			_loadAttempted = true;
 			return _nativeLoaded;
 		}
 	}
 
 	private static bool TryLoadNativeLibraries() {
-		if (!Environment.Is64BitProcess || Environment.OSVersion.Platform != PlatformID.Win32NT) {
-			return false;
-		}
-
-		try {
-			string nativeDir = Path.Combine(SignageConfig.GetCacheDirectory(), "native", NativeFolderTag);
-			Directory.CreateDirectory(nativeDir);
-
-			string webpPath = Path.Combine(nativeDir, "webp.dll");
-			string demuxPath = Path.Combine(nativeDir, "webpdemux.dll");
-
-			if (!ExtractResourceIfNeeded(WebPResourceName, webpPath)
-				|| !ExtractResourceIfNeeded(DemuxResourceName, demuxPath)) {
-				return false;
-			}
-
-			return TryLoadLibrary(webpPath, "webp.dll") && TryLoadLibrary(demuxPath, "webpdemux.dll");
-		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Could not initialise native WebP libraries: {ex.Message}");
-			return false;
-		}
-	}
-
-	private static bool TryLoadLibrary(string path, string displayName) {
-		if (LoadLibraryW(path) != IntPtr.Zero) return true;
-		SignagePlugin.Log?.LogWarning($"Failed to load native {displayName} (Win32 error {Marshal.GetLastWin32Error()}).");
-		return false;
-	}
-
-	private static bool ExtractResourceIfNeeded(string resourceName, string targetPath) {
-		Assembly asm = Assembly.GetExecutingAssembly();
-		using Stream stream = asm.GetManifestResourceStream(resourceName);
-		if (stream == null) {
-			SignagePlugin.Log?.LogWarning($"Missing embedded native resource: {resourceName}");
-			return false;
-		}
-
-		if (File.Exists(targetPath) && new FileInfo(targetPath).Length == stream.Length) {
-			return true;
-		}
-
-		string tmp = targetPath + ".tmp";
-		using (FileStream fs = new(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) {
-			stream.CopyTo(fs);
-		}
-		if (File.Exists(targetPath)) {
-			File.Delete(tmp);
-		} else {
-			File.Move(tmp, targetPath);
-		}
-		return true;
+		string nativeDir = Path.Combine(SignageConfig.GetCacheDirectory(), "native", NativeFolderTag);
+		return NativeDllLoader.TryLoadEmbedded(
+			Assembly.GetExecutingAssembly(),
+			ResourcePrefix,
+			nativeDir,
+			NativeDllLoadOrder,
+			gzipCompressed: false,
+			logWarning: static msg => SignagePlugin.Log?.LogWarning(msg)
+		);
 	}
 }

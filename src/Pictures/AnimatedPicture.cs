@@ -49,7 +49,8 @@ public sealed class AnimatedPicture : IDisposable {
 
 		Texture2D tex = new(decoded.Width, decoded.Height, TextureFormat.RGBA32, mipChain: false) {
 			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Bilinear
+			filterMode = FilterMode.Bilinear,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		tex.LoadRawTextureData(_frames[0]);
 		tex.Apply(updateMipmaps: false, makeNoLongerReadable: false);

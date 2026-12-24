@@ -94,6 +94,31 @@ public static class MonorailTopologyReader {
 	private static MethodInfo _dockIsTargetingJunctionMethod;
 	private static MethodInfo _dockIsParkedAtJunctionMethod;
 
+	/// <summary>Resets cached reflection handles on plugin teardown.</summary>
+	internal static void Shutdown() {
+		_resolved = false;
+		_routesField = null;
+		_getRouteMethod = null;
+		_allNetworksField = null;
+		_dockListField = null;
+		_routeIdProp = null;
+		_routeLoopingProp = null;
+		_routeTotalDistProp = null;
+		_routeJunctionsProp = null;
+		_rjRefIdField = null;
+		_rjJunctionField = null;
+		_rjRouteIdxField = null;
+		_rjRouteDistField = null;
+		_dockMovementNetProp = null;
+		_dockTargetIdxProp = null;
+		_dockTargetNameProp = null;
+		_dockIsIdleProp = null;
+		_dockTrainWorldPosProp = null;
+		_dockComputeSpeedMethod = null;
+		_dockIsTargetingJunctionMethod = null;
+		_dockIsParkedAtJunctionMethod = null;
+	}
+
 	private static bool EnsureResolved() {
 		if (_resolved) return true;
 		if (!MonorailCompat.IsInstalled) return false;
@@ -181,9 +206,10 @@ public static class MonorailTopologyReader {
 		object juncObj = _rjJunctionField?.GetValue(rj);
 		if (juncObj is not Thing thing || !thing.IsAlive()) return null;
 
+		long finalRefId = refId != 0L ? refId : thing.ReferenceId;
 		return new StationStopInfo {
-			ReferenceId = refId != 0L ? refId : thing.ReferenceId,
-			Name = ResolveThingLabel(thing, $"Station {refId}"),
+			ReferenceId = finalRefId,
+			Name = ResolveThingLabel(thing, $"Station {finalRefId}"),
 			WorldPosition = thing.transform.position,
 			RouteJunctionIndex = _rjRouteIdxField != null ? Convert.ToInt32(_rjRouteIdxField.GetValue(rj)) : fallbackIndex,
 			RouteDistance = _rjRouteDistField != null ? Convert.ToSingle(_rjRouteDistField.GetValue(rj)) : 0f,

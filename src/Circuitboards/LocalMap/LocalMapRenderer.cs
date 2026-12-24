@@ -25,6 +25,7 @@ internal static class LocalMapRenderer {
 		UiTheme.Rgb(54, 44, 44)  // Muted umber
 	};
 
+	/// <summary>Grid-aligned floor cells and doors rotated into the console's viewing orientation.</summary>
 	private sealed class RotatedFloorGeometry {
 		public Dictionary<(int x, int z), int> CellToRoomIdx;
 		public List<List<(int x, int z)>> RotatedCells;
@@ -36,6 +37,7 @@ internal static class LocalMapRenderer {
 		public int MaxZ;
 	}
 
+	/// <summary>Pixel dimensions and grid origin for rendering the floorplan texture.</summary>
 	private struct CanvasMetrics {
 		public int TexW;
 		public int TexH;

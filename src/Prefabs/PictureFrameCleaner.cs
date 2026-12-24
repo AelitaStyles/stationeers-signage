@@ -46,6 +46,7 @@ internal static class PictureFrameCleaner {
 
 		Mesh mesh = new Mesh {
 			name = $"SignageQuad_{width:0.##}x{height:0.##}",
+			hideFlags = HideFlags.HideAndDontSave,
 			vertices = new[] {
 				new Vector3(-hw, -hh, 0f),
 				new Vector3( hw, -hh, 0f),
@@ -63,7 +64,7 @@ internal static class PictureFrameCleaner {
 				: new[] { 0, 1, 2, 0, 2, 3 }
 		};
 		mesh.RecalculateBounds();
-		return mesh;
+		return PrefabRegistry.TrackGeneratedAsset(mesh);
 	}
 
 	private static void StripBuildStateCornerButtons(List<BuildState> buildStates, HashSet<Collider> removedColliders) {

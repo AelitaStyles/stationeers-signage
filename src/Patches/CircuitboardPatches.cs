@@ -2,22 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 using Assets.Scripts;
-using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Motherboards;
 using Assets.Scripts.Objects.Pipes;
-using Cysharp.Threading.Tasks;
 using HarmonyLib;
 using Signage.Circuitboards;
 
 namespace Signage.Patches;
 
 /// <summary>
-/// Routes Circuitboard lifecycle, mode-screw toggling, save/load, join-sync, IC10 Console logic,
-/// and linked OccupancySensor callbacks to <see cref="CircuitboardBase"/>, while suppressing
-/// cloned GasDisplay UI/polling routines.
+/// Routes Circuitboard lifecycle, mode-screw toggling, save/load, IC10 Console logic,
+/// and linked OccupancySensor callbacks to <see cref="CircuitboardBase"/>.
 /// </summary>
 [HarmonyPatch]
 public static class CircuitboardPatches {

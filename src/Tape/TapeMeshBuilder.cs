@@ -171,7 +171,7 @@ public static class TapeMeshBuilder {
 			colors[i] = Color.white;
 		}
 
-		Mesh mesh = new() { name = meshName };
+		Mesh mesh = new() { name = meshName, hideFlags = HideFlags.HideAndDontSave };
 		mesh.SetVertices(verts);
 		mesh.SetNormals(normals);
 		mesh.SetColors(colors);

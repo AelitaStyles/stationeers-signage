@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using Assets.Scripts;
+using System;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Cysharp.Threading.Tasks;
@@ -10,6 +10,7 @@ using Signage.Config;
 using Signage.Icons;
 using Signage.Pictures;
 using Stationeers.ModKit;
+using Stationeers.ModKit.Networking;
 
 namespace Signage.Networking.Messages;
 
@@ -49,26 +50,56 @@ public sealed class PictureSetMessage : INetworkMessage {
 		}
 
 		PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(SourceKind);
+		byte origSourceKind = SourceKind;
+		int origBuiltinIndex = BuiltinIndex;
+		string origImageHash = ImageHash ?? string.Empty;
+		float origDecalScale = DecalScale;
+
 		SourceKind = (byte)kind;
 		if (!ValidateIncomingSelection(frame, controller, kind, clientId)) return;
 
-		float clampedScale = DecalVisuals.ClampScale(DecalScale);
+		float clampedScale = controller.IsDecal ? PictureDecalVisuals.ClampScale(DecalScale) : 1f;
 		DecalScale = clampedScale;
 		controller.DecalScale = clampedScale;
 
-		if (!ApplySelection(controller, kind)) return;
+		if (!ApplySelection(frame, controller, kind)) {
+			if (NetworkManager.IsServer) {
+				SendAuthoritativeRollback(frame, controller, clientId);
+			}
+			return;
+		}
 
 		if (NetworkManager.IsServer) {
-			SourceKind = (byte)controller.SourceKind;
-			BuiltinIndex = frame.CurrentPictureIndex;
-			ImageHash = controller.ImageHash ?? string.Empty;
-			this.SendAll(clientId);
+			BroadcastAuthoritativeResult(frame, controller, origSourceKind, origBuiltinIndex, origImageHash, origDecalScale, clientId);
 		}
+	}
+
+	private void BroadcastAuthoritativeResult(
+		PictureFrame frame,
+		PictureFrameController controller,
+		byte origSourceKind,
+		int origBuiltinIndex,
+		string origImageHash,
+		float origDecalScale,
+		long clientId
+	) {
+		SourceKind = (byte)controller.SourceKind;
+		BuiltinIndex = frame.CurrentPictureIndex;
+		ImageHash = controller.ImageHash ?? string.Empty;
+		DecalScale = controller.DecalScale;
+		bool modified = SourceKind != origSourceKind
+			|| BuiltinIndex != origBuiltinIndex
+			|| !string.Equals(ImageHash, origImageHash, StringComparison.Ordinal)
+			|| Math.Abs(DecalScale - origDecalScale) > 0.0001f;
+		this.SendAll(modified ? -1 : clientId);
 	}
 
 	private bool ValidateIncomingSelection(PictureFrame frame, PictureFrameController controller, PictureSourceKind kind, long clientId) {
 		if (kind != PictureSourceKind.CustomBlob) return true;
-		if (!PictureSanitizer.IsValidHash(ImageHash)) return false;
+		if (!PictureSanitizer.IsValidHash(ImageHash)) {
+			if (NetworkManager.IsServer) SendAuthoritativeRollback(frame, controller, clientId);
+			return false;
+		}
 		if (!NetworkManager.IsServer) return true;
 
 		if (SignageConfig.IsConnectionAllowedToUpload(clientId)
@@ -83,18 +114,16 @@ public sealed class PictureSetMessage : INetworkMessage {
 	}
 
 	private static void SendAuthoritativeRollback(PictureFrame frame, PictureFrameController controller, long clientId) {
-		Client sender = Client.Find(clientId);
-		if (sender == null) return;
 		new PictureSetMessage {
 			ThingId = frame.ReferenceId,
 			SourceKind = (byte)controller.SourceKind,
 			BuiltinIndex = frame.CurrentPictureIndex,
 			ImageHash = controller.ImageHash ?? string.Empty,
 			DecalScale = controller.DecalScale
-		}.SendToClient(sender);
+		}.SendToClientId(clientId);
 	}
 
-	private bool ApplySelection(PictureFrameController controller, PictureSourceKind kind) {
+	private bool ApplySelection(PictureFrame frame, PictureFrameController controller, PictureSourceKind kind) {
 		if (kind == PictureSourceKind.CustomBlob) {
 			controller.SetCustomBlob(ImageHash, broadcast: false);
 			return true;
@@ -105,7 +134,7 @@ public sealed class PictureSetMessage : INetworkMessage {
 			controller.SetModArtwork(cleanKey, broadcast: false);
 			return true;
 		}
-		controller.SetBuiltinPicture(BuiltinIndex, broadcast: false);
+		controller.SetBuiltinPicture(PictureFrameController.ClampBuiltinIndex(frame, BuiltinIndex), broadcast: false);
 		return true;
 	}
 }
@@ -212,22 +241,36 @@ public sealed class PictureBlobFetchRpc : INetworkRPC {
 	}
 
 	/// <inheritdoc />
-	public UniTask ProcessCall(long clientId) {
+	public async UniTask ProcessCall(long clientId) {
 		if (!NetworkManager.IsServer || !PictureSanitizer.IsValidHash(ImageHash)) {
 			Found = false;
 			Bytes = null;
-			return UniTask.CompletedTask;
+			return;
 		}
 
-		if (PictureCache.TryReadCachedBlob(ImageHash, out byte[] bytes)) {
-			Found = true;
-			Bytes = bytes;
-		} else {
+		if (!SignageNetwork.CheckFetchRateLimit(clientId)) {
+			SignagePlugin.Log?.LogWarning($"Rate-limited picture fetch from {clientId}.");
 			Found = false;
 			Bytes = null;
+			return;
 		}
 
-		return UniTask.CompletedTask;
+		int sessionGen = PicturePolicySync.SessionGeneration;
+		string hash = ImageHash;
+		var (found, bytes) = await UniTask.RunOnThreadPool(() => {
+			bool ok = PictureCache.TryReadCachedBlob(hash, out byte[] data);
+			return (ok, data);
+		});
+		await UniTask.SwitchToMainThread();
+
+		if (!NetworkManager.IsServer || PicturePolicySync.SessionGeneration != sessionGen) {
+			Found = false;
+			Bytes = null;
+			return;
+		}
+
+		Found = found;
+		Bytes = found ? bytes : null;
 	}
 
 	/// <inheritdoc />

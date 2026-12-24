@@ -40,7 +40,7 @@ public sealed class TankLabel : MonoBehaviour {
 
 	/// <summary>
 	/// Snaps a world-space radial vector to the nearest horizontal cardinal direction relative to
-	/// <paramref name="tankUp"/> so Tank Labels align cleanly to the 4 cardinal sides (N/S/E/W).
+	/// <paramref name="tankTransform"/> so Tank Labels align cleanly to the 4 cardinal sides (N/S/E/W).
 	/// </summary>
 	public static Vector3 SnapCardinalOutward(Transform tankTransform, Vector3 worldPoint) {
 		if (tankTransform == null) return Vector3.forward;

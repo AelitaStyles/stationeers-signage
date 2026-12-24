@@ -11,6 +11,7 @@ using HarmonyLib;
 using Signage.Doors;
 using Signage.Signs;
 using Signage.UI;
+using Stationeers.ModKit;
 using Stationeers.UiKit;
 using UnityEngine;
 
@@ -99,22 +100,25 @@ public static class ToolInteractionPatches {
 			return;
 		}
 
-		ShowPlainSignTextPrompt(labeller, structure);
+		PlainSignTextPrompt.Show(labeller, structure);
 	}
+}
 
-	private static void ShowPlainSignTextPrompt(Labeller labeller, Structure structure) {
-		// Plain 1x1 / 1x2 text signs: open UIKit's multi-line TextPromptModal
+/// <summary>Opens UIKit's multi-line text prompt modal for plain 1x1 and 1x2 text signs.</summary>
+internal static class PlainSignTextPrompt {
+	/// <summary>Opens the multi-line text prompt modal for renaming a plain 1x1 or 1x2 text sign.</summary>
+	internal static void Show(Labeller labeller, Structure structure) {
 		TextPromptModal.Show(
 			"Sign Text",
 			structure.DisplayName ?? string.Empty,
 			submitted => {
-				if (structure == null) return;
+				if (!structure.IsAlive()) return;
 				if (GameManager.RunSimulation) {
 					Thing.RenameThing(structure.ReferenceId, submitted);
 				} else {
 					NetworkClient.RenameThing(structure.ReferenceId, submitted);
 				}
-				if (labeller != null) {
+				if (labeller.IsAlive()) {
 					labeller.PlaySound(Labeller.LabelConfirmHash);
 				}
 			},

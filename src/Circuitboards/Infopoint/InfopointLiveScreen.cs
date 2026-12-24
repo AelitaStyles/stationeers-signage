@@ -152,20 +152,24 @@ internal sealed class InfopointLiveScreen {
 		}
 	}
 
+	/// <summary>Creates a rich-text wrapped body label for markdown kiosk content.</summary>
 	internal static TextMeshProUGUI CreateMarkdownBodyLabel(Transform parent) =>
 		InfopointSingleViewChrome.CreateMarkdownBodyLabel(parent);
 
+	/// <summary>Creates a horizontal accent rule below a kiosk header.</summary>
 	internal static Image CreateAccentDivider(Transform parent, Color accent) =>
 		InfopointSingleViewChrome.CreateAccentDivider(parent, accent);
 }
 
 /// <summary>Static UI builders for the Infopoint stage, single-column menu view, and single-column page view.</summary>
 internal static class InfopointSingleViewChrome {
+	/// <summary>Creates the rounded dark stage surface inside <paramref name="viewport"/>.</summary>
 	internal static RectTransform CreateStage(RectTransform viewport, Color surfaceColor) {
 		var (stage, _) = ScreenBuilder.CreateRoundedSurface(viewport, surfaceColor, "InfoStage");
 		return stage;
 	}
 
+	/// <summary>Builds the single-column topic menu view.</summary>
 	internal static void BuildMenuView(
 		RectTransform stage,
 		string title,
@@ -189,6 +193,7 @@ internal static class InfopointSingleViewChrome {
 		(menuTimeoutFill, menuTimeoutFillImage) = ScreenKioskIdleView.CreateTimeoutBar(menuView.transform, accent);
 	}
 
+	/// <summary>Builds the single-column scrollable markdown page view.</summary>
 	internal static void BuildPageView(
 		RectTransform stage,
 		string title,
@@ -214,6 +219,7 @@ internal static class InfopointSingleViewChrome {
 		(pageTimeoutFill, pageTimeoutFillImage) = ScreenKioskIdleView.CreateTimeoutBar(pageView.transform, accent);
 	}
 
+	/// <summary>Creates a rich-text wrapped body label for markdown kiosk content.</summary>
 	internal static TextMeshProUGUI CreateMarkdownBodyLabel(Transform parent) {
 		TextMeshProUGUI label = UiPrimitives.CreateLabel(parent, string.Empty, 17f, ScreenTheme.TextPrimary, FontStyles.Normal);
 		label.alignment = TextAlignmentOptions.TopLeft;
@@ -223,6 +229,7 @@ internal static class InfopointSingleViewChrome {
 		return label;
 	}
 
+	/// <summary>Creates a thin horizontal accent rule beneath a kiosk header.</summary>
 	internal static Image CreateAccentDivider(Transform parent, Color accent) {
 		GameObject divider = UiPrimitives.CreateChild(parent, "AccentDivider", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
 		Image img = divider.GetComponent<Image>();
@@ -253,6 +260,7 @@ internal sealed class InfopointSplitView {
 		_onSelectTopic = onSelectTopic;
 	}
 
+	/// <summary>Builds the wide split-screen layout with topic sidebar and markdown reading pane.</summary>
 	public void Build(RectTransform stage, string title, Color accent) {
 		_root = ScreenLayoutBuilder.CreateVerticalView(stage, "SplitView", new RectOffset(18, 18, 14, 12), spacing: 8f);
 		var (headerRow, headerLbl) = ScreenBuilder.CreateHeader(_root.transform, title);
@@ -267,20 +275,24 @@ internal sealed class InfopointSplitView {
 		(_timeoutFill, _timeoutFillImage) = ScreenKioskIdleView.CreateTimeoutBar(_root.transform, accent);
 	}
 
+	/// <summary>Shows or hides the wide split view.</summary>
 	public void SetActive(bool active) {
 		if (_root != null) _root.SetActive(active);
 	}
 
+	/// <summary>Updates the timeout bar fill fraction on the wide split view.</summary>
 	public void SetTimeoutProgress(float clamped) {
 		if (_timeoutFill != null) _timeoutFill.anchorMax = new Vector2(clamped, 1f);
 	}
 
+	/// <summary>Applies updated kiosk title and accent colour to the split view header and chrome.</summary>
 	public void ApplyAccentAndTitle(string kioskTitle, Color accent) {
 		if (_headerTitle != null) _headerTitle.text = kioskTitle;
 		if (_accentDivider != null) _accentDivider.color = accent;
 		if (_timeoutFillImage != null) _timeoutFillImage.color = accent;
 	}
 
+	/// <summary>Populates the sidebar topic list and displays the selected page's formatted markdown.</summary>
 	public void ApplyContent(IReadOnlyList<InfopointCircuitboard.InfoPage> pages, int activePageIndex) {
 		InfopointCircuitboard.InfoPage activePage = pages[activePageIndex];
 		string pageHdr = !string.IsNullOrWhiteSpace(activePage.Title)
@@ -311,6 +323,7 @@ internal sealed class InfopointIdlePane {
 		_onManualOpen = onManualOpen;
 	}
 
+	/// <summary>Builds the idle kiosk screen with its accent badge circle and info icon.</summary>
 	public void Build(RectTransform stage, string title, Color accent) {
 		_idleView = ScreenKioskIdleView.Create(stage, title, _onManualOpen, accentColor: accent, badgeSprite: null);
 
@@ -338,10 +351,12 @@ internal sealed class InfopointIdlePane {
 		_infoIcon.raycastTarget = false;
 	}
 
+	/// <summary>Shows or hides the idle kiosk pane.</summary>
 	public void SetActive(bool active) {
 		if (_idleView?.Root != null) _idleView.Root.SetActive(active);
 	}
 
+	/// <summary>Updates the idle screen title, layout orientation, and accent badge colours.</summary>
 	public void ApplyAccentAndTitle(string kioskTitle, Color accent, bool isWide) {
 		_idleView?.ApplyLayout(isWide);
 		_idleView?.SetAccentColor(accent);
@@ -350,6 +365,7 @@ internal sealed class InfopointIdlePane {
 		if (_infoIcon != null) _infoIcon.color = ScreenTheme.GetContrastTextColor(accent);
 	}
 
+	/// <summary>Steps the idle ping rings, breathing badge scale, and pulsing hint opacity.</summary>
 	public void Animate(float now, Color accent) {
 		_idleView?.SetAccentColor(accent);
 		_idleView?.AnimatePingRings(periodSeconds: 2.8f);
@@ -369,6 +385,7 @@ internal sealed class InfopointIdlePane {
 
 /// <summary>Static layout helpers for <see cref="InfopointSplitView"/>.</summary>
 internal static class InfopointSplitLayout {
+	/// <summary>Creates the horizontal flex row hosting the sidebar and reading pane.</summary>
 	internal static GameObject CreateBodyRow(Transform parent) {
 		GameObject bodyRow = UiPrimitives.CreateChild(parent, "SplitBodyRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
 		HorizontalLayoutGroup hlg = bodyRow.GetComponent<HorizontalLayoutGroup>();
@@ -384,6 +401,7 @@ internal static class InfopointSplitLayout {
 		return bodyRow;
 	}
 
+	/// <summary>Builds the fixed-width scrollable topic sidebar inside <paramref name="bodyRow"/>.</summary>
 	internal static RectTransform BuildSidebar(Transform bodyRow) {
 		GameObject sidebar = UiPrimitives.CreateChild(bodyRow, "Sidebar", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
 		VerticalLayoutGroup sideVlg = sidebar.GetComponent<VerticalLayoutGroup>();
@@ -401,6 +419,7 @@ internal static class InfopointSplitLayout {
 		return sideListContent;
 	}
 
+	/// <summary>Adds a subtle vertical divider line between the sidebar and reading pane.</summary>
 	internal static void CreateSeparator(Transform bodyRow) {
 		GameObject sep = UiPrimitives.CreateChild(bodyRow, "SplitSeparator", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
 		Image sepImg = sep.GetComponent<Image>();
@@ -412,6 +431,7 @@ internal static class InfopointSplitLayout {
 		sepLe.flexibleHeight = 1f;
 	}
 
+	/// <summary>Builds the right-hand scrollable page title and markdown content pane.</summary>
 	internal static void BuildContentPane(
 		Transform bodyRow,
 		out TextMeshProUGUI pageTitle,

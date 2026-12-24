@@ -93,25 +93,6 @@ internal sealed class DoorLabelIconPicker {
 		_iconButtons[captured] = tile;
 	}
 
-	private void ApplySearchFilter(string query) {
-		string trimmed = (query ?? string.Empty).Trim();
-		string[] tokens = string.IsNullOrEmpty(trimmed)
-			? Array.Empty<string>()
-			: trimmed.ToLowerInvariant().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-
-		foreach (var kv in _iconButtons) {
-			kv.Value.gameObject.SetActive(MatchesTokens(kv.Key, tokens));
-		}
-	}
-
-	private static bool MatchesTokens(string iconKey, string[] tokens) {
-		if (tokens.Length == 0) return true;
-		string haystack = $"{IconRegistry.GetDisplayLabel(iconKey).ToLowerInvariant()} {IconRegistry.GetSearchText(iconKey)}";
-		for (int i = 0; i < tokens.Length; i++) {
-			if (haystack.IndexOf(tokens[i], StringComparison.Ordinal) < 0) {
-				return false;
-			}
-		}
-		return true;
-	}
+	private void ApplySearchFilter(string query) =>
+		SignIconGridChrome.ApplySearchFilter(_iconButtons, query);
 }

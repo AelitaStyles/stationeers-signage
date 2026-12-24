@@ -1,12 +1,9 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
-using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using HarmonyLib;
 using Signage.Pictures;
-using UnityEngine;
 
 namespace Signage.Patches;
 
@@ -62,9 +59,10 @@ public static class PictureFramePatches {
 		if (savedData is SignagePictureSaveData data) {
 			PictureFrameController controller = __instance.GetComponent<PictureFrameController>();
 			if (controller != null) {
-				controller.SourceKind = PictureSanitizer.SanitizeSourceKind(data.SourceKind);
-				controller.ImageHash = data.ImageHash ?? string.Empty;
-				controller.DecalScale = DecalVisuals.ClampScale(data.DecalScale);
+				PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(data.SourceKind);
+				controller.SourceKind = kind;
+				controller.ImageHash = PictureFrameController.SanitizeImageHash(kind, data.ImageHash);
+				controller.DecalScale = controller.IsDecal ? PictureDecalVisuals.ClampScale(data.DecalScale) : 1f;
 				if (controller.SourceKind == PictureSourceKind.CustomBlob
 					|| controller.SourceKind == PictureSourceKind.ModArtwork
 					|| controller.IsDecal) {

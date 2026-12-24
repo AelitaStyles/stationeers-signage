@@ -21,6 +21,7 @@ namespace Signage.Networking;
 /// </summary>
 internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
 	private const byte WireVersion = 2;
+	internal const int MaxJoinEntries = 65536;
 
 	/// <inheritdoc />
 	public void SerializeJoinSuffix(RocketBinaryWriter writer) {
@@ -43,11 +44,14 @@ internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
 			return;
 		}
 
-		ReadSigns(reader);
-		JoinStateBlocks.ReadTapes(reader);
-		JoinStateBlocks.ReadFrames(reader);
-		JoinStateBlocks.ReadBoards(reader);
-		JoinStateBlocks.ReadDoors(reader);
+		if (!ReadSigns(reader)
+			|| !JoinStateBlocks.ReadTapes(reader)
+			|| !JoinStateBlocks.ReadFrames(reader)
+			|| !JoinStateBlocks.ReadBoards(reader)
+			|| !JoinStateBlocks.ReadDoors(reader)) {
+			SignagePlugin.Log?.LogWarning("Aborted Signage join-suffix deserialisation after invalid block entry count.");
+			return;
+		}
 		JoinStateBlocks.ReadDoorHazards(reader);
 	}
 
@@ -59,8 +63,9 @@ internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
 		}
 	}
 
-	private static void ReadSigns(RocketBinaryReader reader) {
+	private static bool ReadSigns(RocketBinaryReader reader) {
 		int count = reader.ReadInt32();
+		if (count < 0 || count > MaxJoinEntries) return false;
 		for (int i = 0; i < count; i++) {
 			long id = reader.ReadInt64();
 			SignController controller = ThingLifetime.TryFindAlive(id, out Thing thing)
@@ -73,9 +78,11 @@ internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
 				SignSerialization.SkipJoinStream(reader);
 			}
 		}
+		return true;
 	}
 
-	private static SignController ResolveOrAttachSignController(Thing thing) {
+	/// <summary>Returns an existing <see cref="SignController"/> or attaches one to a supported strip-label host.</summary>
+	internal static SignController ResolveOrAttachSignController(Thing thing) {
 		if (!thing.IsAlive()) return null;
 		if (thing.TryGetComponent(out SignController controller)) return controller;
 		if (thing is not Structure structure) return null;

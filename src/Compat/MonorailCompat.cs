@@ -41,6 +41,14 @@ public static class MonorailCompat {
 		AssetBundle.GetAllLoadedAssetBundles()
 			.FirstOrDefault(bundle => bundle != null && string.Equals(bundle.name, "monorail.assets", StringComparison.OrdinalIgnoreCase));
 
+	/// <summary>
+	/// Unsubscribes from assembly load notifications and clears cached state on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		Probe.Dispose();
+		_confirmedInstalled = false;
+	}
+
 	private static bool DetectMonorail() {
 		if (FindBundle() != null) {
 			return true;

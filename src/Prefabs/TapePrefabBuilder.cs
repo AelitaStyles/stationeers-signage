@@ -15,6 +15,7 @@ namespace Signage.Prefabs;
 /// Builds and registers the Marking Tape, Hazard Tape, and Chevron Tape kits and their SmallGrid strip pieces.
 /// </summary>
 internal static class TapePrefabBuilder {
+	/// <summary>Descriptor defining a single constructable tape strip piece's shape, length, and prefab suffix.</summary>
 	private readonly struct PieceSpec {
 		public TapeShape Shape { get; }
 		public int LengthCells { get; }
@@ -117,7 +118,7 @@ internal static class TapePrefabBuilder {
 		TapeRoll roll = ComponentLookup.GetOrAdd<TapeRoll>(tapeKit.gameObject);
 		roll.RollStyle = rollStyle;
 
-		if (TapeRollModelLoader.TryApplyModel(tapeKit, rollStyle)) {
+		if (TapeRollModelLoader.TryApplyModel(tapeKit, rollStyle) && !PrefabRegistryHelper.IsHeadless) {
 			PrefabThumbnailRenderer.AssignRenderedThumbnail(
 				tapeKit,
 				TapeRoll.RollThumbViewDir,
@@ -126,9 +127,11 @@ internal static class TapePrefabBuilder {
 			);
 		}
 
-		Material pieceMat = TapeStrip.GetOrCreateSharedTapeMaterial(
-			rollStyle, -1, null, -1, null, PhosphorColorId.None, PhosphorColorId.None
-		);
+		Material pieceMat = PrefabRegistryHelper.IsHeadless
+			? null
+			: TapeStrip.GetOrCreateSharedTapeMaterial(
+				rollStyle, -1, null, -1, null, PhosphorColorId.None, PhosphorColorId.None
+			);
 
 		PieceSpec[] pieces = rollStyle == TapeStyle.Chevron ? ChevronPieces : StandardPieces;
 		List<Structure> constructables = new(pieces.Length + (includeArrow ? 1 : 0));
@@ -141,7 +144,7 @@ internal static class TapePrefabBuilder {
 		}
 
 		tapeKit.Constructables = constructables;
-		TapePieceBuilder.RegisterKitLocalization(tapeKit, kitDisplayName, kitDescription);
+		TapeStripPrefabBuilder.RegisterKitLocalization(tapeKit, kitDisplayName, kitDescription);
 		PrefabRegistryHelper.RegisterCraftableDynamicThing(tapeKit, MachineTier.TierOne);
 	}
 
@@ -157,7 +160,7 @@ internal static class TapePrefabBuilder {
 		Material tapeMat,
 		int layer
 	) {
-		Sign built = TapePieceBuilder.BuildPiece(
+		Sign built = TapeStripPrefabBuilder.BuildPiece(
 			source,
 			owningKit,
 			piece.Shape,

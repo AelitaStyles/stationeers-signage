@@ -63,6 +63,7 @@ internal static class TankLabelPrefabBuilder {
 
 /// <summary>Builds the held <c>ItemTankLabel</c> kit prefab.</summary>
 internal static class TankLabelKitBuilder {
+	/// <summary>Clones <paramref name="basePipeLabelKit"/> into the curved <c>ItemTankLabel</c> kit prefab.</summary>
 	internal static Constructor BuildKit(Constructor basePipeLabelKit, Mesh previewMesh, Material[] tankLabelMats) {
 		Constructor kit = PrefabCloneHelper.CloneDormant(basePipeLabelKit, PrefabRegistry.KitTankLabel, clone => {
 			clone.CustomName = "Tank Label";
@@ -99,6 +100,7 @@ internal static class TankLabelKitBuilder {
 
 /// <summary>Builds the placed <c>StructureTankLabel</c> curved strip-label prefab.</summary>
 internal static class TankLabelStructureBuilder {
+	/// <summary>Clones <paramref name="baseSign1x1"/> into the placed <c>StructureTankLabel</c> curved strip-label prefab.</summary>
 	internal static Sign BuildStructure(Sign baseSign1x1, Constructor kit, Mesh previewMesh, Material[] tankLabelMats) {
 		SmallGrid cableRef = Prefab.Find<SmallGrid>("StructureCableStraight");
 		int nonBlockingLayer = cableRef != null ? cableRef.gameObject.layer : baseSign1x1.gameObject.layer;
@@ -134,6 +136,7 @@ internal static class TankLabelStructureBuilder {
 		return structure;
 	}
 
+	/// <summary>Configures shared non-blocking SmallGrid placement, rotation, and kit-entry settings on a cloned Sign prefab.</summary>
 	internal static void ConfigureNonBlockingSignClone(Sign clone, Item owningKit, string displayName, int entryQuantity, int layer) {
 		clone.gameObject.layer = layer;
 		SignController inherited = clone.GetComponent<SignController>();
@@ -159,6 +162,7 @@ internal static class TankLabelStructureBuilder {
 
 /// <summary>Attaches runtime label components and trigger bounds to <c>StructureTankLabel</c>.</summary>
 internal static class TankLabelStructureSetup {
+	/// <summary>Configures trigger bounds and attaches <see cref="TankLabel"/> and <see cref="SignController"/> components.</summary>
 	internal static void AttachRuntimeComponents(
 		Sign structure,
 		GameObject go,

@@ -177,7 +177,7 @@ internal sealed class PictureSlidePickerTarget : IPicturePickerTarget {
 		_slideIndex = slideIndex;
 	}
 
-	public bool IsAlive => _board != null;
+	public bool IsAlive => _board != null && _board.Board.IsAlive();
 	public string WindowTitle => _slideIndex < 0 ? "ADD SLIDE" : $"EDIT SLIDE {_slideIndex + 1}";
 	public bool HasMultipleFaces => false;
 	public bool EditingBackFace { get => false; set => _ = value; }
@@ -191,36 +191,36 @@ internal sealed class PictureSlidePickerTarget : IPicturePickerTarget {
 
 	/// <inheritdoc />
 	public int GetCurrentBuiltinIndex() {
-		if (_board == null || _slideIndex < 0 || _slideIndex >= _board.Slides.Count) return -1;
+		if (!IsAlive || _slideIndex < 0 || _slideIndex >= _board.Slides.Count) return -1;
 		PictureSlide slide = _board.Slides[_slideIndex];
 		return slide.Source == PictureSourceKind.Builtin ? slide.BuiltinIndex : -1;
 	}
 
 	/// <inheritdoc />
 	public string GetCurrentModArtworkKey() {
-		if (_board == null || _slideIndex < 0 || _slideIndex >= _board.Slides.Count) return string.Empty;
+		if (!IsAlive || _slideIndex < 0 || _slideIndex >= _board.Slides.Count) return string.Empty;
 		PictureSlide slide = _board.Slides[_slideIndex];
 		return slide.Source == PictureSourceKind.ModArtwork ? (slide.Key ?? string.Empty) : string.Empty;
 	}
 
 	/// <inheritdoc />
 	public void ApplyBuiltinPicture(int index, float decalScale) {
-		if (_board == null) return;
+		if (!IsAlive) return;
 		_board.ApplyPickedSlide(_slideIndex, PictureSlide.FromBuiltin(index));
 	}
 
 	/// <inheritdoc />
 	public void ApplyModArtwork(string artworkKey, float decalScale) {
-		if (_board == null) return;
+		if (!IsAlive) return;
 		_board.ApplyPickedSlide(_slideIndex, PictureSlide.FromModArtwork(artworkKey));
 	}
 
 	/// <inheritdoc />
 	public async UniTask<(bool ok, string error)> ApplyCustomPictureAsync(string sha256Hex, byte[] sanitizedBytes, float decalScale) {
-		if (_board == null) return (false, "Target no longer exists.");
+		if (!IsAlive) return (false, "Target no longer exists.");
 		var (ok, error) = await SignageNetwork.StoreAndUploadBlobAsync(sha256Hex, sanitizedBytes);
 		if (!ok) return (false, error);
-		if (_board == null) return (false, "Target no longer exists.");
+		if (!IsAlive) return (false, "Target no longer exists.");
 		_board.ApplyPickedSlide(_slideIndex, PictureSlide.FromCustomBlob(sha256Hex));
 		return (true, null);
 	}

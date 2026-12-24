@@ -84,6 +84,7 @@ internal sealed class SignPickerIconSection {
 
 /// <summary>Builds the icon picker section chrome and filters tiles by search query.</summary>
 internal static class SignIconGridChrome {
+	/// <summary>Builds the searchable icon grid section inside <paramref name="panel"/>.</summary>
 	internal static void Build(
 		Transform panel,
 		Action<string> onSearchChanged,
@@ -100,6 +101,7 @@ internal static class SignIconGridChrome {
 		content = iconContent;
 	}
 
+	/// <summary>Shows only icon tiles matching all whitespace-separated tokens in <paramref name="query"/>.</summary>
 	internal static void ApplySearchFilter(Dictionary<string, Button> iconButtons, string query) {
 		string trimmed = (query ?? string.Empty).Trim();
 		string[] tokens = string.IsNullOrEmpty(trimmed)
@@ -134,13 +136,17 @@ internal static class SignArrowDropdownCache {
 	private static List<(string label, Sprite icon)> _cachedArrowOptions;
 	private static Texture2D _blankArrowTexture;
 
+	/// <summary>Returns cached dropdown options pairing each <see cref="ArrowDirection"/> label with its sprite.</summary>
 	internal static List<(string label, Sprite icon)> GetOptions() {
 		if (_cachedArrowOptions != null) return _cachedArrowOptions;
 
-		_blankArrowTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+		_blankArrowTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false) {
+			hideFlags = HideFlags.HideAndDontSave
+		};
 		_blankArrowTexture.SetPixel(0, 0, Color.clear);
 		_blankArrowTexture.Apply(false, true);
 		Sprite blankSprite = Sprite.Create(_blankArrowTexture, new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
+		blankSprite.hideFlags = HideFlags.HideAndDontSave;
 
 		_cachedArrowOptions = new List<(string, Sprite)>(ArrowLabels.Length);
 		for (int i = 0; i < ArrowLabels.Length; i++) {
@@ -149,11 +155,13 @@ internal static class SignArrowDropdownCache {
 			Sprite sprite = tex != null
 				? Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f))
 				: blankSprite;
+			if (sprite != null) sprite.hideFlags = HideFlags.HideAndDontSave;
 			_cachedArrowOptions.Add((ArrowLabels[i], sprite));
 		}
 		return _cachedArrowOptions;
 	}
 
+	/// <summary>Destroys cached arrow dropdown sprites and placeholder texture on plugin teardown.</summary>
 	internal static void Shutdown() {
 		if (_cachedArrowOptions != null) {
 			HashSet<Sprite> destroyed = new();

@@ -14,6 +14,7 @@ namespace Signage.Prefabs;
 /// Builds and registers Standard and Backlit Sign kits and all flat/flag layout variants.
 /// </summary>
 internal static class SignPrefabBuilder {
+	/// <summary>Descriptor pairing a sign layout and mount style with its source prefab and Stationpedia copy.</summary>
 	private struct LayoutSpec {
 		public SignLayoutMode Layout;
 		public SignMountMode Mount;

@@ -3,7 +3,6 @@
 
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using BepInEx;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -26,10 +25,15 @@ namespace Signage;
 [StationeersMod(PluginGuid, PluginName, PluginVersion)]
 [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
 public sealed class SignagePlugin : BaseUnityPlugin {
+	/// <summary>BepInEx / LaunchPad plugin GUID.</summary>
 	public const string PluginGuid = ThisAssembly.ModInfo.AssemblyGuid;
+	/// <summary>Display name of the Signage mod.</summary>
 	public const string PluginName = ThisAssembly.ModInfo.AssemblyName;
+	/// <summary>Semantic version string.</summary>
 	public const string PluginVersion = ThisAssembly.ModInfo.Version;
+	/// <summary>Git-annotated version string.</summary>
 	public const string PluginVersionGit = ThisAssembly.ModInfo.VersionGit;
+	/// <summary>Localised build timestamp string.</summary>
 	public static readonly string PluginBuildTime = ThingLifetime.FormatLocalBuildTime(ThisAssembly.ModInfo.BuiltTime);
 
 	internal static ManualLogSource Log { get; private set; }

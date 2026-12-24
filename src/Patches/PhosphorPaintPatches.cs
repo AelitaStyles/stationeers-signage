@@ -14,8 +14,8 @@ using Signage.Networking;
 using Signage.Paint;
 using Signage.Signs;
 using Signage.Tape;
-using Signage.Utilities;
 using Stationeers.ModKit;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Patches;
@@ -35,6 +35,7 @@ public static class PhosphorPaintPatches {
 		return supportsPhosphor;
 	}
 
+	/// <summary>Snapshot of current and desired paint/phosphor channels for a single spray-paint attack.</summary>
 	private readonly struct PaintRequest {
 		public readonly SignController Sign;
 		public readonly ITapeColorChannels Tape;
@@ -67,7 +68,7 @@ public static class PhosphorPaintPatches {
 			DesiredP2 = supportsSecondary ? ResolveDesiredPhosphor(secondaryCan, secondaryPhosphorCan) : PhosphorColorId.None;
 			DesiredPrimarySwatch = DesiredP1 == PhosphorColorId.None ? GetCanSwatchIndex(primaryCan) : -1;
 			DesiredSecondarySwatch = supportsSecondary && DesiredP2 == PhosphorColorId.None ? GetCanSwatchIndex(secondaryCan) : -1;
-			CurrentPrimarySwatch = TextureUtility.GetCustomColorIndex(target);
+			CurrentPrimarySwatch = PrefabTextureHelper.GetCustomColorIndex(target);
 			CurrentSecondarySwatch = sign != null ? sign.SecondaryColorIndex : tape.SecondaryColorIndex;
 			CurrentP1 = sign != null ? sign.PrimaryPhosphor : tape.PrimaryPhosphor;
 			CurrentP2 = sign != null ? sign.SecondaryPhosphor : tape.SecondaryPhosphor;
@@ -114,7 +115,7 @@ public static class PhosphorPaintPatches {
 
 		if (sign == null && tape == null) return true;
 
-		if (SignFaceAndFramePaintHelper.TryHandle(
+		if (SignPaintHandler.TryHandle(
 			__instance, sign, attack, sprayer,
 			primaryCan, secondaryCan, primaryPhosphorCan, secondaryPhosphorCan,
 			supportsSecondary, doAction, out Thing.DelayedActionInstance directResult

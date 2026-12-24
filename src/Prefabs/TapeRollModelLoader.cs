@@ -4,10 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Signage.Paint;
 using Signage.Tape;
-using Signage.Utilities;
 using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -34,16 +34,16 @@ public static class TapeRollModelLoader {
 		modelRoot.name = SignageAssets.ModelRootName;
 		PrefabRegistryHelper.SetLayerRecursively(modelRoot, tapeKit.gameObject.layer);
 
-		Shader playerStandard = Shader.Find("Standard");
-		Texture2D cardboardTex = SignageAssets.LoadTexture("Cardboard");
+		Shader playerStandard = GameManager.IsBatchMode ? null : Shader.Find("Standard");
+		Texture2D cardboardTex = GameManager.IsBatchMode ? null : SignageAssets.LoadTexture("Cardboard");
 		bool isPatterned = rollStyle != TapeStyle.Solid;
-		(Texture2D patternTex, _) = isPatterned
+		(Texture2D patternTex, _) = !GameManager.IsBatchMode && isPatterned
 			? TapeStrip.GetOrCreatePatternTextures(rollStyle, -1, null, -1, null, PhosphorColorId.None, PhosphorColorId.None)
 			: (null, null);
 
 		MeshRenderer[] allRenderers = modelRoot.GetComponentsInChildren<MeshRenderer>(true);
 		foreach (MeshRenderer mr in allRenderers) {
-			ConfigureRollRenderer(mr, playerStandard, cardboardTex, isPatterned, patternTex);
+			TapeRollInitialMaterialBuilder.ConfigureRollRenderer(mr, playerStandard, cardboardTex, isPatterned, patternTex);
 		}
 
 		PrefabMaterialHelper.RebindBundleShaders(modelRoot, playerStandard);
@@ -66,6 +66,7 @@ public static class TapeRollModelLoader {
 		Texture2D patternMask,
 		HashSet<Material> ownedMaterials = null
 	) {
+		if (GameManager.IsBatchMode || rollRoot == null) return;
 		bool isGlow = p1 != PhosphorColorId.None || p2 != PhosphorColorId.None;
 		HashSet<Material> activeNow = ownedMaterials != null ? new HashSet<Material>() : null;
 
@@ -74,101 +75,6 @@ public static class TapeRollModelLoader {
 		}
 
 		SyncOwnedMaterials(ownedMaterials, activeNow);
-	}
-
-	private static void ConfigureRollRenderer(
-		MeshRenderer mr,
-		Shader playerStandard,
-		Texture2D cardboardTex,
-		bool isPatterned,
-		Texture2D patternTex
-	) {
-		if (mr == null || mr.sharedMaterials == null || mr.sharedMaterials.Length == 0) return;
-
-		Material[] mats = mr.sharedMaterials;
-		int coreSlot = -1;
-		int sidesSlot = -1;
-		int surfaceSlot = -1;
-		Material[] updated = new Material[mats.Length];
-
-		for (int i = 0; i < mats.Length; i++) {
-			Material m = CloneMaterialOrDefault(mats[i], playerStandard);
-			if (m != null) {
-				ConfigureInitialSlotMaterial(
-					m,
-					mr.gameObject.name,
-					i,
-					cardboardTex,
-					isPatterned,
-					patternTex,
-					ref coreSlot,
-					ref sidesSlot,
-					ref surfaceSlot
-				);
-			}
-			updated[i] = m;
-		}
-
-		mr.sharedMaterials = updated;
-		TapeRollMeshGenerator.ReplaceWithCylindricalRollMesh(mr, mats.Length, coreSlot, sidesSlot, surfaceSlot);
-	}
-
-	private static Material CloneMaterialOrDefault(Material src, Shader playerStandard) {
-		if (src != null) return new Material(src);
-		return playerStandard != null ? new Material(playerStandard) : null;
-	}
-
-	private static void ConfigureInitialSlotMaterial(
-		Material m,
-		string goName,
-		int slotIndex,
-		Texture2D cardboardTex,
-		bool isPatterned,
-		Texture2D patternTex,
-		ref int coreSlot,
-		ref int sidesSlot,
-		ref int surfaceSlot
-	) {
-		ClassifySlot(m.name, goName, out bool isCore, out bool isSurface);
-		if (isCore) {
-			if (coreSlot < 0) coreSlot = slotIndex;
-			ApplyCoreStyle(m, cardboardTex);
-			return;
-		}
-
-		if (isSurface) {
-			if (surfaceSlot < 0) surfaceSlot = slotIndex;
-		} else if (sidesSlot < 0) {
-			sidesSlot = slotIndex;
-		}
-		ApplyTapeBandStyle(m, isSurface, isPatterned, patternTex);
-	}
-
-	private static void ApplyCoreStyle(Material m, Texture2D cardboardTex) {
-		if (m.mainTexture == null && cardboardTex != null) {
-			m.mainTexture = cardboardTex;
-			m.color = Color.white;
-		} else if (m.mainTexture == null) {
-			m.color = new Color(0.56f, 0.43f, 0.29f, 1f);
-		}
-		if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-		if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
-		TextureUtility.ClearEmission(m);
-	}
-
-	private static void ApplyTapeBandStyle(Material m, bool isSurface, bool isPatterned, Texture2D patternTex) {
-		if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-		if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.22f);
-		if (isSurface && isPatterned && patternTex != null) {
-			m.mainTexture = patternTex;
-			m.mainTextureScale = Vector2.one;
-			m.mainTextureOffset = Vector2.zero;
-			m.color = Color.white;
-		} else {
-			m.mainTexture = null;
-			m.color = TapeStrip.DefaultDaylight;
-		}
-		TextureUtility.ClearEmission(m);
 	}
 
 	private static void ApplyLiveMaterialsToRenderer(
@@ -218,11 +124,11 @@ public static class TapeRollModelLoader {
 		}
 
 		if (isGlow && isSurface && isPatterned && patternMask != null) {
-			TextureUtility.SetEmission(m, Color.white * 0.26f, patternMask, emissiveIsBlack: true);
+			PrefabTextureHelper.SetEmission(m, Color.white * 0.26f, patternMask, emissiveIsBlack: true);
 		} else if (p1 != PhosphorColorId.None) {
-			TextureUtility.SetEmission(m, sideGlowColor * 0.24f, emissionMap: null, emissiveIsBlack: true);
+			PrefabTextureHelper.SetEmission(m, sideGlowColor * 0.24f, emissionMap: null, emissiveIsBlack: true);
 		} else {
-			TextureUtility.ClearEmission(m);
+			PrefabTextureHelper.ClearEmission(m);
 		}
 	}
 
@@ -235,7 +141,8 @@ public static class TapeRollModelLoader {
 		ownedMaterials.UnionWith(activeNow);
 	}
 
-	private static void ClassifySlot(string matName, string goName, out bool isCore, out bool isSurface) {
+	/// <summary>Classifies a tape roll material slot as cardboard core, side wall, or outer patterned surface.</summary>
+	internal static void ClassifySlot(string matName, string goName, out bool isCore, out bool isSurface) {
 		string m = matName ?? string.Empty;
 		string g = goName ?? string.Empty;
 		isCore = m.IndexOf("cardboard", StringComparison.OrdinalIgnoreCase) >= 0
@@ -247,5 +154,113 @@ public static class TapeRollModelLoader {
 			|| m.IndexOf("band", StringComparison.OrdinalIgnoreCase) >= 0
 			|| g.IndexOf("surface", StringComparison.OrdinalIgnoreCase) >= 0
 			|| !isSides;
+	}
+}
+
+/// <summary>Configures initial prefab materials and cylindrical roll meshes for <see cref="TapeRollModelLoader"/>.</summary>
+internal static class TapeRollInitialMaterialBuilder {
+	/// <summary>Clones and styles initial roll materials and replaces the mesh with cylindrical circumference UVs.</summary>
+	internal static void ConfigureRollRenderer(
+		MeshRenderer mr,
+		Shader playerStandard,
+		Texture2D cardboardTex,
+		bool isPatterned,
+		Texture2D patternTex
+	) {
+		if (mr == null || mr.sharedMaterials == null || mr.sharedMaterials.Length == 0) return;
+
+		Material[] mats = mr.sharedMaterials;
+		int coreSlot = -1;
+		int sidesSlot = -1;
+		int surfaceSlot = -1;
+		Material[] updated = new Material[mats.Length];
+
+		for (int i = 0; i < mats.Length; i++) {
+			Material m = CloneMaterialOrDefault(mats[i], playerStandard);
+			if (m != null) {
+				ConfigureInitialSlotMaterial(
+					m,
+					mr.gameObject.name,
+					i,
+					cardboardTex,
+					isPatterned,
+					patternTex,
+					ref coreSlot,
+					ref sidesSlot,
+					ref surfaceSlot
+				);
+			}
+			updated[i] = m;
+		}
+
+		mr.sharedMaterials = updated;
+		TapeRollMeshGenerator.ReplaceWithCylindricalRollMesh(mr, mats.Length, coreSlot, sidesSlot, surfaceSlot);
+	}
+
+	private static Material CloneMaterialOrDefault(Material src, Shader playerStandard) {
+		Material mat = null;
+		if (src != null) {
+			mat = new Material(src);
+		} else if (playerStandard != null) {
+			mat = new Material(playerStandard);
+		}
+		if (mat != null) {
+			mat.hideFlags = HideFlags.HideAndDontSave;
+			PrefabRegistry.TrackGeneratedAsset(mat);
+		}
+		return mat;
+	}
+
+	private static void ConfigureInitialSlotMaterial(
+		Material m,
+		string goName,
+		int slotIndex,
+		Texture2D cardboardTex,
+		bool isPatterned,
+		Texture2D patternTex,
+		ref int coreSlot,
+		ref int sidesSlot,
+		ref int surfaceSlot
+	) {
+		TapeRollModelLoader.ClassifySlot(m.name, goName, out bool isCore, out bool isSurface);
+		if (isCore) {
+			if (coreSlot < 0) coreSlot = slotIndex;
+			ApplyCoreStyle(m, cardboardTex);
+			return;
+		}
+
+		if (isSurface) {
+			if (surfaceSlot < 0) surfaceSlot = slotIndex;
+		} else if (sidesSlot < 0) {
+			sidesSlot = slotIndex;
+		}
+		ApplyTapeBandStyle(m, isSurface, isPatterned, patternTex);
+	}
+
+	private static void ApplyCoreStyle(Material m, Texture2D cardboardTex) {
+		if (m.mainTexture == null && cardboardTex != null) {
+			m.mainTexture = cardboardTex;
+			m.color = Color.white;
+		} else if (m.mainTexture == null) {
+			m.color = new Color(0.56f, 0.43f, 0.29f, 1f);
+		}
+		if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+		if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
+		PrefabTextureHelper.ClearEmission(m);
+	}
+
+	private static void ApplyTapeBandStyle(Material m, bool isSurface, bool isPatterned, Texture2D patternTex) {
+		if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+		if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.22f);
+		if (isSurface && isPatterned && patternTex != null) {
+			m.mainTexture = patternTex;
+			m.mainTextureScale = Vector2.one;
+			m.mainTextureOffset = Vector2.zero;
+			m.color = Color.white;
+		} else {
+			m.mainTexture = null;
+			m.color = TapeStrip.DefaultDaylight;
+		}
+		PrefabTextureHelper.ClearEmission(m);
 	}
 }

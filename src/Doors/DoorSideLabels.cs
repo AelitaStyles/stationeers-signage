@@ -3,7 +3,6 @@
 
 using System;
 using System.Globalization;
-using System.Text;
 using Assets.Scripts.Objects.Structures;
 using Signage.Icons;
 using Signage.Networking;

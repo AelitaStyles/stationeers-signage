@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using System;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Structures;
@@ -64,7 +65,18 @@ public sealed class DoorLabelsMessage : INetworkMessage {
 			BackIconKey = BackIconKey
 		}, broadcast: false);
 		if (NetworkManager.IsServer) {
-			SignageNetwork.SendDoorLabels(door, exceptHostId: clientId);
+			bool modified = !MatchesAppliedState(DoorSideLabels.Get(door));
+			SignageNetwork.SendDoorLabels(door, exceptHostId: modified ? -1 : clientId);
 		}
 	}
+
+	private bool MatchesAppliedState(DoorLabelState applied) =>
+		(byte)applied.FrontKind == FrontKind
+		&& (byte)applied.BackKind == BackKind
+		&& Same(applied.Back, Back)
+		&& Same(applied.FrontIconKey, FrontIconKey)
+		&& Same(applied.BackIconKey, BackIconKey);
+
+	private static bool Same(string a, string b) =>
+		string.Equals(a ?? string.Empty, b ?? string.Empty, StringComparison.Ordinal);
 }

@@ -62,7 +62,10 @@ internal static class PictureBlobDecoder {
 	/// Decodes a static PNG/JPEG byte buffer into a non-readable Unity <see cref="Texture2D"/> on the main thread.
 	/// </summary>
 	internal static Texture2D DecodeStaticTexture(byte[] bytes, string name) {
-		Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name };
+		Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) {
+			name = name,
+			hideFlags = HideFlags.HideAndDontSave
+		};
 		if (!ImageConversion.LoadImage(tex, bytes, false)) {
 			Object.Destroy(tex);
 			return null;

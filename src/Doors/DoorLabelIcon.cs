@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
-using System.Linq;
 using Assets.Scripts;
 using Signage.Icons;
 using Stationeers.PrefabKit;
@@ -138,6 +137,7 @@ internal sealed class DoorIconQuad : MonoBehaviour {
 internal static class DoorLabelIconMaskCache {
 	private static readonly Dictionary<string, Texture2D> MaskTextures = new(System.StringComparer.Ordinal);
 
+	/// <summary>Returns a cached white-alpha icon mask texture for <paramref name="iconKey"/>.</summary>
 	internal static Texture2D GetMask(string iconKey) {
 		if (MaskTextures.TryGetValue(iconKey, out Texture2D cached) && cached != null) {
 			return cached;
@@ -163,10 +163,6 @@ internal static class DoorLabelIconMaskCache {
 		return mask;
 	}
 
-	internal static void Shutdown() {
-		foreach (Texture2D tex in MaskTextures.Values.Where(t => t != null)) {
-			Object.Destroy(tex);
-		}
-		MaskTextures.Clear();
-	}
+	/// <summary>Destroys all cached door icon mask textures on plugin teardown.</summary>
+	internal static void Shutdown() => PrefabCacheCleanup.DestroyAndClear(MaskTextures);
 }

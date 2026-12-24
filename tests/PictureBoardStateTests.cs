@@ -117,4 +117,39 @@ public sealed class PictureBoardStateTests {
 		Assert.Equal((0f, 0f, 1f, 1f), PictureBoardState.ComputeCoverUv(1f, float.PositiveInfinity));
 		Assert.Equal((0f, 0f, 1f, 1f), PictureBoardState.ComputeCoverUv(float.NaN, 1f));
 	}
+
+	[Fact]
+	public void StripDisallowedNewCustomSlides_PreservesExistingAndStripsDisallowedOrUncachedNew() {
+		string existingHash = ValidHash;
+		string newCachedHash = new('b', 64);
+		string newUncachedHash = new('c', 64);
+
+		List<PictureSlide> existing = new() {
+			PictureSlide.FromCustomBlob(existingHash),
+			PictureSlide.FromBuiltin(1)
+		};
+		HashSet<string> existingHashes = PictureBoardState.CollectCustomBlobHashes(existing);
+
+		// Non-uploader editing slideshow: keeps existing admin custom slide + built-in, strips newly injected custom slides.
+		List<PictureSlide> fromNonUploader = new() {
+			PictureSlide.FromCustomBlob(existingHash),
+			PictureSlide.FromBuiltin(2),
+			PictureSlide.FromCustomBlob(newCachedHash)
+		};
+		PictureBoardState.StripDisallowedNewCustomSlides(fromNonUploader, existingHashes, uploadsAllowed: false, hash => hash == newCachedHash);
+		Assert.Equal(2, fromNonUploader.Count);
+		Assert.Equal(PictureSlide.FromCustomBlob(existingHash), fromNonUploader[0]);
+		Assert.Equal(PictureSlide.FromBuiltin(2), fromNonUploader[1]);
+
+		// Allowed uploader: keeps newly cached custom slide, strips uncached spoofed hash.
+		List<PictureSlide> fromUploader = new() {
+			PictureSlide.FromCustomBlob(existingHash),
+			PictureSlide.FromCustomBlob(newCachedHash),
+			PictureSlide.FromCustomBlob(newUncachedHash)
+		};
+		PictureBoardState.StripDisallowedNewCustomSlides(fromUploader, existingHashes, uploadsAllowed: true, hash => hash == newCachedHash);
+		Assert.Equal(2, fromUploader.Count);
+		Assert.Equal(PictureSlide.FromCustomBlob(existingHash), fromUploader[0]);
+		Assert.Equal(PictureSlide.FromCustomBlob(newCachedHash), fromUploader[1]);
+	}
 }

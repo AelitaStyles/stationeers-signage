@@ -3,10 +3,10 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Icons;
@@ -43,6 +43,7 @@ public static partial class IconRegistry {
 	private const string IconFilePrefix = "Icon_";
 	private const string ArrowFilePrefix = "Arrow_";
 
+	/// <summary>Metadata and embedded resource location for one built-in Signage icon.</summary>
 	private sealed class BuiltinIconEntry {
 		public string ResourceName;
 		public bool IsProceduralCircle;
@@ -50,6 +51,7 @@ public static partial class IconRegistry {
 		public string Keywords;
 	}
 
+	/// <summary>Raw PNG payload and search metadata for a mod-registered custom icon.</summary>
 	private sealed class CustomIconEntry {
 		public byte[] PngBytes;
 		public string Label;
@@ -396,18 +398,11 @@ public static partial class IconRegistry {
 	/// Destroys all lazily decoded icon, thumbnail, and arrow textures on plugin teardown.
 	/// </summary>
 	internal static void Shutdown() {
-		DestroyTextureCache(BuiltinIconTextures);
-		DestroyTextureCache(BuiltinPickerThumbnails);
-		DestroyTextureCache(ArrowTextures);
-		DestroyTextureCache(CustomIconTextures);
-		DestroyTextureCache(CustomPickerThumbnails);
-	}
-
-	private static void DestroyTextureCache<TKey>(Dictionary<TKey, Texture2D> cache) {
-		foreach (Texture2D tex in cache.Values.Where(t => t != null)) {
-			UnityEngine.Object.Destroy(tex);
-		}
-		cache.Clear();
+		PrefabCacheCleanup.DestroyAndClear(BuiltinIconTextures);
+		PrefabCacheCleanup.DestroyAndClear(BuiltinPickerThumbnails);
+		PrefabCacheCleanup.DestroyAndClear(ArrowTextures);
+		PrefabCacheCleanup.DestroyAndClear(CustomIconTextures);
+		PrefabCacheCleanup.DestroyAndClear(CustomPickerThumbnails);
 	}
 
 	private static readonly Dictionary<SignIconId, (string Label, string Keywords)> IconCatalog = new() {

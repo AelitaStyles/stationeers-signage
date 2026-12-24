@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.Generic;
+using System.Globalization;
 using Assets.Scripts;
 using Stationeers.ModKit;
 using Stationeers.UiKit;
@@ -28,6 +29,7 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 	protected override ScreenScaleMode MainScaleMode => ScreenScaleMode.PhysicalDensity;
 	protected override float MainReferenceSize => 400f;
 
+	/// <inheritdoc />
 	protected override void OnDestroy() {
 		if (_mapTexture != null) {
 			Destroy(_mapTexture);
@@ -36,21 +38,25 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 		base.OnDestroy();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildMainScreen(RectTransform viewport) {
 		_mainView = new LocalMapMainView();
 		_mainView.Build(viewport, MapTitle);
 		RedrawMap();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildConfigScreen(RectTransform viewport) {
 		_configScreen = new LocalMapConfigScreen(this);
 		_configScreen.Build(viewport);
 	}
 
+	/// <inheritdoc />
 	protected override void OnModeChanged(bool isNormal) {
 		if (!isNormal) _configScreen?.ResetToMain();
 	}
 
+	/// <inheritdoc />
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		if (virtualSize.x > 32f && virtualSize.y > 32f) {
 			_lastViewportSize = virtualSize;
@@ -58,6 +64,7 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <summary>Rescans rooms on the console's current floor, redraws the blueprint, and syncs to peers.</summary>
 	internal void HandleScanClicked() {
 		Vector3 pos = HostConsole != null ? HostConsole.transform.position : transform.position;
 		Snapshot = LocalMapScanner.ScanFloor(pos, Snapshot);
@@ -66,17 +73,20 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 		BroadcastConfig();
 	}
 
+	/// <summary>Rotates the rendered floor plan 90 degrees clockwise and broadcasts the change.</summary>
 	internal void RotateClockwise() {
 		RotationQuarterTurns = (RotationQuarterTurns + 1) & 3;
 		NotifyMapMutated();
 	}
 
+	/// <summary>Updates the floor plan title header and broadcasts the change.</summary>
 	internal void SetMapTitle(string submitted) {
 		MapTitle = string.IsNullOrWhiteSpace(submitted) ? "FLOOR PLAN" : submitted.Trim();
 		_mainView?.SetTitle(MapTitle);
 		BroadcastConfig();
 	}
 
+	/// <summary>Redraws the floor plan texture and broadcasts the updated snapshot to peers.</summary>
 	internal void NotifyMapMutated() {
 		RedrawMap();
 		BroadcastConfig();
@@ -94,17 +104,20 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <inheritdoc />
 	public override void RefreshAfterExternalUpdate() {
 		_mainView?.SetTitle(MapTitle);
 		RedrawMap();
 		_configScreen?.RefreshAfterExternalUpdate(IsNormalMode);
 	}
 
+	/// <inheritdoc />
 	public override string SerializePayload() {
 		string snap = Snapshot != null ? Snapshot.Serialize() : string.Empty;
 		return $"LMAP1|{RotationQuarterTurns}|{PayloadEncoding.Encode(MapTitle ?? "FLOOR PLAN")}|{snap}";
 	}
 
+	/// <inheritdoc />
 	public override void DeserializePayload(string payload) {
 		if (string.IsNullOrEmpty(payload)) return;
 		int p1 = payload.IndexOf('|');
@@ -113,10 +126,11 @@ public sealed class LocalMapCircuitboard : CircuitboardBase {
 		int p3 = p2 >= 0 ? payload.IndexOf('|', p2 + 1) : -1;
 		if (p2 < 0 || p3 < 0) return;
 
-		if (int.TryParse(payload.Substring(p1 + 1, p2 - p1 - 1), out int rot)) {
+		if (int.TryParse(payload.Substring(p1 + 1, p2 - p1 - 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int rot)) {
 			RotationQuarterTurns = rot & 3;
 		}
-		MapTitle = PayloadEncoding.Decode(payload.Substring(p2 + 1, p3 - p2 - 1), "FLOOR PLAN");
+		string title = PayloadEncoding.Decode(payload.Substring(p2 + 1, p3 - p2 - 1), "FLOOR PLAN");
+		MapTitle = title.Length > 64 ? title.Substring(0, 64) : title;
 		Snapshot = LocalMapSnapshot.Deserialize(payload.Substring(p3 + 1));
 	}
 }
@@ -129,6 +143,7 @@ internal sealed class LocalMapMainView {
 	private Image _youAreHerePing;
 	private TextMeshProUGUI _emptyHint;
 
+	/// <summary>Builds the blueprint stage, header, overlay container, and empty-state prompt.</summary>
 	public void Build(RectTransform viewport, string mapTitle) {
 		RectTransform surface = ScreenLayoutBuilder.CreateMaskedSurface(
 			viewport, LocalMapRenderer.BlueprintBg, "BlueprintSurface", new RectOffset(24, 24, 18, 16), spacing: 8f);
@@ -156,10 +171,12 @@ internal sealed class LocalMapMainView {
 		UiPrimitives.StretchFull(_emptyHint.rectTransform, paddingX: 20f, paddingY: 20f);
 	}
 
+	/// <summary>Updates the uppercase floor plan header text.</summary>
 	public void SetTitle(string mapTitle) {
 		if (_headerLabel != null) _headerLabel.text = (mapTitle ?? "FLOOR PLAN").ToUpperInvariant();
 	}
 
+	/// <summary>Re-renders the blueprint texture, room labels, and "You Are Here" marker.</summary>
 	public void Redraw(string mapTitle, LocalMapSnapshot snapshot, int rotationQuarterTurns, Texture2D tex) {
 		if (_mapImage == null) return;
 		SetTitle(mapTitle);
@@ -185,6 +202,7 @@ internal sealed class LocalMapMainView {
 		_youAreHerePing = LocalMapOverlay.CreateYouAreHereMarker(_overlayContainer, result.ConsoleNormPos.x, result.ConsoleNormPos.y);
 	}
 
+	/// <summary>Animates the pulsing "You Are Here" ring marker.</summary>
 	public void AnimatePing() => LocalMapOverlay.AnimatePing(_youAreHerePing);
 
 	private static List<LocalMapSnapshot.RoomEntry> CollectVisibleRooms(LocalMapSnapshot snapshot) {

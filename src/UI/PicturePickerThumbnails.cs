@@ -4,9 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using Signage.Pictures;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -24,6 +23,7 @@ internal static class PicturePickerThumbnails {
 	internal const float TileHeight = 122f;
 	internal const float TileAspect = TileWidth / TileHeight;
 
+	/// <summary>Pre-read local thumbnail payload transferred from a thread-pool worker to the Unity main thread.</summary>
 	internal struct LocalThumbnailPayload {
 		public byte[] EncodedBytes;
 		public int Width;
@@ -34,12 +34,7 @@ internal static class PicturePickerThumbnails {
 	private static readonly Dictionary<string, Texture2D> Cache = new();
 
 	/// <summary>Destroys all cached picker thumbnail textures.</summary>
-	public static void ReleaseAll() {
-		foreach (Texture2D tex in Cache.Values.Where(t => t != null)) {
-			Object.Destroy(tex);
-		}
-		Cache.Clear();
-	}
+	public static void ReleaseAll() => PrefabCacheCleanup.DestroyAndClear(Cache);
 
 	/// <summary>Returns the cached thumbnail for <paramref name="cacheKey"/> or the shared placeholder texture.</summary>
 	public static Texture2D GetCachedOrPlaceholder(string cacheKey) =>
@@ -90,9 +85,10 @@ internal static class PicturePickerThumbnails {
 		PictureFormatBadge.AttachIfNeeded(tileTransform, extension);
 
 	private static Texture2D FinalizeAndCache(string key, Texture2D full) {
-		Texture2D thumb = TextureUtility.ResizeIfLarger(full, 256, destroySource: true);
+		Texture2D thumb = PrefabTextureHelper.ResizeIfLarger(full, 256, destroySource: true);
 		thumb.wrapMode = TextureWrapMode.Clamp;
 		thumb.filterMode = FilterMode.Bilinear;
+		thumb.hideFlags = HideFlags.HideAndDontSave;
 		thumb.Apply(updateMipmaps: false, makeNoLongerReadable: true);
 		Cache[key] = thumb;
 		return thumb;
@@ -101,6 +97,7 @@ internal static class PicturePickerThumbnails {
 
 /// <summary>Thread-pool reader for local image thumbnails.</summary>
 internal static class PictureLocalThumbnailReader {
+	/// <summary>Reads and validates a local image file on a worker thread, pre-decoding frame 0 for GIF/WebP files.</summary>
 	internal static PicturePickerThumbnails.LocalThumbnailPayload ReadOnThreadPool(FileInfo file) {
 		try {
 			if (file == null || !file.Exists || file.Length > PictureSanitizer.MaxRawSourceBytes) {
@@ -135,6 +132,7 @@ internal static class PictureLocalThumbnailReader {
 
 /// <summary>Creates GIF/WEBP format badges on local file tiles.</summary>
 internal static class PictureFormatBadge {
+	/// <summary>Adds a compact GIF or WEBP corner badge to <paramref name="tileTransform"/> when the extension matches.</summary>
 	internal static void AttachIfNeeded(Transform tileTransform, string extension) {
 		if (string.Equals(extension, ".gif", StringComparison.OrdinalIgnoreCase)) {
 			Attach(tileTransform, "GIF");

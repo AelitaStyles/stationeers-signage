@@ -16,14 +16,15 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Compile Include="../../stationeers-modkit/src/Core/PayloadEncoding.cs" Link="Production/ModKit/PayloadEncoding.cs" />
+		<Compile Include="../../stationeers-modkit/src/Storage/PayloadEncoding.cs" Link="Production/ModKit/PayloadEncoding.cs" />
+		<Compile Include="../../stationeers-modkit/src/Security/PublicUrlValidator.cs" Link="Production/ModKit/PublicUrlValidator.cs" />
 		<Compile Include="../../stationeers-modkit/src/Core/ThingLifetime.cs" Link="Production/ModKit/ThingLifetime.cs" />
 		<Compile Include="../../stationeers-modkit/src/Core/ThingLifetime.Pure.cs" Link="Production/ModKit/ThingLifetime.Pure.cs" />
-		<Compile Include="../../stationeers-uikit/src/Screens/ScreenAspectLayout.cs" Link="Production/UiKit/ScreenAspectLayout.cs" />
-		<Compile Include="../../stationeers-uikit/src/Screens/PaintPaletteHelper.cs" Link="Production/UiKit/PaintPaletteHelper.cs" />
+		<Compile Include="../../stationeers-uikit/src/Screens/Core/ScreenAspectLayout.cs" Link="Production/UiKit/ScreenAspectLayout.cs" />
+		<Compile Include="../../stationeers-uikit/src/Screens/Core/PaintPaletteHelper.cs" Link="Production/UiKit/PaintPaletteHelper.cs" />
 		<Compile Include="../src/Config/CustomUploadMode.cs" Link="Production/Config/CustomUploadMode.cs" />
 		<Compile Include="../src/Config/UploadAccessList.cs" Link="Production/Config/UploadAccessList.cs" />
-		<Compile Include="../src/Circuitboards/PictureBoardState.cs" Link="Production/Circuitboards/PictureBoardState.cs" />
+		<Compile Include="../src/Circuitboards/Picture/PictureBoardState.cs" Link="Production/Circuitboards/Picture/PictureBoardState.cs" />
 		<Compile Include="../src/Signs/SignTypes.cs" Link="Production/Signs/SignTypes.cs" />
 		<Compile Include="../src/Signs/SignSaveData.cs" Link="Production/Signs/SignSaveData.cs" />
 		<Compile Include="../src/Signs/SignSerialization.cs" Link="Production/Signs/SignSerialization.cs" />

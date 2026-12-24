@@ -3,7 +3,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.RegularExpressions;
+using Assets.Scripts;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -27,6 +29,7 @@ public static class MonorailAdExtractor {
 	/// </summary>
 	public static List<byte[]> ExtractAdPngs() {
 		List<byte[]> results = new();
+		if (GameManager.IsBatchMode) return results;
 		AssetBundle bundle = MonorailCompat.FindBundle();
 		if (bundle == null) return results;
 
@@ -35,7 +38,7 @@ public static class MonorailAdExtractor {
 			GameObject prefab = bundle.LoadAsset<GameObject>(contentAssets[i].assetName);
 			if (prefab == null) continue;
 
-			byte[] pngBytes = ExtractOrRenderAdPng(prefab);
+			byte[] pngBytes = MonorailAdCapture.ExtractOrRenderAdPng(prefab);
 			if (pngBytes.Length > 0) {
 				results.Add(pngBytes);
 			}
@@ -57,7 +60,7 @@ public static class MonorailAdExtractor {
 				continue;
 			}
 			Match m = ContentNumberRegex.Match(name);
-			int num = m.Success && int.TryParse(m.Groups[1].Value, out int parsed) ? parsed : int.MaxValue;
+			int num = m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : int.MaxValue;
 			assets.Add((num, name));
 		}
 
@@ -66,8 +69,12 @@ public static class MonorailAdExtractor {
 			: string.Compare(a.assetName, b.assetName, StringComparison.OrdinalIgnoreCase));
 		return assets;
 	}
+}
 
-	private static byte[] ExtractOrRenderAdPng(GameObject prefab) {
+/// <summary>Captures or encodes artwork textures from Mon-O-Rail station ad prefabs.</summary>
+internal static class MonorailAdCapture {
+	/// <summary>Extracts a direct artwork texture or renders an offscreen UI snapshot of <paramref name="prefab"/> to PNG bytes.</summary>
+	internal static byte[] ExtractOrRenderAdPng(GameObject prefab) {
 		RawImage[] rawImages = prefab.GetComponentsInChildren<RawImage>(true);
 		Image[] images = prefab.GetComponentsInChildren<Image>(true);
 		bool hasText = prefab.GetComponentsInChildren<TMP_Text>(true).Length > 0

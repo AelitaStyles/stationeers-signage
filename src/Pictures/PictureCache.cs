@@ -27,11 +27,13 @@ public static class PictureCache {
 
 	private const float RequestTimeoutSeconds = 15f;
 
+	/// <summary>LRU-tracked static texture cached in VRAM.</summary>
 	private sealed class CachedTextureEntry {
 		public Texture2D Texture;
 		public float LastUsedTime;
 	}
 
+	/// <summary>LRU-tracked animated picture handle cached in memory.</summary>
 	private sealed class CachedAnimationEntry {
 		public AnimatedPicture Animation;
 		public float LastUsedTime;
@@ -55,7 +57,8 @@ public static class PictureCache {
 		const int size = 32;
 		Texture2D tex = new(size, size, TextureFormat.RGBA32, false) {
 			wrapMode = TextureWrapMode.Repeat,
-			filterMode = FilterMode.Point
+			filterMode = FilterMode.Point,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		Color32 dark = new(28, 31, 38, 255);
 		Color32 grid = new(36, 40, 49, 255);
@@ -202,6 +205,7 @@ public static class PictureCache {
 	private static void FinalizeStaticTexture(Texture2D tex) {
 		tex.wrapMode = TextureWrapMode.Clamp;
 		tex.filterMode = FilterMode.Bilinear;
+		tex.hideFlags = HideFlags.HideAndDontSave;
 		// DXT1/DXT5 GPU compression requires dimensions divisible by 4
 		if ((tex.width & 3) == 0 && (tex.height & 3) == 0) {
 			tex.Compress(highQuality: false);

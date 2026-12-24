@@ -80,6 +80,8 @@ internal sealed class JoinStateSnapshot {
 /// circuitboards, two-sided door labels, and door hazard tape overlays.
 /// </summary>
 internal static class JoinStateBlocks {
+	private const int MaxBoardPayloadLength = 128 * 1024;
+
 	/// <summary>Writes all active tape strip and tape roll colour/phosphor channels to the join stream.</summary>
 	internal static void WriteTapes(RocketBinaryWriter writer, List<(long id, ITapeColorChannels tape)> tapes) {
 		writer.WriteInt32(tapes.Count);
@@ -92,8 +94,9 @@ internal static class JoinStateBlocks {
 	}
 
 	/// <summary>Reads and applies tape colour/phosphor channels from the join stream.</summary>
-	internal static void ReadTapes(RocketBinaryReader reader) {
+	internal static bool ReadTapes(RocketBinaryReader reader) {
 		int count = reader.ReadInt32();
+		if (count < 0 || count > SignageJoinStateSerializer.MaxJoinEntries) return false;
 		for (int i = 0; i < count; i++) {
 			long id = reader.ReadInt64();
 			int secondaryColor = reader.ReadInt32();
@@ -103,6 +106,7 @@ internal static class JoinStateBlocks {
 				TapePatches.ApplySavedChannels(target, secondaryColor, p1, p2);
 			}
 		}
+		return true;
 	}
 
 	/// <summary>Writes all active picture frame and decal selections to the join stream.</summary>
@@ -117,22 +121,24 @@ internal static class JoinStateBlocks {
 	}
 
 	/// <summary>Reads and applies picture frame and decal selections from the join stream.</summary>
-	internal static void ReadFrames(RocketBinaryReader reader) {
+	internal static bool ReadFrames(RocketBinaryReader reader) {
 		int count = reader.ReadInt32();
+		if (count < 0 || count > SignageJoinStateSerializer.MaxJoinEntries) return false;
 		for (int i = 0; i < count; i++) {
 			long id = reader.ReadInt64();
 			PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(reader.ReadByte());
-			string hash = reader.ReadString() ?? string.Empty;
+			string hash = PictureFrameController.SanitizeImageHash(kind, reader.ReadString());
 			float decalScale = reader.ReadSingle();
 			if (ThingLifetime.TryFindAlive(id, out PictureFrame pf) && pf.TryGetComponent(out PictureFrameController controller)) {
 				controller.SourceKind = kind;
 				controller.ImageHash = hash;
-				controller.DecalScale = DecalVisuals.ClampScale(decalScale);
+				controller.DecalScale = controller.IsDecal ? PictureDecalVisuals.ClampScale(decalScale) : 1f;
 				if (kind == PictureSourceKind.CustomBlob || kind == PictureSourceKind.ModArtwork || controller.IsDecal) {
 					controller.ApplyCurrentPicture();
 				}
 			}
 		}
+		return true;
 	}
 
 	/// <summary>Writes all active Signage circuitboard payloads to the join stream.</summary>
@@ -145,11 +151,13 @@ internal static class JoinStateBlocks {
 	}
 
 	/// <summary>Reads and applies Signage circuitboard payloads from the join stream.</summary>
-	internal static void ReadBoards(RocketBinaryReader reader) {
+	internal static bool ReadBoards(RocketBinaryReader reader) {
 		int count = reader.ReadInt32();
+		if (count < 0 || count > SignageJoinStateSerializer.MaxJoinEntries) return false;
 		for (int i = 0; i < count; i++) {
 			long id = reader.ReadInt64();
 			string payload = reader.ReadString() ?? string.Empty;
+			if (payload.Length > MaxBoardPayloadLength) continue;
 			if (ThingLifetime.TryFindAlive(id, out Circuitboard cb) && cb.TryGetComponent(out CircuitboardBase board)) {
 				board.DeserializePayload(payload);
 				if (!GameManager.IsBatchMode) {
@@ -157,6 +165,7 @@ internal static class JoinStateBlocks {
 				}
 			}
 		}
+		return true;
 	}
 
 	/// <summary>Writes all two-sided door label states to the join stream.</summary>
@@ -174,8 +183,9 @@ internal static class JoinStateBlocks {
 	}
 
 	/// <summary>Reads and applies two-sided door label states from the join stream.</summary>
-	internal static void ReadDoors(RocketBinaryReader reader) {
+	internal static bool ReadDoors(RocketBinaryReader reader) {
 		int count = reader.ReadInt32();
+		if (count < 0 || count > SignageJoinStateSerializer.MaxJoinEntries) return false;
 		for (int i = 0; i < count; i++) {
 			long id = reader.ReadInt64();
 			DoorLabelState state = new() {
@@ -189,6 +199,7 @@ internal static class JoinStateBlocks {
 				DoorSideLabels.Set(door, state, broadcast: false);
 			}
 		}
+		return true;
 	}
 
 	/// <summary>Writes active door Hazard Tape overlay states to the join stream.</summary>

@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using LaunchPadBooster.Networking;
+using Signage.Doors;
 using Signage.Paint;
 using Signage.Tape;
 using Stationeers.ModKit;
@@ -12,7 +12,7 @@ using Stationeers.ModKit;
 namespace Signage.Networking.Messages;
 
 /// <summary>
-/// Network message synchronising secondary stripe colour and phosphor channels on tape strips and rolls.
+/// Server-to-client network message synchronising secondary stripe colour and phosphor channels on tape strips and rolls.
 /// </summary>
 public sealed class TapeColorMessage : INetworkMessage {
 	/// <summary>Reference ID of the target tape strip or roll.</summary>
@@ -45,12 +45,15 @@ public sealed class TapeColorMessage : INetworkMessage {
 
 	/// <inheritdoc />
 	public void Process(long clientId) {
+		// Spray-can painting and roll-to-strip transfer are server-authoritative; ignore client-originated packets.
+		if (NetworkManager.IsServer) return;
+
 		if (!ThingLifetime.TryFindAlive(ThingId, out Thing thing)
 			|| !thing.TryGetComponent(out ITapeColorChannels target)) {
 			return;
 		}
 
-		int secIdx = target.SupportsSecondary ? SecondaryColorIndex : -1;
+		int secIdx = target.SupportsSecondary ? DoorHazardSideState.SanitiseColorIndex(SecondaryColorIndex) : -1;
 		PhosphorColorId p1 = PhosphorPalette.Sanitize(PrimaryPhosphor);
 		PhosphorColorId p2 = target.SupportsSecondary ? PhosphorPalette.Sanitize(SecondaryPhosphor) : PhosphorColorId.None;
 
@@ -58,12 +61,5 @@ public sealed class TapeColorMessage : INetworkMessage {
 		target.PrimaryPhosphor = p1;
 		target.SecondaryPhosphor = p2;
 		target.RefreshColors();
-
-		if (NetworkManager.IsServer) {
-			SecondaryColorIndex = secIdx;
-			PrimaryPhosphor = (byte)p1;
-			SecondaryPhosphor = (byte)p2;
-			this.SendAll(clientId);
-		}
 	}
 }

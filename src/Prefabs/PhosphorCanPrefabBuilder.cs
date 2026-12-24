@@ -4,7 +4,6 @@
 using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
-using Reagents;
 using Signage.Paint;
 using Stationeers.ModKit;
 using Stationeers.PrefabKit;

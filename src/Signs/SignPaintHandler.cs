@@ -9,12 +9,12 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Items;
 using Signage.Compat;
 using Signage.Paint;
-using Signage.Signs;
-using Signage.Utilities;
+using Signage.Patches;
 using Stationeers.ModKit;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
-namespace Signage.Patches;
+namespace Signage.Signs;
 
 /// <summary>
 /// Target surface resolved when spraying a Signage sign.
@@ -29,9 +29,10 @@ internal enum SignPaintRegion {
 /// Handles independent front-face, back-face, and casing/frame spray painting for
 /// Flag signs and Backlit signs (via bracket aim or Sprayer MkII's modifier key).
 /// </summary>
-internal static class SignFaceAndFramePaintHelper {
+internal static class SignPaintHandler {
 	private const string PhosphorFrameMessage = "Only works on sign faces.";
 
+	/// <summary>Resolved primary and secondary paint/phosphor channels requested for a sign face.</summary>
 	private readonly struct DesiredFacePaint {
 		public readonly PhosphorColorId P1;
 		public readonly PhosphorColorId P2;
@@ -116,7 +117,7 @@ internal static class SignFaceAndFramePaintHelper {
 
 		int desiredSwatch = PhosphorPaintPatches.GetCanSwatchIndex(primaryCan);
 		if (desiredSwatch < 0) return action.Fail(GameStrings.NotEnoughSprayPaint, sprayer.ToTooltip());
-		if (SignColorAndDefaults.ResolveFrameColorIndex(sign) == desiredSwatch) return action.Fail(GameStrings.CantPaintSameColour);
+		if (SignRuntime.ResolveFrameColorIndex(sign) == desiredSwatch) return action.Fail(GameStrings.CantPaintSameColour);
 
 		if (doAction && GameManager.RunSimulation) {
 			sprayer.OnUseItem(sprayer.GetUseAmount(), target);
@@ -141,7 +142,7 @@ internal static class SignFaceAndFramePaintHelper {
 			return action.Fail(GameStrings.NotEnoughSprayPaint, sprayer.ToTooltip());
 		}
 
-		int currentPrimary = SignColorAndDefaults.ResolveFacePrimarySwatchIndex(sign, isBackFace: true);
+		int currentPrimary = SignRuntime.ResolveFacePrimarySwatchIndex(sign, isBackFace: true);
 		int currentSecondary = sign.HasIndependentBackPaint ? sign.BackSecondaryColorIndex : sign.SecondaryColorIndex;
 		bool primaryMatches = PhosphorPaintPatches.MatchesChannel(desired.P1, desired.PrimarySwatch, sign.ResolveBackPrimaryPhosphor(), currentPrimary);
 		bool secondaryMatches = !desired.SupportsSecondary || PhosphorPaintPatches.MatchesChannel(desired.P2, desired.SecondarySwatch, sign.ResolveBackSecondaryPhosphor(), currentSecondary);
@@ -169,7 +170,7 @@ internal static class SignFaceAndFramePaintHelper {
 			return action.Fail(GameStrings.NotEnoughSprayPaint, sprayer.ToTooltip());
 		}
 
-		int currentPrimary = TextureUtility.GetCustomColorIndex(target);
+		int currentPrimary = PrefabTextureHelper.GetCustomColorIndex(target);
 		bool primaryMatches = PhosphorPaintPatches.MatchesChannel(desired.P1, desired.PrimarySwatch, sign.PrimaryPhosphor, currentPrimary);
 		bool secondaryMatches = !desired.SupportsSecondary || PhosphorPaintPatches.MatchesChannel(desired.P2, desired.SecondarySwatch, sign.SecondaryPhosphor, sign.SecondaryColorIndex);
 		if (primaryMatches && secondaryMatches) return action.Fail(GameStrings.CantPaintSameColour);

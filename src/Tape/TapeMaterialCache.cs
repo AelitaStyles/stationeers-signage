@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using Signage.Paint;
-using Signage.Utilities;
 using Stationeers.PrefabKit;
 using UnityEngine;
 
@@ -72,10 +71,10 @@ internal static class TapeMaterialCache {
 		mat.mainTexture = null;
 		if (primaryPhosphor != PhosphorColorId.None) {
 			mat.color = PhosphorPalette.GetDaylightColor(primaryPhosphor);
-			TextureUtility.SetEmission(mat, PhosphorPalette.GetGlowColor(primaryPhosphor) * 0.28f);
+			PrefabTextureHelper.SetEmission(mat, PhosphorPalette.GetGlowColor(primaryPhosphor) * 0.28f);
 		} else {
 			mat.color = painted ?? TapeStrip.DefaultDaylight;
-			TextureUtility.ClearEmission(mat);
+			PrefabTextureHelper.ClearEmission(mat);
 		}
 	}
 
@@ -95,12 +94,13 @@ internal static class TapeMaterialCache {
 		mat.color = Color.white;
 		mat.mainTexture = albedo;
 		if (isGlow && mask != null) {
-			TextureUtility.SetEmission(mat, Color.white * 0.28f, mask);
+			PrefabTextureHelper.SetEmission(mat, Color.white * 0.28f, mask);
 		} else {
-			TextureUtility.ClearEmission(mat);
+			PrefabTextureHelper.ClearEmission(mat);
 		}
 	}
 
+	/// <summary>Returns cached repeating albedo and optional phosphor emission-mask textures for a tape pattern.</summary>
 	internal static (Texture2D albedo, Texture2D emissionMask) GetOrCreatePatternTextures(
 		TapeStyle style,
 		int colorIdx,
@@ -162,7 +162,7 @@ internal static class TapeMaterialCache {
 			return;
 		}
 		if (painted.HasValue) {
-			bool isLight = TextureUtility.GetLuminance(painted.Value) > 0.52f;
+			bool isLight = PrefabTextureHelper.GetLuminance(painted.Value) > 0.52f;
 			baseColor = isLight ? painted.Value : TapeStrip.DefaultDaylight;
 			stripeColor = isLight ? TapeStrip.IsoInkBlack : painted.Value;
 			return;
@@ -254,7 +254,8 @@ internal static class TapeMaterialCache {
 			name = name,
 			wrapMode = TextureWrapMode.Repeat,
 			filterMode = FilterMode.Trilinear,
-			anisoLevel = 4
+			anisoLevel = 4,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		tex.SetPixels32(pixels);
 		tex.Apply(updateMipmaps: true, makeNoLongerReadable: true);

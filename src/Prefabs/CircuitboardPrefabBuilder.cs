@@ -7,7 +7,6 @@ using Assets.Scripts.Objects.Motherboards;
 using Signage.Circuitboards;
 using Signage.Compat;
 using Stationeers.PrefabKit;
-using UnityEngine;
 
 namespace Signage.Prefabs;
 

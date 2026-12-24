@@ -213,6 +213,7 @@ public static class SignLayoutCalculator {
 		}
 	}
 
+	/// <summary>Precomputed padding and column bounds used when laying out wide 2x1 and strip-label faces.</summary>
 	private readonly struct WideMetrics {
 		public readonly int Width;
 		public readonly int Height;

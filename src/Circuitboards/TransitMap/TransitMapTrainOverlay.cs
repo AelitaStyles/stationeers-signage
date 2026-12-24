@@ -16,25 +16,13 @@ namespace Signage.Circuitboards;
 /// schematic interpolation for <see cref="TransitMapCircuitboard"/>.
 /// </summary>
 internal sealed class TransitMapTrainOverlay {
-	private static Texture2D _trainMarkerTexture;
-	private static Sprite _trainMarkerSprite;
-
 	private RectTransform _overlay;
 	private readonly List<RectTransform> _dotPool = new();
 	private readonly List<Vector2> _targetPos = new();
 	private readonly List<float> _targetAngle = new();
 
 	/// <summary>Destroys the shared procedural train marker texture and sprite on plugin shutdown.</summary>
-	public static void ClearStaticResources() {
-		if (_trainMarkerSprite != null) {
-			Object.Destroy(_trainMarkerSprite);
-			_trainMarkerSprite = null;
-		}
-		if (_trainMarkerTexture != null) {
-			Object.Destroy(_trainMarkerTexture);
-			_trainMarkerTexture = null;
-		}
-	}
+	public static void ClearStaticResources() => TrainMarkerSpriteCache.Clear();
 
 	/// <summary>Attaches this overlay controller to its stage container.</summary>
 	public void Bind(RectTransform overlay) => _overlay = overlay;
@@ -130,7 +118,7 @@ internal sealed class TransitMapTrainOverlay {
 	}
 
 	private RectTransform CreateTrainDot(int index) {
-		Sprite markerSprite = GetOrCreateTrainMarkerSprite();
+		Sprite markerSprite = TrainMarkerSpriteCache.GetOrCreate();
 		GameObject dot = UiPrimitives.CreateChild(_overlay, $"TrainDot_{index}", typeof(RectTransform), typeof(Image));
 		RectTransform rt = dot.GetComponent<RectTransform>();
 		rt.pivot = new Vector2(0.5f, 0.5f);
@@ -307,13 +295,31 @@ internal sealed class TransitMapTrainOverlay {
 
 	private static bool IsDockedAtStop(float speedMetersPerSec, float dist) =>
 		dist <= 6f || (speedMetersPerSec < 0.25f && dist <= 14f);
+}
+
+/// <summary>Caches the shared procedural train marker texture and sprite for <see cref="TransitMapTrainOverlay"/>.</summary>
+internal static class TrainMarkerSpriteCache {
+	private static Texture2D _texture;
+	private static Sprite _sprite;
+
+	/// <summary>Destroys the cached procedural train marker sprite and backing texture.</summary>
+	internal static void Clear() {
+		if (_sprite != null) {
+			Object.Destroy(_sprite);
+			_sprite = null;
+		}
+		if (_texture != null) {
+			Object.Destroy(_texture);
+			_texture = null;
+		}
+	}
 
 	/// <summary>
 	/// Generates a crisp anti-aliased flat-rear pointy-nosed pentagon sprite pointing along <c>+X</c>
 	/// for live Mon-O-Rail train markers.
 	/// </summary>
-	private static Sprite GetOrCreateTrainMarkerSprite() {
-		if (_trainMarkerSprite != null) return _trainMarkerSprite;
+	internal static Sprite GetOrCreate() {
+		if (_sprite != null) return _sprite;
 
 		const int w = 64;
 		const int h = 32;
@@ -339,16 +345,18 @@ internal sealed class TransitMapTrainOverlay {
 			}
 		}
 
-		_trainMarkerTexture = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: true) {
+		_texture = new Texture2D(w, h, TextureFormat.RGBA32, mipChain: true) {
 			name = "Signage_TrainMarkerTex",
 			wrapMode = TextureWrapMode.Clamp,
-			filterMode = FilterMode.Trilinear
+			filterMode = FilterMode.Trilinear,
+			hideFlags = HideFlags.HideAndDontSave
 		};
-		_trainMarkerTexture.SetPixels32(pixels);
-		_trainMarkerTexture.Apply(updateMipmaps: true, makeNoLongerReadable: true);
+		_texture.SetPixels32(pixels);
+		_texture.Apply(updateMipmaps: true, makeNoLongerReadable: true);
 
-		_trainMarkerSprite = Sprite.Create(_trainMarkerTexture, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f);
-		_trainMarkerSprite.name = "Signage_TrainMarkerSprite";
-		return _trainMarkerSprite;
+		_sprite = Sprite.Create(_texture, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f);
+		_sprite.name = "Signage_TrainMarkerSprite";
+		_sprite.hideFlags = HideFlags.HideAndDontSave;
+		return _sprite;
 	}
 }

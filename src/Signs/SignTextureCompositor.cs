@@ -4,7 +4,7 @@
 using System;
 using Signage.Icons;
 using Signage.Paint;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
 using Stationeers.UiKit;
 using UnityEngine;
 
@@ -22,11 +22,12 @@ public static class SignTextureCompositor {
 		if (overrideForeground.HasValue) {
 			return overrideForeground.Value;
 		}
-		return TextureUtility.GetLuminance(background) > 0.52f
+		return PrefabTextureHelper.GetLuminance(background) > 0.52f
 			? new Color(0.07f, 0.08f, 0.10f, 1f)
 			: new Color(0.96f, 0.97f, 0.98f, 1f);
 	}
 
+	/// <summary>Bundled textures, colours, and layout data for compositing one sign face.</summary>
 	private readonly struct CompositeContext {
 		public readonly int Width;
 		public readonly int Height;
@@ -250,7 +251,7 @@ public static class SignTextureCompositor {
 		if (isEmissionMask && barFill.maxColorComponent <= 0.01f) return;
 
 		int stripeH = ctx.Layout.StationStripeHeight;
-		float lum = TextureUtility.GetLuminance(barFill);
+		float lum = PrefabTextureHelper.GetLuminance(barFill);
 		Color stripeTint = !isEmissionMask && lum < 0.22f
 			? Color.Lerp(barFill, Color.white, 0.09f)
 			: Color.Lerp(barFill, Color.black, 0.11f);
@@ -331,6 +332,7 @@ public static class SignTextureCompositor {
 		}
 	}
 
+	/// <summary>Precomputed signed-distance geometry for rendering a rounded hazard or solid border.</summary>
 	private readonly struct RoundedBorderMetrics {
 		public readonly float Border;
 		public readonly int Pitch;

@@ -14,11 +14,14 @@ namespace Signage.Signs;
 internal static class SignTextFontResolver {
 	private static TMP_FontAsset _cachedFont;
 
+	/// <summary>Clears the cached TextMeshPro font asset on teardown.</summary>
 	internal static void Reset() => _cachedFont = null;
 
+	/// <summary>Returns <c>true</c> when running on a client with an active world safe for offscreen TMP rendering.</summary>
 	internal static bool IsWorldReadyForRendering() =>
 		!GameManager.IsBatchMode && (WorldSetting.Current != null || GameManager.GameState == GameState.Running);
 
+	/// <summary>Locates and caches Stationeers' active TextMeshPro font asset.</summary>
 	internal static TMP_FontAsset ResolveFont() {
 		if (_cachedFont != null) return _cachedFont;
 

@@ -15,9 +15,11 @@ internal static class PictureDecodeQueue {
 	private static readonly Queue<(string hash, byte[] bytes, DecodedGif decodedGif)> ReadyToDecode = new();
 	private static readonly HashSet<string> InFlightReads = new();
 	private static int _decodeCooldownFrames;
+	private static int _generation;
 
 	/// <summary>Clears queued decodes, in-flight disk reads, and the frame cooldown on world unload.</summary>
 	internal static void Clear() {
+		_generation++;
 		ReadyToDecode.Clear();
 		InFlightReads.Clear();
 		_decodeCooldownFrames = 0;
@@ -26,7 +28,7 @@ internal static class PictureDecodeQueue {
 	/// <summary>Starts a background thread-pool read for <paramref name="sha256Hex"/> if not already in flight.</summary>
 	internal static void StartRead(string sha256Hex, HashSet<string> nearbyHashes) {
 		if (!InFlightReads.Add(sha256Hex)) return;
-		ReadBlobAsync(sha256Hex, nearbyHashes).Forget();
+		ReadBlobAsync(sha256Hex, nearbyHashes, _generation).Forget();
 	}
 
 	/// <summary>Uploads at most one ready decoded texture per cooldown window and binds it to nearby targets.</summary>
@@ -51,10 +53,12 @@ internal static class PictureDecodeQueue {
 		}
 	}
 
-	private static async UniTaskVoid ReadBlobAsync(string sha256Hex, HashSet<string> nearbyHashes) {
+	private static async UniTaskVoid ReadBlobAsync(string sha256Hex, HashSet<string> nearbyHashes, int generation) {
 		try {
 			var (bytes, decodedGif) = await UniTask.RunOnThreadPool(() => PictureBlobDecoder.ReadAndDecodeOnThreadPool(sha256Hex));
 			await UniTask.SwitchToMainThread();
+			if (generation != _generation) return;
+
 			if ((bytes != null || decodedGif != null) && nearbyHashes.Contains(sha256Hex)) {
 				ReadyToDecode.Enqueue((sha256Hex, bytes, decodedGif));
 			} else {
@@ -62,6 +66,7 @@ internal static class PictureDecodeQueue {
 			}
 		} catch {
 			await UniTask.SwitchToMainThread();
+			if (generation != _generation) return;
 			InFlightReads.Remove(sha256Hex);
 		}
 	}

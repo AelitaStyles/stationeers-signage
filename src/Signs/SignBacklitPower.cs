@@ -6,7 +6,6 @@ using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Networks;
-using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
 using UnityEngine;
 
@@ -23,10 +22,20 @@ public sealed class SignBacklitPower {
 
 	public float MaxBatteryCharge { get; set; } = DefaultMaxBatteryCharge;
 	public float BatteryChargeRate { get; set; } = DefaultBatteryChargeRate;
-	public float InternalBatteryCharge { get; set; } = DefaultMaxBatteryCharge;
+
+	/// <summary>Current stored energy in the sealed backup battery (joules), thread-safe across power ticks and main thread.</summary>
+	public float InternalBatteryCharge {
+		get {
+			lock (_powerLock) return _internalBatteryCharge;
+		}
+		set {
+			lock (_powerLock) _internalBatteryCharge = value;
+		}
+	}
 
 	private readonly object _powerLock = new();
-	private uint _lastPoweredByCableOnTick;
+	private float _internalBatteryCharge = DefaultMaxBatteryCharge;
+	private volatile uint _lastPoweredByCableOnTick;
 	private uint _lastProcessedTick;
 	private uint _receivedTick;
 	private float _receivedPowerOnTick;
@@ -41,14 +50,14 @@ public sealed class SignBacklitPower {
 	/// Returns true when the sign is receiving cable power or has remaining backup battery charge.
 	/// </summary>
 	public bool HasPower(Device owner) =>
-		(WasPoweredByCableLastTick && owner != null && owner.PowerCableNetwork != null)
+		(WasPoweredByCableLastTick && !ReferenceEquals(owner, null) && owner.PowerCableNetwork != null)
 		|| InternalBatteryCharge > 0.01f;
 
 	/// <summary>
 	/// Returns true when the backlit sign should currently illuminate.
 	/// </summary>
 	public bool IsLit(Device owner) {
-		if (owner == null || owner.IsCursor) {
+		if (ReferenceEquals(owner, null) || owner.IsCursor) {
 			return false;
 		}
 		// Power ticks only run on the server; clients follow the replicated Powered interactable state.
@@ -64,12 +73,13 @@ public sealed class SignBacklitPower {
 	public BatteryLedState ComputeLedState(Device owner, bool isBacklit) {
 		if (!isBacklit) return BatteryLedState.UnpoweredInset;
 		if (!IsLit(owner)) return BatteryLedState.Off;
-		if (InternalBatteryCharge <= 0.01f) {
+		float charge = InternalBatteryCharge;
+		if (charge <= 0.01f) {
 			return NetworkManager.IsClient && !NetworkManager.IsServer
 				? BatteryLedState.Blue
 				: BatteryLedState.Off;
 		}
-		return MapBatteryPctToLed(MaxBatteryCharge > 0f ? InternalBatteryCharge / MaxBatteryCharge : 0f);
+		return MapBatteryPctToLed(MaxBatteryCharge > 0f ? charge / MaxBatteryCharge : 0f);
 	}
 
 	private static BatteryLedState MapBatteryPctToLed(float pct) {
@@ -107,12 +117,12 @@ public sealed class SignBacklitPower {
 	/// Returns watts demanded from the connected power network (sign draw plus battery recharge).
 	/// </summary>
 	public float GetUsedPower(Device owner, CableNetwork cableNetwork) {
-		if (owner == null || owner.PowerCableNetwork == null || cableNetwork != owner.PowerCableNetwork) {
+		if (ReferenceEquals(owner, null) || owner.PowerCableNetwork == null || cableNetwork != owner.PowerCableNetwork) {
 			return 0f;
 		}
 		lock (_powerLock) {
 			float total = owner.UsedPower;
-			float missing = MaxBatteryCharge - InternalBatteryCharge;
+			float missing = MaxBatteryCharge - _internalBatteryCharge;
 			if (missing > 0.01f) {
 				total += Mathf.Min(BatteryChargeRate, missing);
 			}
@@ -125,7 +135,7 @@ public sealed class SignBacklitPower {
 	/// Reconciled once per tick in <see cref="OnPowerTick"/> so split multi-provider power never causes false drain.
 	/// </summary>
 	public void ReceivePower(Device owner, CableNetwork cableNetwork, float powerAdded, bool lastLit, BatteryLedState? lastLed) {
-		if (owner == null || powerAdded <= 0f) return;
+		if (ReferenceEquals(owner, null) || powerAdded <= 0f) return;
 
 		uint tick = GameManager.GameTickCount;
 		lock (_powerLock) {
@@ -146,7 +156,7 @@ public sealed class SignBacklitPower {
 	/// Reconciles accumulated mains power for the tick, recharging or draining the backup battery once per tick.
 	/// </summary>
 	public void OnPowerTick(Device owner, bool lastLit, BatteryLedState? lastLed) {
-		if (owner == null || !GameManager.RunSimulation || owner.IsCursor || GameManager.GameState != GameState.Running) {
+		if (ReferenceEquals(owner, null) || !GameManager.RunSimulation || owner.IsCursor || GameManager.GameState != GameState.Running) {
 			return;
 		}
 
@@ -161,8 +171,8 @@ public sealed class SignBacklitPower {
 
 			if (_hasPendingReceivedPower) {
 				ReconcileReceivedPowerLocked(owner, tick, dt);
-			} else if (!WasPoweredByCableLastTick && InternalBatteryCharge > 0f) {
-				InternalBatteryCharge = Mathf.Max(0f, InternalBatteryCharge - owner.UsedPower * dt);
+			} else if (!WasPoweredByCableLastTick && _internalBatteryCharge > 0f) {
+				_internalBatteryCharge = Mathf.Max(0f, _internalBatteryCharge - owner.UsedPower * dt);
 			}
 		}
 		CheckState(owner, lastLit, lastLed);
@@ -172,7 +182,7 @@ public sealed class SignBacklitPower {
 	/// Checks whether visual state or networked Powered interactable state needs updating on the main thread.
 	/// </summary>
 	public void CheckState(Device owner, bool lastLit, BatteryLedState? lastLed) {
-		if (owner == null) return;
+		if (ReferenceEquals(owner, null)) return;
 
 		bool nowLit = IsLit(owner);
 		if (nowLit != lastLit || ComputeLedState(owner, isBacklit: true) != lastLed) {
@@ -189,10 +199,10 @@ public sealed class SignBacklitPower {
 		if (deltaWatts >= 0f) {
 			_lastPoweredByCableOnTick = tick;
 			if (deltaWatts > 0f) {
-				InternalBatteryCharge = Mathf.Min(MaxBatteryCharge, InternalBatteryCharge + deltaWatts * dt);
+				_internalBatteryCharge = Mathf.Min(MaxBatteryCharge, _internalBatteryCharge + deltaWatts * dt);
 			}
-		} else if (InternalBatteryCharge > 0f) {
-			InternalBatteryCharge = Mathf.Max(0f, InternalBatteryCharge + deltaWatts * dt);
+		} else if (_internalBatteryCharge > 0f) {
+			_internalBatteryCharge = Mathf.Max(0f, _internalBatteryCharge + deltaWatts * dt);
 		}
 		_receivedPowerOnTick = 0f;
 		_hasPendingReceivedPower = false;

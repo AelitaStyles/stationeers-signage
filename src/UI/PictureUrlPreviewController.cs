@@ -136,7 +136,7 @@ internal sealed class PictureUrlPreviewController {
 
 	private async UniTaskVoid FetchPreviewAsync(int gen, string url, bool immediate) {
 		if (!immediate) {
-			await UniTask.Delay(600);
+			await UniTask.Delay(600, DelayType.UnscaledDeltaTime);
 			if (IsStale(gen)) return;
 		}
 
@@ -180,6 +180,7 @@ internal sealed class PictureUrlPreviewController {
 		DetectedImageFormat fmt = PictureSanitizer.DetectFormat(bytes);
 		if (fmt == DetectedImageFormat.Gif || fmt == DetectedImageFormat.WebP) {
 			DecodedGif decoded = await UniTask.RunOnThreadPool(() => PictureBlobDecoder.DecodeAnimation(bytes, fmt));
+			await UniTask.SwitchToMainThread();
 			if (IsStale(gen)) return (null, null);
 			if (decoded == null) {
 				return (null, fmt == DetectedImageFormat.WebP ? "Invalid WebP." : "Invalid GIF.");

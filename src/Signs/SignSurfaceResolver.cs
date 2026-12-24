@@ -4,8 +4,8 @@
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
 using Signage.Compat;
-using Signage.Prefabs;
 using Signage.TankLabels;
+using Stationeers.PrefabKit;
 using UnityEngine;
 
 namespace Signage.Signs;
@@ -49,7 +49,7 @@ internal static class SignSurfaceResolver {
 		if (isModular && ModularConsoleCompat.TryGetLabelAspect(owner, out float modAspect)) {
 			return modAspect;
 		}
-		return SignModelLoader.MeasureSubmeshUvAspect(
+		return PrefabRegistryHelper.MeasureSubmeshUvAspect(
 			frontRenderer,
 			frontMaterialIndex,
 			isModular ? 0.8f : 1.5f,

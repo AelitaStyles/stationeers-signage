@@ -66,6 +66,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	protected override ScreenScaleMode MainScaleMode => ScreenScaleMode.PhysicalDensity;
 	protected override float MainReferenceSize => 400f;
 
+	/// <inheritdoc />
 	protected override void OnDestroy() {
 		if (_mapTexture != null) {
 			Destroy(_mapTexture);
@@ -74,16 +75,19 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		base.OnDestroy();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildMainScreen(RectTransform viewport) {
 		_mainStage.Build(viewport, MapTitle, _trainOverlay);
 		RefreshTopologyAndRedraw();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildConfigScreen(RectTransform viewport) {
 		_configScreen = new TransitMapConfigScreen(this);
 		_configScreen.Build(viewport);
 	}
 
+	/// <inheritdoc />
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		if (virtualSize.x > 32f && virtualSize.y > 32f) {
 			_lastViewportSize = virtualSize;
@@ -91,6 +95,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <inheritdoc />
 	protected override void OnModeChanged(bool isNormal) {
 		if (!isNormal) {
 			if (!_graph.HasRoutes) {
@@ -100,21 +105,25 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		}
 	}
 
+	/// <summary>Rescans Mon-O-Rail routes, redraws the schematic, and broadcasts updated config to peers.</summary>
 	internal void RefreshTopologyAndBroadcast() {
 		RefreshTopologyAndRedraw();
 		BroadcastConfig();
 	}
 
+	/// <summary>Updates the transit map title header and redraws/syncs the map.</summary>
 	internal void SetMapTitle(string submitted) {
 		MapTitle = string.IsNullOrWhiteSpace(submitted) ? "TRANSIT MAP" : submitted.Trim();
 		NotifyMapMutated();
 	}
 
+	/// <summary>Redraws the transit schematic and broadcasts updated configuration to peers.</summary>
 	internal void NotifyMapMutated() {
 		RedrawMap();
 		BroadcastConfig();
 	}
 
+	/// <summary>Returns the canonical schematic node key for a station stop (merge group key or stop reference ID).</summary>
 	internal static string GetNodeKey(StationConfig st) =>
 		!string.IsNullOrWhiteSpace(st.MergeGroup) ? $"M:{st.MergeGroup}" : $"S:{st.ReferenceId}";
 
@@ -164,13 +173,16 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		_graph.UpdateTrainDots(_trainOverlay, _lastViewportSize);
 	}
 
+	/// <inheritdoc />
 	public override void RefreshAfterExternalUpdate() {
 		RefreshTopologyAndRedraw();
 		_configScreen?.RefreshAfterExternalUpdate(IsNormalMode);
 	}
 
+	/// <inheritdoc />
 	public override string SerializePayload() => TransitMapPayloadCodec.Serialize(this);
 
+	/// <inheritdoc />
 	public override void DeserializePayload(string payload) => TransitMapPayloadCodec.Deserialize(this, payload);
 }
 
@@ -178,6 +190,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 /// Builds the live transit map screen chrome (header, emblem, stage container, and legend card).
 /// </summary>
 internal static class TransitMapStageChrome {
+	/// <summary>Constructs the header, schematic stage, label overlay, train overlay, and legend card inside <paramref name="viewport"/>.</summary>
 	internal static void BuildStage(
 		RectTransform viewport,
 		string mapTitle,
@@ -287,6 +300,7 @@ internal sealed class TransitMapMainStage {
 
 	internal bool IsBuilt => _mapImage != null;
 
+	/// <summary>Builds the transit map stage widgets inside <paramref name="viewport"/>.</summary>
 	internal void Build(RectTransform viewport, string mapTitle, TransitMapTrainOverlay trainOverlay) {
 		TransitMapStageChrome.BuildStage(
 			viewport,
@@ -302,6 +316,7 @@ internal sealed class TransitMapMainStage {
 		_legendList = _legendCard.transform;
 	}
 
+	/// <summary>Clears existing station labels and legend entries before a schematic redraw.</summary>
 	internal void ResetOverlay(string mapTitle) {
 		if (_headerLabel != null) _headerLabel.text = (mapTitle ?? "TRANSIT MAP").ToUpperInvariant();
 		UiPrimitives.ClearChildren(_labelOverlay);
@@ -309,6 +324,7 @@ internal sealed class TransitMapMainStage {
 		if (_legendCard != null) _legendCard.SetActive(false);
 	}
 
+	/// <summary>Displays the empty-network notice when no enabled lines or stations exist.</summary>
 	internal void ShowEmpty() {
 		if (_headerAccentBar != null) _headerAccentBar.gameObject.SetActive(false);
 		if (_subtitleLabel != null) _subtitleLabel.text = "MONORAIL NETWORK";
@@ -317,6 +333,7 @@ internal sealed class TransitMapMainStage {
 		_mapImage.color = Color.clear;
 	}
 
+	/// <summary>Renders a multi-line schematic network map with legend and station labels.</summary>
 	internal void RenderMultiLine(
 		Texture2D tex,
 		Dictionary<string, TransitMapRenderer.MapNode> nodes,
@@ -330,6 +347,7 @@ internal sealed class TransitMapMainStage {
 		TransitMapStageRenderer.RenderMultiLine(tex, _legendCard, _legendList, _labelOverlay, nodes, activeChains, nodeNormPos);
 	}
 
+	/// <summary>Renders a single-line platform diagram with line header and interchange markers.</summary>
 	internal void RenderSingleLine(
 		Texture2D tex,
 		TransitMapRenderer.ActiveLineChain chain,
@@ -380,15 +398,18 @@ internal sealed class TransitMapGraphState {
 	internal Dictionary<string, Vector2> NodeNormPos { get; } = new();
 	internal bool HasRoutes => _cachedRoutes.Count > 0;
 
+	/// <summary>Clears cached station-to-node coordinate mappings before rebuilding the graph.</summary>
 	internal void ClearMappings() {
 		NodeNormPos.Clear();
 		_stopIdToNodeKey.Clear();
 		_stopNameToNodeKey.Clear();
 	}
 
+	/// <summary>Updates live train marker positions on <paramref name="overlay"/>.</summary>
 	internal void UpdateTrainDots(TransitMapTrainOverlay overlay, Vector2 viewportSize) =>
 		overlay.UpdateDots(_cachedRoutes, NodeNormPos, _stopIdToNodeKey, _stopNameToNodeKey, viewportSize);
 
+	/// <summary>Reads current Mon-O-Rail routes and appends any newly discovered lines or stations.</summary>
 	internal void HydrateFromTopology(
 		List<TransitMapCircuitboard.LineConfig> lines,
 		List<TransitMapCircuitboard.StationConfig> stations
@@ -417,6 +438,7 @@ internal sealed class TransitMapGraphState {
 		}
 	}
 
+	/// <summary>Builds merged station nodes and active line chains for all currently enabled routes.</summary>
 	internal bool TryBuildGraph(
 		List<TransitMapCircuitboard.LineConfig> lines,
 		List<TransitMapCircuitboard.StationConfig> stations,
@@ -425,8 +447,14 @@ internal sealed class TransitMapGraphState {
 		out Dictionary<long, TransitMapCircuitboard.LineConfig> lineById,
 		out Dictionary<long, TransitMapCircuitboard.StationConfig> stopById
 	) {
-		lineById = lines.ToDictionary(l => l.RouteId);
-		stopById = stations.ToDictionary(s => s.ReferenceId);
+		lineById = new Dictionary<long, TransitMapCircuitboard.LineConfig>(lines.Count);
+		for (int i = 0; i < lines.Count; i++) {
+			lineById[lines[i].RouteId] = lines[i];
+		}
+		stopById = new Dictionary<long, TransitMapCircuitboard.StationConfig>(stations.Count);
+		for (int i = 0; i < stations.Count; i++) {
+			stopById[stations[i].ReferenceId] = stations[i];
+		}
 		nodes = new Dictionary<string, TransitMapRenderer.MapNode>();
 		activeChains = new List<TransitMapRenderer.ActiveLineChain>();
 
@@ -442,6 +470,7 @@ internal sealed class TransitMapGraphState {
 		return nodes.Count > 0 && activeChains.Count > 0;
 	}
 
+	/// <summary>Finds other transit lines intersecting each station node of <paramref name="activeRouteId"/>.</summary>
 	internal Dictionary<string, List<TransitMapCircuitboard.LineConfig>> DiscoverInterchanges(
 		long activeRouteId,
 		Dictionary<string, TransitMapRenderer.MapNode> nodes,
@@ -528,6 +557,7 @@ internal sealed class TransitMapGraphState {
 /// Renders transit map textures and populates station labels and legend overlays onto the stage.
 /// </summary>
 internal static class TransitMapStageRenderer {
+	/// <summary>Creates the floating top-left line legend card container.</summary>
 	internal static GameObject BuildLegendCard(Transform stage) {
 		GameObject card = UiPrimitives.CreateChild(
 			stage, "LegendCard",
@@ -553,6 +583,7 @@ internal static class TransitMapStageRenderer {
 		return card;
 	}
 
+	/// <summary>Renders a multi-line network texture and populates legend rows and station labels.</summary>
 	internal static void RenderMultiLine(
 		Texture2D tex,
 		GameObject legendCard,
@@ -578,6 +609,7 @@ internal static class TransitMapStageRenderer {
 		}
 	}
 
+	/// <summary>Renders a single-line platform diagram texture and populates stop and interchange labels.</summary>
 	internal static void RenderSingleLine(
 		Texture2D tex,
 		RectTransform labelOverlay,
@@ -642,6 +674,11 @@ internal static class TransitMapStageRenderer {
 /// Wire/save payload codec for <see cref="TransitMapCircuitboard"/> ("TMAP1|..." format).
 /// </summary>
 internal static class TransitMapPayloadCodec {
+	private const int MaxLines = 64;
+	private const int MaxStations = 256;
+	private const int MaxLabelLength = 64;
+
+	/// <summary>Encodes the transit map title, lines, stations, and current station marker into a <c>TMAP1</c> payload.</summary>
 	internal static string Serialize(TransitMapCircuitboard board) {
 		StringBuilder sb = new();
 		sb.Append("TMAP1|").Append(PayloadEncoding.Encode(board.MapTitle ?? "TRANSIT MAP")).Append('|');
@@ -665,13 +702,14 @@ internal static class TransitMapPayloadCodec {
 		return sb.ToString();
 	}
 
+	/// <summary>Decodes a <c>TMAP1</c> payload string into <paramref name="board"/>.</summary>
 	internal static void Deserialize(TransitMapCircuitboard board, string payload) {
 		if (string.IsNullOrEmpty(payload)) return;
 		string[] parts = payload.Split('|');
 		if (parts.Length < 4 || parts[0] != "TMAP1") return;
 
-		board.MapTitle = PayloadEncoding.Decode(parts[1], "TRANSIT MAP");
-		board.CurrentStationKey = parts.Length >= 5 ? PayloadEncoding.Decode(parts[4]) : string.Empty;
+		board.MapTitle = Clamp(PayloadEncoding.Decode(parts[1], "TRANSIT MAP"));
+		board.CurrentStationKey = parts.Length >= 5 ? Clamp(PayloadEncoding.Decode(parts[4])) : string.Empty;
 		ParseLinesPayload(board.Lines, parts[2]);
 		ParseStationsPayload(board.Stations, parts[3]);
 	}
@@ -679,9 +717,11 @@ internal static class TransitMapPayloadCodec {
 	private static void ParseLinesPayload(List<TransitMapCircuitboard.LineConfig> lines, string raw) {
 		lines.Clear();
 		if (string.IsNullOrEmpty(raw)) return;
+		HashSet<long> seenIds = new();
 		foreach (string tok in raw.Split(';')) {
+			if (lines.Count >= MaxLines) break;
 			string[] f = tok.Split(':');
-			if (f.Length < 4 || !long.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long rid)) continue;
+			if (f.Length < 4 || !long.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long rid) || !seenIds.Add(rid)) continue;
 			if (!int.TryParse(f[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int col) || !TransitPalette.IsValid(col)) {
 				col = TransitPalette.DefaultIndex;
 			}
@@ -689,7 +729,7 @@ internal static class TransitMapPayloadCodec {
 				RouteId = rid,
 				Enabled = f[1] == "1",
 				ColorIndex = col,
-				Name = PayloadEncoding.Decode(f[3])
+				Name = Clamp(PayloadEncoding.Decode(f[3]))
 			});
 		}
 	}
@@ -697,15 +737,20 @@ internal static class TransitMapPayloadCodec {
 	private static void ParseStationsPayload(List<TransitMapCircuitboard.StationConfig> stations, string raw) {
 		stations.Clear();
 		if (string.IsNullOrEmpty(raw)) return;
+		HashSet<long> seenIds = new();
 		foreach (string tok in raw.Split(';')) {
+			if (stations.Count >= MaxStations) break;
 			string[] f = tok.Split(':');
-			if (f.Length < 4 || !long.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long sid)) continue;
+			if (f.Length < 4 || !long.TryParse(f[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long sid) || !seenIds.Add(sid)) continue;
 			stations.Add(new TransitMapCircuitboard.StationConfig {
 				ReferenceId = sid,
 				Enabled = f[1] == "1",
-				DisplayName = PayloadEncoding.Decode(f[2]),
-				MergeGroup = PayloadEncoding.Decode(f[3])
+				DisplayName = Clamp(PayloadEncoding.Decode(f[2])),
+				MergeGroup = Clamp(PayloadEncoding.Decode(f[3]))
 			});
 		}
 	}
+
+	private static string Clamp(string value) =>
+		!string.IsNullOrEmpty(value) && value.Length > MaxLabelLength ? value.Substring(0, MaxLabelLength) : (value ?? string.Empty);
 }

@@ -75,6 +75,15 @@ public static class CableLabelsCompat {
 		}
 	}
 
+	/// <summary>Resets cached reflection handles on plugin teardown.</summary>
+	internal static void Shutdown() {
+		_installed = false;
+		_cableLabelType = null;
+		_meshRendererField = null;
+		_materialLabelIndexField = null;
+		_textTextureField = null;
+	}
+
 	private static void CableLabelAwakePostfix(Thing __instance) {
 		if (!IsCableLabel(__instance) || __instance is not Device device) return;
 		SignPatches.AttachStripLabel(device, _textTextureField);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System;
+using System.Globalization;
 using Assets.Scripts;
 using Assets.Scripts.Objects.Motherboards;
 using Signage.Icons;
@@ -17,6 +18,7 @@ namespace Signage.Circuitboards;
 /// in-console colour/icon/text settings, and direct IC10 logic control (Mode, Setting, Color).
 /// </summary>
 public sealed class SignCircuitboard : CircuitboardBase {
+	private const int MaxConfiguredTextLength = 512;
 	internal static readonly string[] ModeLabels = { "Pulse", "Icon", "Text", "Banner", "Navigation" };
 
 	public string ConfiguredIconKey { get; set; } = IconRegistry.IsoW001Key;
@@ -67,33 +69,39 @@ public sealed class SignCircuitboard : CircuitboardBase {
 	/// </summary>
 	internal static void ClearStaticResources() => SignBoardLiveScreen.ClearStaticResources();
 
+	/// <inheritdoc />
 	protected override void BuildMainScreen(RectTransform viewport) {
 		_liveScreen = new SignBoardLiveScreen();
 		_liveScreen.Build(viewport, EffectiveBgColor, EffectiveFgColor, HazardStripes, ConfiguredText);
 		ApplyStaticAppearance();
 	}
 
+	/// <inheritdoc />
 	protected override void BuildConfigScreen(RectTransform viewport) {
 		_configScreen = new SignBoardConfigScreen(this);
 		_configScreen.Build(viewport);
 	}
 
+	/// <inheritdoc />
 	protected override void OnModeChanged(bool isNormal) {
 		if (!isNormal) {
 			_configScreen?.ShowSettingsPage(false);
 		}
 	}
 
+	/// <inheritdoc />
 	protected override void OnViewportSizeChanged(Vector2 virtualSize) {
 		if (virtualSize.x <= 1f || virtualSize.y <= 1f) return;
 		_liveScreen?.UpdateViewportSize(virtualSize, MainReferenceSize);
 		ApplyStaticAppearance();
 	}
 
+	/// <inheritdoc />
 	protected override void OnConfigViewportSizeChanged(Vector2 virtualSize) {
 		_configScreen?.RebuildIconList();
 	}
 
+	/// <summary>Applies updated sign board visuals and broadcasts the configuration to peers.</summary>
 	internal void NotifyConfigMutated() {
 		ApplyStaticAppearance();
 		BroadcastConfig();
@@ -136,12 +144,15 @@ public sealed class SignCircuitboard : CircuitboardBase {
 
 	// --- IC10 direct Console logic ---
 
+	/// <inheritdoc />
 	public override bool CanLogicRead(LogicType logicType) =>
 		logicType is LogicType.Mode or LogicType.Setting or LogicType.Color;
 
+	/// <inheritdoc />
 	public override bool CanLogicWrite(LogicType logicType) =>
 		logicType is LogicType.Mode or LogicType.Setting or LogicType.Color;
 
+	/// <inheritdoc />
 	public override double GetLogicValue(LogicType logicType) => logicType switch {
 		LogicType.Mode => EffectiveMode,
 		LogicType.Setting => IconRegistry.TryGetBuiltinId(EffectiveIconKey, out SignIconId bid) ? (int)bid : 0,
@@ -149,6 +160,7 @@ public sealed class SignCircuitboard : CircuitboardBase {
 		_ => 0.0
 	};
 
+	/// <inheritdoc />
 	public override bool SetLogicValue(LogicType logicType, double value) {
 		if (double.IsNaN(value) || double.IsInfinity(value)) return true;
 		int iv = ClampLogicToInt(value);
@@ -197,14 +209,17 @@ public sealed class SignCircuitboard : CircuitboardBase {
 		_broadcastDirty = true;
 	}
 
+	/// <inheritdoc />
 	public override void RefreshAfterExternalUpdate() {
 		ApplyStaticAppearance();
 		_configScreen?.RefreshAfterExternalUpdate();
 	}
 
+	/// <inheritdoc />
 	public override string SerializePayload() =>
 		$"SIGN2|{ConfiguredIconKey ?? string.Empty}|{ConfiguredMode}|{BgColorIndex}|{FgColorIndex}|{_logicModeOverride}|{_logicIconOverride}|{_logicColorOverride}|{PayloadEncoding.Encode(ConfiguredText)}|{(HazardStripes ? 1 : 0)}|{(int)ConfiguredArrow}";
 
+	/// <inheritdoc />
 	public override void DeserializeClientPayload(string payload, long senderHostId = -1) {
 		int savedMode = _logicModeOverride;
 		int savedIcon = _logicIconOverride;
@@ -215,6 +230,7 @@ public sealed class SignCircuitboard : CircuitboardBase {
 		_logicColorOverride = savedColor;
 	}
 
+	/// <inheritdoc />
 	public override void DeserializePayload(string payload) {
 		if (string.IsNullOrEmpty(payload)) return;
 		string[] parts = payload.Split('|');
@@ -224,29 +240,34 @@ public sealed class SignCircuitboard : CircuitboardBase {
 		ParseDisplayStyle(parts);
 		ParseLogicOverrides(parts);
 
-		ConfiguredText = PayloadEncoding.Decode(parts[8]);
+		string decodedText = PayloadEncoding.Decode(parts[8]);
+		ConfiguredText = decodedText.Length > MaxConfiguredTextLength
+			? decodedText.Substring(0, MaxConfiguredTextLength)
+			: decodedText;
 		HazardStripes = parts[9] == "1";
-		if (parts.Length >= 11 && int.TryParse(parts[10], out int arrowRaw) && Enum.IsDefined(typeof(ArrowDirection), arrowRaw)) {
+		if (parts.Length >= 11
+			&& int.TryParse(parts[10], NumberStyles.Integer, CultureInfo.InvariantCulture, out int arrowRaw)
+			&& Enum.IsDefined(typeof(ArrowDirection), arrowRaw)) {
 			ConfiguredArrow = (ArrowDirection)arrowRaw;
 		}
 	}
 
 	private void ParseDisplayStyle(string[] parts) {
-		if (int.TryParse(parts[2], out int mode)) ConfiguredMode = Mathf.Clamp(mode, 0, ModeLabels.Length - 1);
-		if (int.TryParse(parts[3], out int bg)) BgColorIndex = Mathf.Clamp(bg, 0, TransitPalette.Count - 1);
-		if (int.TryParse(parts[4], out int fg)) FgColorIndex = Mathf.Clamp(fg, 0, TransitPalette.Count - 1);
+		if (int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int mode)) ConfiguredMode = Mathf.Clamp(mode, 0, ModeLabels.Length - 1);
+		if (int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int bg)) BgColorIndex = Mathf.Clamp(bg, 0, TransitPalette.Count - 1);
+		if (int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int fg)) FgColorIndex = Mathf.Clamp(fg, 0, TransitPalette.Count - 1);
 	}
 
 	private string ParseIconKey(string header, string rawKey) {
 		if (header == "SIGN1") {
-			return int.TryParse(rawKey, out int iconRaw) ? IconRegistry.FromLegacyId(iconRaw) : ConfiguredIconKey;
+			return int.TryParse(rawKey, NumberStyles.Integer, CultureInfo.InvariantCulture, out int iconRaw) ? IconRegistry.FromLegacyId(iconRaw) : ConfiguredIconKey;
 		}
 		return IconRegistry.SanitizeKey(rawKey);
 	}
 
 	private void ParseLogicOverrides(string[] parts) {
-		if (int.TryParse(parts[5], out int lm)) _logicModeOverride = lm < 0 ? -1 : Mathf.Clamp(lm, 0, ModeLabels.Length - 1);
-		if (int.TryParse(parts[6], out int li)) _logicIconOverride = li > 0 && Enum.IsDefined(typeof(SignIconId), li) ? li : 0;
-		if (int.TryParse(parts[7], out int lc)) _logicColorOverride = lc < 0 ? -1 : Mathf.Clamp(lc, 0, TransitPalette.Count - 1);
+		if (int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int lm)) _logicModeOverride = lm < 0 ? -1 : Mathf.Clamp(lm, 0, ModeLabels.Length - 1);
+		if (int.TryParse(parts[6], NumberStyles.Integer, CultureInfo.InvariantCulture, out int li)) _logicIconOverride = li > 0 && Enum.IsDefined(typeof(SignIconId), li) ? li : 0;
+		if (int.TryParse(parts[7], NumberStyles.Integer, CultureInfo.InvariantCulture, out int lc)) _logicColorOverride = lc < 0 ? -1 : Mathf.Clamp(lc, 0, TransitPalette.Count - 1);
 	}
 }

@@ -21,24 +21,36 @@ namespace Signage.Config;
 /// caching, and local artwork folders.
 /// </summary>
 public static class SignageConfig {
+	/// <summary>Minimum allowed custom picture upload size in bytes.</summary>
 	public const int MinUploadBytes = 32 * 1024;
+	/// <summary>Minimum allowed custom picture texture dimension in pixels.</summary>
 	public const int MinTextureDimension = 128;
 
 	private const string PicturesSection = "Pictures";
 	private const string LegacyAllowKey = "AllowCustomUploads";
 	private const string CustomUploadModeKey = "CustomUploadMode";
 
+	/// <summary>Configured custom image upload access policy.</summary>
 	public static ConfigEntry<CustomUploadMode> CustomUploadMode { get; private set; }
+	/// <summary>Configured maximum uploaded image size in bytes.</summary>
 	public static ConfigEntry<int> MaxUploadBytes { get; private set; }
+	/// <summary>Configured maximum image width or height in pixels.</summary>
 	public static ConfigEntry<int> MaxTextureDimension { get; private set; }
+	/// <summary>Configured maximum disk cache size in megabytes for synced images.</summary>
 	public static ConfigEntry<int> MaxPictureCacheMb { get; private set; }
+	/// <summary>Configured maximum custom image uploads per player per minute on the server.</summary>
 	public static ConfigEntry<int> MaxUploadsPerMinute { get; private set; }
+	/// <summary>Configured local directory scanned for user artwork files.</summary>
 	public static ConfigEntry<string> CustomPicturesFolder { get; private set; }
 
+	/// <summary>XML-backed whitelist used when <see cref="CustomUploadMode"/> is <see cref="Config.CustomUploadMode.Whitelist"/>.</summary>
 	public static UploadAccessList Whitelist { get; } = new();
+	/// <summary>XML-backed blacklist used when <see cref="CustomUploadMode"/> is <see cref="Config.CustomUploadMode.Blacklist"/>.</summary>
 	public static UploadAccessList Blacklist { get; } = new();
 
+	/// <summary>Full path to the whitelist XML file on disk.</summary>
 	public static string WhitelistFilePath { get; private set; } = string.Empty;
+	/// <summary>Full path to the blacklist XML file on disk.</summary>
 	public static string BlacklistFilePath { get; private set; } = string.Empty;
 
 	private static ConfigFile _configFile;
@@ -46,16 +58,19 @@ public static class SignageConfig {
 	private static int? _serverMaxUploadBytes;
 	private static int? _serverMaxTextureDimension;
 
+	/// <summary>Whether custom uploads are currently permitted for the local player (server-authoritative on remote clients).</summary>
 	public static bool EffectiveAllowCustomUploads =>
 		IsRemoteClient && _serverAllowCustomUploads.HasValue
 			? _serverAllowCustomUploads.Value
 			: CustomUploadMode.Value != Config.CustomUploadMode.Disabled;
 
+	/// <summary>Effective maximum upload size in bytes (server-authoritative on remote clients).</summary>
 	public static int EffectiveMaxUploadBytes =>
 		IsRemoteClient && _serverMaxUploadBytes.HasValue
 			? _serverMaxUploadBytes.Value
 			: MaxUploadBytes.Value;
 
+	/// <summary>Effective maximum texture dimension in pixels (server-authoritative on remote clients).</summary>
 	public static int EffectiveMaxTextureDimension =>
 		IsRemoteClient && _serverMaxTextureDimension.HasValue
 			? _serverMaxTextureDimension.Value
@@ -211,7 +226,7 @@ public static class SignageConfig {
 			PicturesSection,
 			"CustomPicturesFolder",
 			defaultFolder,
-			"Local folder scanned for custom PNG/JPG images."
+			"Local folder scanned for custom PNG, JPEG, WebP, and GIF images."
 		);
 
 		string configDir = !string.IsNullOrWhiteSpace(config.ConfigFilePath)

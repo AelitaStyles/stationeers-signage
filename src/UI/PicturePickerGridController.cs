@@ -40,24 +40,39 @@ internal sealed class PicturePickerGridController {
 		_local = new PictureLocalGrid(getTarget, onSelectionChanged, () => ++_thumbnailLoadGeneration, isStale);
 	}
 
+	/// <summary>Builds the Builtin and mod artwork thumbnail grid pane.</summary>
 	public void BuildBuiltinPane(Transform panel) => _builtin.Build(panel);
+
+	/// <summary>Builds the Local Files thumbnail grid pane.</summary>
 	public void BuildCustomPane(Transform panel) => _local.Build(panel);
+
+	/// <summary>Toggles visibility of the Builtin and Local Files panes.</summary>
 	public void SetPaneVisibility(bool showBuiltin, bool showCustom) {
 		_builtin.SetVisible(showBuiltin);
 		_local.SetVisible(showCustom);
 	}
+
+	/// <summary>Resets grid selections from <paramref name="target"/> when opening the picker.</summary>
 	public void ResetForTarget(IPicturePickerTarget target) {
 		_builtin.ResetForTarget(target);
 		_local.ClearSelection();
 	}
+
+	/// <summary>Cancels in-flight thumbnail streaming, clears grid tiles, and releases cached thumbnails.</summary>
 	public void Clear() {
 		_thumbnailLoadGeneration++;
 		_builtin.Clear();
 		_local.Clear();
 		PicturePickerThumbnails.ReleaseAll();
 	}
+
+	/// <summary>Populates the Builtin and mod artwork thumbnail grid for the active target.</summary>
 	public void PopulateBuiltinGrid() => _builtin.Populate();
+
+	/// <summary>Updates tile selection borders in the Builtin artwork grid.</summary>
 	public void SyncBuiltinTileHighlights() => _builtin.SyncHighlights();
+
+	/// <summary>Scans the CustomPictures folder and streams thumbnails into the Local Files grid.</summary>
 	public void PopulateLocalGrid() => _local.Populate();
 }
 
@@ -83,6 +98,7 @@ internal sealed class PictureBuiltinGrid {
 		_isStale = isStale;
 	}
 
+	/// <summary>Builds the scrollable grid pane inside <paramref name="panel"/>.</summary>
 	public void Build(Transform panel) {
 		_pane = ModalBuilder.CreateFlexPane(panel, "BuiltinPane");
 		var (_, content, _) = ScrollAreaBuilder.Create(
@@ -93,15 +109,18 @@ internal sealed class PictureBuiltinGrid {
 		_content = content;
 	}
 
+	/// <summary>Shows or hides the Builtin artwork pane.</summary>
 	public void SetVisible(bool visible) {
 		if (_pane != null) _pane.SetActive(visible);
 	}
 
+	/// <summary>Initialises selected builtin index and mod artwork key from <paramref name="target"/>.</summary>
 	public void ResetForTarget(IPicturePickerTarget target) {
 		SelectedBuiltinIndex = target.GetCurrentBuiltinIndex();
 		SelectedModArtworkKey = target.GetCurrentModArtworkKey() ?? string.Empty;
 	}
 
+	/// <summary>Clears tile widgets and resets builtin selection state.</summary>
 	public void Clear() {
 		SelectedBuiltinIndex = -1;
 		SelectedModArtworkKey = string.Empty;
@@ -110,6 +129,7 @@ internal sealed class PictureBuiltinGrid {
 		_modArtworkKeys.Clear();
 	}
 
+	/// <summary>Builds vanilla and mod artwork tiles and streams uncached thumbnails across frames.</summary>
 	public void Populate() {
 		int gen = _nextGen();
 		UiPrimitives.ClearChildren(_content);
@@ -129,6 +149,7 @@ internal sealed class PictureBuiltinGrid {
 		if (pending.Count > 0) StreamThumbnailsAsync(gen, pending).Forget();
 	}
 
+	/// <summary>Updates tile selection highlights to match the current builtin or mod artwork choice.</summary>
 	public void SyncHighlights() {
 		int vanillaCount = _tiles.Count - _modArtworkKeys.Count;
 		for (int i = 0; i < _tiles.Count; i++) {
@@ -219,20 +240,26 @@ internal sealed class PictureLocalGrid {
 		_isStale = isStale;
 	}
 
+	/// <summary>Builds the Local Files header, refresh button, and scrollable thumbnail grid.</summary>
 	public void Build(Transform panel) =>
 		PictureLocalThumbnailStreamer.BuildPane(panel, Populate, out _pane, out _folderHeader, out _content, out _emptyOverlay);
 
+	/// <summary>Shows or hides the Local Files pane.</summary>
 	public void SetVisible(bool visible) {
 		if (_pane != null) _pane.SetActive(visible);
 	}
+
+	/// <summary>Clears the currently selected local image file.</summary>
 	public void ClearSelection() => SelectedLocalFile = null;
 
+	/// <summary>Clears all local file tiles and resets selection state.</summary>
 	public void Clear() {
 		SelectedLocalFile = null;
 		if (_content != null) UiPrimitives.ClearChildren(_content);
 		_tiles.Clear();
 	}
 
+	/// <summary>Lists local artwork files and streams their thumbnails asynchronously onto grid tiles.</summary>
 	public void Populate() {
 		int gen = _nextGen();
 		UiPrimitives.ClearChildren(_content);
@@ -282,6 +309,7 @@ internal sealed class PictureLocalGrid {
 
 /// <summary>Streams local custom picture thumbnails off the thread pool onto picker tiles.</summary>
 internal static class PictureLocalThumbnailStreamer {
+	/// <summary>Constructs the Local Files pane layout with folder header, refresh button, and grid scroll view.</summary>
 	internal static void BuildPane(
 		Transform panel,
 		Action onRefresh,
@@ -308,10 +336,12 @@ internal static class PictureLocalThumbnailStreamer {
 		emptyOverlay.gameObject.SetActive(false);
 	}
 
+	/// <summary>Reads and decodes pending local artwork thumbnails off the thread pool and binds them on the main thread.</summary>
 	internal static async UniTaskVoid StreamAsync(int gen, List<(FileInfo file, string key, RawImage img)> pending, Func<int, bool> isStale) {
 		foreach (var item in pending) {
 			if (isStale(gen)) return;
 			var payload = await UniTask.RunOnThreadPool(() => PicturePickerThumbnails.ReadLocalOnThreadPool(item.file));
+			await UniTask.SwitchToMainThread();
 			if (isStale(gen)) return;
 			ApplyPayload(item.key, item.img, payload);
 			await UniTask.Yield();

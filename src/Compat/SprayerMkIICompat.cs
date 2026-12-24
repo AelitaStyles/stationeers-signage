@@ -38,6 +38,10 @@ internal static class SprayerMkIICompat {
 	/// </summary>
 	internal static void TryInitialize() {
 		EnsureResolved();
+		RegisterValidatorIfNeeded();
+	}
+
+	private static void RegisterValidatorIfNeeded() {
 		if (!_available || _validatorRegistered || _registerCanValidator == null) {
 			return;
 		}
@@ -71,7 +75,7 @@ internal static class SprayerMkIICompat {
 		_isSinglePaintModifierHeld = null;
 		_registerCanValidator = null;
 		_unregisterCanValidator = null;
-		Probe.Reset();
+		Probe.Dispose();
 	}
 
 	/// <summary>
@@ -174,6 +178,7 @@ internal static class SprayerMkIICompat {
 			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "UnregisterCanValidator", out _unregisterCanValidator);
 
 			_available = _tryGetSprayCans != null || _tryConsumeSprayCan != null || _registerCanValidator != null;
+			RegisterValidatorIfNeeded();
 		} catch (Exception ex) {
 			SignagePlugin.Log?.LogWarning($"Failed to bind {ApiTypeName}: {ex.Message}");
 			_available = false;

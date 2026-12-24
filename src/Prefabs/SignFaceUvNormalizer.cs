@@ -147,7 +147,8 @@ internal static class SignFaceUvNormalizer {
 		}
 		Mesh clone = Object.Instantiate(srcMesh);
 		clone.name = srcMesh.name + "_UprightUV";
-		return clone;
+		clone.hideFlags = HideFlags.HideAndDontSave;
+		return PrefabRegistry.TrackGeneratedAsset(clone);
 	}
 
 	private static void ApplyProjectedUvs(

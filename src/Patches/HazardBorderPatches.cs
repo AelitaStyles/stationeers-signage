@@ -10,7 +10,6 @@ using HarmonyLib;
 using Signage.Signs;
 using Signage.Tape;
 using Stationeers.ModKit;
-using UnityEngine;
 
 namespace Signage.Patches;
 
@@ -38,7 +37,7 @@ public static class HazardBorderPatches {
 		bool isCrowbar = attack.SourceItem is Crowbar;
 		if (requestedStyle == SignBorderStyle.None && !isCrowbar) return true;
 
-		bool backFace = sign.IsFlagSign && sign.IsLookingAtBackFace(attack.SourceItem.transform.position);
+		bool backFace = sign.IsFlagSign && sign.IsLookingAtBackFace(AttackInteractionHelper.ResolveAttackerPosition(attack));
 		SignBorderStyle currentStyle = backFace ? sign.BackFace.BorderStyle : sign.FrontFace.BorderStyle;
 
 		if (isCrowbar) {

@@ -2,13 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using Assets.Scripts;
 using Assets.Scripts.Networking;
-using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
-using Signage.Pictures;
 using Signage.Prefabs;
-using Signage.Utilities;
+using Stationeers.PrefabKit;
+using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -167,7 +165,7 @@ internal static class SignFaceRenderer {
 
 		boundSource = tex;
 		mat.mainTexture = tex;
-		TextureUtility.ApplyCoverTiling(mat, tex, isWide ? 2f : 1f);
+		PrefabTextureHelper.ApplyCoverTiling(mat, tex, isWide ? 2f : 1f);
 		return true;
 	}
 
@@ -179,7 +177,7 @@ internal static class SignFaceRenderer {
 		ref Texture2D boundSource
 	) {
 		if (!rotate90Cw || tex == null || tex.width <= 0 || tex.height <= 0) return false;
-		Texture2D rotated = TextureUtility.CreateRotatedSquareCover(tex, size: 512);
+		Texture2D rotated = SignRotatedCoverTexture.Create(tex, size: 512);
 		if (rotated == null) return false;
 
 		if (ownedRotatedTex != null) Object.Destroy(ownedRotatedTex);
@@ -195,9 +193,52 @@ internal static class SignFaceRenderer {
 	internal static void ApplyFaceEmission(Material mat, Texture2D faceTex, bool enabled, float intensity, bool isPhotoluminescent) {
 		if (mat == null) return;
 		if (enabled && intensity > 0.001f && faceTex != null) {
-			TextureUtility.SetEmission(mat, Color.white * intensity, faceTex, emissiveIsBlack: isPhotoluminescent);
+			PrefabTextureHelper.SetEmission(mat, Color.white * intensity, faceTex, emissiveIsBlack: isPhotoluminescent);
 		} else {
-			TextureUtility.ClearEmission(mat);
+			PrefabTextureHelper.ClearEmission(mat);
+		}
+	}
+}
+
+/// <summary>
+/// Builds square-cropped, 90-degree clockwise-rotated textures for 1x1 flag meshes whose UVs are rotated 90 degrees CCW.
+/// </summary>
+internal static class SignRotatedCoverTexture {
+	/// <summary>Centre-crops <paramref name="source"/> to a square and rotates it 90 degrees clockwise.</summary>
+	internal static Texture2D Create(Texture2D source, int size = 512) {
+		Texture2D readable = PrefabTextureHelper.CopyToReadable(source);
+		if (readable == null) return null;
+		try {
+			int srcW = readable.width;
+			int srcH = readable.height;
+			Color32[] srcPx = readable.GetPixels32();
+			Color32[] square = new Color32[size * size];
+
+			int cropSide = Mathf.Min(srcW, srcH);
+			int x0 = (srcW - cropSide) / 2;
+			int y0 = (srcH - cropSide) / 2;
+			for (int y = 0; y < size; y++) {
+				int sy = y0 + (y * cropSide) / size;
+				int dstRow = y * size;
+				int srcRow = sy * srcW;
+				for (int x = 0; x < size; x++) {
+					int sx = x0 + (x * cropSide) / size;
+					square[dstRow + x] = srcPx[srcRow + sx];
+				}
+			}
+
+			Color32[] rotated = PixelDrawing.RotateSquare90CW(square, size);
+			Texture2D dst = new(size, size, TextureFormat.RGBA32, mipChain: true) {
+				wrapMode = TextureWrapMode.Clamp,
+				filterMode = FilterMode.Trilinear,
+				anisoLevel = 4,
+				hideFlags = HideFlags.HideAndDontSave
+			};
+			dst.SetPixels32(rotated);
+			dst.Apply(updateMipmaps: true, makeNoLongerReadable: true);
+			return dst;
+		} finally {
+			Object.Destroy(readable);
 		}
 	}
 }

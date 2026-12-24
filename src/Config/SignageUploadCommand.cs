@@ -51,6 +51,12 @@ public sealed class SignageUploadCommand : CommandBase {
 		}
 	}
 
+	/// <summary>
+	/// Removes the <c>signage</c> console command registration on plugin teardown.
+	/// </summary>
+	internal static void Unregister() => CommandLine._commandsMap?.Remove(CommandKey);
+
+	/// <inheritdoc />
 	public override IEnumerable<string> GetCompletions(int argIndex, string prefix) {
 		string p = prefix ?? string.Empty;
 		return argIndex switch {
@@ -69,6 +75,7 @@ public sealed class SignageUploadCommand : CommandBase {
 			.Where(c => c != null && !string.IsNullOrWhiteSpace(c.name) && c.name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
 			.Select(c => c.name);
 
+	/// <inheritdoc />
 	public override string Execute(string[] args) {
 		if (!EnforceScope(CommandKey)) {
 			return null;

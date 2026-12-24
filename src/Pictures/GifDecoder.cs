@@ -72,6 +72,7 @@ public static class GifDecoder {
 		return width > 0 && height > 0;
 	}
 
+	/// <summary>Parsed GIF logical screen header and global colour table offsets.</summary>
 	private readonly struct GifHeaderInfo {
 		public readonly int Width;
 		public readonly int Height;
@@ -92,6 +93,7 @@ public static class GifDecoder {
 		}
 	}
 
+	/// <summary>Parsed GIF image descriptor bounds, interlacing flag, and local colour table offsets.</summary>
 	private readonly struct FrameDescriptor {
 		public readonly int Left;
 		public readonly int Top;
@@ -114,6 +116,7 @@ public static class GifDecoder {
 		}
 	}
 
+	/// <summary>Mutable state tracked while walking and sanitising a GIF stream.</summary>
 	private struct SanitizeState {
 		public int FrameCount;
 		public byte[] IndexScratch;
@@ -122,6 +125,7 @@ public static class GifDecoder {
 		public int PendingGceLength;
 	}
 
+	/// <summary>Mutable compositing canvas and frame buffer state during full GIF decoding.</summary>
 	private struct DecodeState {
 		public byte[] Canvas;
 		public byte[] PrevCanvas;
@@ -134,6 +138,7 @@ public static class GifDecoder {
 		public int TransparentIndex;
 		public float FrameDelay;
 
+		/// <summary>Resets per-frame Graphics Control Extension fields to GIF defaults.</summary>
 		public void ResetGce() {
 			Disposal = 0;
 			HasTransparent = false;
@@ -759,6 +764,7 @@ public static class GifDecoder {
 		}
 	}
 
+	/// <summary>LSB-first variable-width code reader over GIF LZW sub-blocks.</summary>
 	private struct LzwBitReader {
 		private readonly byte[] _data;
 		private readonly int _end;
@@ -802,6 +808,7 @@ public static class GifDecoder {
 		}
 	}
 
+	/// <summary>LZW dictionary tables and active code width state for a single GIF frame.</summary>
 	private struct LzwState {
 		public readonly int MinCodeSize;
 		public readonly int ClearCode;
@@ -833,6 +840,7 @@ public static class GifDecoder {
 			FirstChar = 0;
 		}
 
+		/// <summary>Resets the LZW string table back to its initial code width after a clear code.</summary>
 		public void Reset() {
 			CodeSize = MinCodeSize + 1;
 			CodeMask = (1 << CodeSize) - 1;
@@ -840,6 +848,7 @@ public static class GifDecoder {
 			PrevCode = -1;
 		}
 
+		/// <summary>Expands an LZW code onto <paramref name="output"/> and registers the next dictionary entry.</summary>
 		public bool TryExpandAndAppend(int inCode, byte[] output, int expectedPixels, ref int outPos) {
 			if (PrevCode == -1) {
 				if (inCode >= ClearCode) return false;

@@ -215,6 +215,14 @@ public sealed class PictureSanitizerTests {
 	[InlineData("http://[fe80::1]/pic.png")]
 	[InlineData("http://[fc00::1]/pic.png")]
 	[InlineData("http://[fd12:3456::1]/pic.png")]
+	[InlineData("http://[::]/pic.png")]
+	[InlineData("http://[::ffff:127.0.0.1]/pic.png")]
+	[InlineData("http://[::ffff:169.254.169.254]/latest/meta-data/")]
+	[InlineData("http://100.64.0.1/pic.png")]
+	[InlineData("http://224.0.0.1/pic.png")]
+	[InlineData("http://api.localhost/pic.png")]
+	[InlineData("http://nas.local/pic.png")]
+	[InlineData("http://metadata.internal/pic.png")]
 	public void TryValidateImportUrl_RejectsMalformedNonHttpAndPrivateUrls(string url) {
 		Assert.False(PictureSanitizer.TryValidateImportUrl(url, out _, out string error));
 		Assert.False(string.IsNullOrEmpty(error));

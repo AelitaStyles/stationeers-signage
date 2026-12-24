@@ -4,6 +4,7 @@
 using HarmonyLib;
 using Signage.Circuitboards;
 using Signage.Compat;
+using Signage.Config;
 using Signage.Doors;
 using Signage.Icons;
 using Signage.Networking;
@@ -48,33 +49,59 @@ internal static class SignageLifecycle {
 		lifecycle.OnClearPrefabs(DoorHazardMaterialBuilder.Reset);
 
 		// ModLifecycle.RunShutdown executes in reverse registration order.
-		lifecycle.OnShutdown(TextPromptModal.Shutdown);
-		lifecycle.OnShutdown(ConfirmModal.Shutdown);
-		lifecycle.OnShutdown(ModularConsoleCompat.ClearSessionState);
-		lifecycle.OnShutdown(SprayerMkIICompat.Shutdown);
+		SignageKitLifecycle.RegisterShutdown(lifecycle);
+		SignageCompatLifecycle.RegisterShutdown(lifecycle);
 		lifecycle.OnShutdown(SignController.ClearSessionState);
 		lifecycle.OnShutdown(CircuitboardBase.ClearSessionState);
 		lifecycle.OnShutdown(PictureStreamManager.Shutdown);
 		lifecycle.OnShutdown(PhosphorSimulationManager.Shutdown);
 		lifecycle.OnShutdown(SignageNetwork.ClearSessionState);
+		lifecycle.OnShutdown(SignageNetwork.Shutdown);
 		lifecycle.OnShutdown(SignCircuitboard.ClearStaticResources);
 		lifecycle.OnShutdown(TransitMapCircuitboard.ClearStaticResources);
 		lifecycle.OnShutdown(SignTextRenderer.Shutdown);
 		lifecycle.OnShutdown(IconRegistry.Shutdown);
 		lifecycle.OnShutdown(SignageAssets.Shutdown);
 		lifecycle.OnShutdown(PrefabRegistry.Reset);
-		lifecycle.OnShutdown(PrefabLocalization.Reset);
 		lifecycle.OnShutdown(PicturePickerUI.Shutdown);
 		lifecycle.OnShutdown(SignPickerUI.Shutdown);
 		lifecycle.OnShutdown(DoorLabelUI.Shutdown);
 		lifecycle.OnShutdown(DoorLabelIcon.Shutdown);
 		lifecycle.OnShutdown(DoorHazardMaterialBuilder.Reset);
-		lifecycle.OnShutdown(LabelSurfaceRegistry.Shutdown);
 	}
 
 	/// <summary>
 	/// Installs optional third-party mod compatibility patches and any deferred label registrations.
 	/// </summary>
+	internal static void InstallCompatHooks(Harmony harmony) =>
+		SignageCompatLifecycle.InstallCompatHooks(harmony);
+
+	private static void OnBeforeStationpediaInitialize() {
+		PrefabRegistry.RegisterAllPrefabs();
+		PrefabThumbnailRenderer.SyncAllInputPrefabsThumbnails();
+	}
+}
+
+/// <summary>
+/// Registers shared PrefabKit and UiKit shutdown hooks for Signage.
+/// </summary>
+internal static class SignageKitLifecycle {
+	/// <summary>Registers kit teardown callbacks on <paramref name="lifecycle"/>.</summary>
+	internal static void RegisterShutdown(ModLifecycle lifecycle) {
+		lifecycle.OnShutdown(ModalWindowBase.ShutdownStaticHooks);
+		lifecycle.OnShutdown(UiAssets.Reset);
+		lifecycle.OnShutdown(ScreenAssets.Reset);
+		lifecycle.OnShutdown(ScreenLodBridge.Reset);
+		lifecycle.OnShutdown(StandaloneCircuitboardHelper.Shutdown);
+		lifecycle.OnShutdown(PrefabLocalization.Reset);
+	}
+}
+
+/// <summary>
+/// Installs and tears down optional third-party compatibility bridges and console commands.
+/// </summary>
+internal static class SignageCompatLifecycle {
+	/// <summary>Installs optional third-party mod compatibility patches and deferred registrations.</summary>
 	internal static void InstallCompatHooks(Harmony harmony) {
 		CableLabelsCompat.TryInstall(harmony);
 		ModularConsoleCompat.TryInstall(harmony);
@@ -82,8 +109,14 @@ internal static class SignageLifecycle {
 		LabelSurfaceRegistry.InstallPendingPatches(harmony);
 	}
 
-	private static void OnBeforeStationpediaInitialize() {
-		PrefabRegistry.RegisterAllPrefabs();
-		PrefabThumbnailRenderer.SyncAllInputPrefabsThumbnails();
+	/// <summary>Registers compatibility and command teardown callbacks on <paramref name="lifecycle"/>.</summary>
+	internal static void RegisterShutdown(ModLifecycle lifecycle) {
+		lifecycle.OnShutdown(SignageUploadCommand.Unregister);
+		lifecycle.OnShutdown(CableLabelsCompat.Shutdown);
+		lifecycle.OnShutdown(ModularConsoleCompat.Shutdown);
+		lifecycle.OnShutdown(MonorailTopologyReader.Shutdown);
+		lifecycle.OnShutdown(MonorailCompat.Shutdown);
+		lifecycle.OnShutdown(SprayerMkIICompat.Shutdown);
+		lifecycle.OnShutdown(LabelSurfaceRegistry.Shutdown);
 	}
 }

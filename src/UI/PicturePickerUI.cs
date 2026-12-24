@@ -23,8 +23,10 @@ namespace Signage.UI;
 public sealed class PicturePickerUI : ModalWindowBase {
 	protected override string InputStateKey => "SignagePicturePicker";
 	protected override bool CanCloseOnEscape => !_busy;
+	/// <inheritdoc />
 	protected override void OnEscapePressed() => Close();
 
+	/// <summary>Active image source tab inside <see cref="PicturePickerUI"/>.</summary>
 	private enum PickerTab {
 		Builtin = 0,
 		Custom = 1,
@@ -118,6 +120,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_instance.BuildUi();
 	}
 
+	/// <inheritdoc />
 	protected override void Update() {
 		if (IsModalInputAcquired && (_target == null || !_target.IsAlive)) {
 			Close(force: true);
@@ -129,6 +132,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		base.Update();
 	}
 
+	/// <inheritdoc />
 	protected override void OnDestroy() {
 		_urlPane?.CancelAndClear();
 		PicturePickerThumbnails.ReleaseAll();
@@ -255,6 +259,7 @@ internal sealed class PictureUrlPane {
 		_getTarget = getTarget;
 	}
 
+	/// <summary>Builds the URL input field, recessed preview frame, and live preview controller.</summary>
 	internal void Build(Transform panel) {
 		_pane = ModalBuilder.CreateFlexPane(panel, "UrlPane");
 		_urlInput = InputFieldBuilder.Create(_pane.transform, "https://example.com/image.png", 512, height: 40f, multiLine: false);
@@ -282,10 +287,16 @@ internal sealed class PictureUrlPane {
 		_urlInput.onSubmit.AddListener(val => _urlPreview.Trigger(val, immediate: true));
 	}
 
+	/// <summary>Wraps a vanilla Picture Frame or Decal as an <see cref="IPicturePickerTarget"/>.</summary>
 	internal static IPicturePickerTarget CreateFrameTarget(PictureFrame frame) => new PictureFramePickerTarget(frame);
+
+	/// <summary>Wraps a Picture Sign face as an <see cref="IPicturePickerTarget"/>.</summary>
 	internal static IPicturePickerTarget CreateSignTarget(SignController sign, bool backFace) => new PictureSignPickerTarget(sign, backFace);
+
+	/// <summary>Wraps a Picture Circuitboard slide slot as an <see cref="IPicturePickerTarget"/>.</summary>
 	internal static IPicturePickerTarget CreateSlideTarget(PictureCircuitboard board, int slideIndex) => new PictureSlidePickerTarget(board, slideIndex);
 
+	/// <summary>Creates the compact muted footer status label inside <paramref name="panel"/>.</summary>
 	internal static TextMeshProUGUI BuildStatusLabel(Transform panel) {
 		TextMeshProUGUI statusLabel = UiPrimitives.CreateLabel(panel, string.Empty, 12f, UiTheme.TextMuted);
 		LayoutElement sle = statusLabel.gameObject.AddComponent<LayoutElement>();
@@ -295,15 +306,22 @@ internal sealed class PictureUrlPane {
 		return statusLabel;
 	}
 
+	/// <summary>Clears any previous URL text and cancels in-flight preview downloads when the modal opens.</summary>
 	internal void ResetForOpen() {
 		_urlPreview.CancelAndClear();
 		_urlInput.SetTextWithoutNotify(string.Empty);
 	}
 
+	/// <summary>Shows or hides the URL import pane.</summary>
 	internal void SetVisible(bool visible) => _pane.SetActive(visible);
+
+	/// <summary>Cancels any active URL download and releases the preview texture.</summary>
 	internal void CancelAndClear() => _urlPreview?.CancelAndClear();
+
+	/// <summary>Advances animated preview playback while the URL tab is active.</summary>
 	internal void Tick(float deltaTime) => _urlPreview?.Tick(deltaTime);
 
+	/// <summary>Focuses and activates the URL input field.</summary>
 	internal void FocusInput() {
 		_urlInput.Select();
 		_urlInput.ActivateInputField();
@@ -321,6 +339,7 @@ internal sealed class PictureDecalScaleBar {
 
 	public PictureDecalScaleBar(Action onChanged) => _onChanged = onChanged;
 
+	/// <summary>Builds the decal scale slider row inside <paramref name="panel"/>.</summary>
 	public void Build(Transform panel) {
 		_row = ModalBuilder.CreateRow(panel, "DecalScaleRow", 30f, 12f);
 		TextMeshProUGUI scaleLbl = ModalBuilder.CreateSectionHeader(_row.transform, "Scale");
@@ -347,6 +366,7 @@ internal sealed class PictureDecalScaleBar {
 		_row.SetActive(false);
 	}
 
+	/// <summary>Synchronises slider visibility and value from <paramref name="target"/>.</summary>
 	public void SyncForTarget(IPicturePickerTarget target) {
 		SelectedScale = target.DecalScale;
 		_row.SetActive(target.IsDecal);
@@ -356,6 +376,7 @@ internal sealed class PictureDecalScaleBar {
 		}
 	}
 
+	/// <summary>Returns <c>true</c> when the user adjusted the decal scale away from the target's saved scale.</summary>
 	public bool HasPendingChange(IPicturePickerTarget target) =>
 		target != null && target.IsDecal && !Mathf.Approximately(SelectedScale, target.DecalScale);
 
@@ -364,6 +385,7 @@ internal sealed class PictureDecalScaleBar {
 
 /// <summary>Handles builtin, local file, and URL confirmation/upload flows for <see cref="PicturePickerUI"/>.</summary>
 internal static class PicturePickerSubmission {
+	/// <summary>Applies the chosen builtin or mod artwork entry (or decal scale-only change) and closes the modal.</summary>
 	internal static void ConfirmBuiltin(IPicturePickerTarget target, PicturePickerGridController grids, float scale, Action close) {
 		if (!string.IsNullOrEmpty(grids.SelectedModArtworkKey)) {
 			target.ApplyModArtwork(grids.SelectedModArtworkKey, scale);
@@ -381,6 +403,7 @@ internal static class PicturePickerSubmission {
 		close();
 	}
 
+	/// <summary>Reads, sanitises, uploads, and applies a selected local artwork file.</summary>
 	internal static async UniTask<bool> ConfirmLocalAsync(
 		IPicturePickerTarget target,
 		FileInfo file,
@@ -396,13 +419,20 @@ internal static class PicturePickerSubmission {
 			return false;
 		}
 
-		if (!TryReadAndSanitizeLocalFile(file, target, out string hash, out byte[] sanitized, out string err)) {
-			setStatus(err);
+		var (readOk, raw, readErr) = await ReadLocalFileAsync(file);
+		if (!target.IsAlive) return false;
+		if (!readOk) {
+			setStatus(readErr);
+			return false;
+		}
+		if (!PictureSanitizer.TrySanitizeForUpload(raw, target.IsDecal, out byte[] sanitized, out string hash, out string sanErr, allowGif: target.AllowAnimatedImages)) {
+			setStatus(sanErr);
 			return false;
 		}
 		return await ApplyCustomAsync(target, hash, sanitized, scale, setStatus, forceClose);
 	}
 
+	/// <summary>Downloads (or reuses previewed bytes), uploads, and applies an artwork image from an HTTP/HTTPS URL.</summary>
 	internal static async UniTask<bool> ConfirmUrlAsync(
 		IPicturePickerTarget target,
 		string rawUrl,
@@ -447,22 +477,23 @@ internal static class PicturePickerSubmission {
 		return false;
 	}
 
-	private static bool TryReadAndSanitizeLocalFile(
-		FileInfo file,
-		IPicturePickerTarget target,
-		out string hash,
-		out byte[] sanitized,
-		out string error
-	) {
-		hash = null;
-		sanitized = null;
-		try {
-			byte[] raw = File.ReadAllBytes(file.FullName);
-			return PictureSanitizer.TrySanitizeForUpload(raw, target.IsDecal, out sanitized, out hash, out error, allowGif: target.AllowAnimatedImages);
-		} catch (Exception) {
-			error = "Could not read file.";
-			return false;
-		}
+	private static async UniTask<(bool ok, byte[] bytes, string error)> ReadLocalFileAsync(FileInfo file) {
+		var result = await UniTask.RunOnThreadPool(() => {
+			try {
+				file.Refresh();
+				if (!file.Exists) {
+					return (false, (byte[])null, "File no longer exists.");
+				}
+				if (file.Length > PictureSanitizer.MaxRawSourceBytes) {
+					return (false, (byte[])null, $"File too large (max {PictureSanitizer.MaxRawSourceBytes / (1024 * 1024)} MB).");
+				}
+				return (true, File.ReadAllBytes(file.FullName), (string)null);
+			} catch (Exception) {
+				return (false, (byte[])null, "Could not read file.");
+			}
+		});
+		await UniTask.SwitchToMainThread();
+		return result;
 	}
 
 	private static async UniTask<bool> ApplyCustomAsync(

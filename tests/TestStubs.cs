@@ -321,10 +321,10 @@ namespace Signage.Config {
 	}
 }
 
-namespace Signage.Utilities {
+namespace Stationeers.PrefabKit {
 	using UnityEngine;
 
-	public static class TextureUtility {
+	public static class PrefabTextureHelper {
 		public static Texture2D ResizeIfLarger(Texture2D src, int maxDim) => src;
 	}
 }
@@ -392,7 +392,10 @@ namespace Signage.Signs {
 		public SignMountMode MountMode = SignMountMode.Flat;
 		public SignLayoutMode LayoutMode = SignLayoutMode.Text1x1;
 		public bool IsFlagSign => MountMode == SignMountMode.Flag;
+		public bool IsIconSign => LayoutMode is SignLayoutMode.Icon1x1 or SignLayoutMode.IconArrow2x1;
 		public bool IsPictureSign => LayoutMode is SignLayoutMode.Picture1x1 or SignLayoutMode.Picture2x1;
+		public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
+		public bool IsStripLabel => LayoutMode == SignLayoutMode.StripLabel;
 
 		public Structure OwnerStructure = new();
 		public SignFaceState FrontFace = SignFaceState.Blank;

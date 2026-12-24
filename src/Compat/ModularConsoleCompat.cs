@@ -37,6 +37,20 @@ public static class ModularConsoleCompat {
 	internal static void ClearSessionState() => ModularLabelSidecarMigration.ClearSessionState();
 
 	/// <summary>
+	/// Clears session state and cached reflection handles on plugin teardown.
+	/// </summary>
+	internal static void Shutdown() {
+		ClearSessionState();
+		_inLabelAwake = false;
+		_installed = false;
+		_labelType = null;
+		_meshRendererField = null;
+		_materialLabelIndexField = null;
+		_textTextureField = null;
+		_updateLabelTextMethod = null;
+	}
+
+	/// <summary>
 	/// Returns true if obj is an instance of modularconsolemod.StructureConsoleLabel.
 	/// </summary>
 	public static bool IsModularLabel(object obj) =>
@@ -83,7 +97,15 @@ public static class ModularConsoleCompat {
 		try {
 			Type holder = typeof(ModularConsoleCompat);
 			Action<string> warn = msg => SignagePlugin.Log?.LogWarning(msg);
-			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "Awake"), prefix: nameof(ModularLabelAwakePrefix), postfix: nameof(ModularLabelAwakePostfix), logWarning: warn);
+			SoftModCompat.TryPatch(
+				harmony,
+				holder,
+				AccessTools.Method(targetType, "Awake"),
+				prefix: nameof(ModularLabelAwakePrefix),
+				postfix: nameof(ModularLabelAwakePostfix),
+				finalizer: nameof(ModularLabelAwakeFinalizer),
+				logWarning: warn
+			);
 			SoftModCompat.TryPatch(harmony, holder, AccessTools.DeclaredMethod(targetType, "UpdateLabelText"), prefix: nameof(ModularLabelUpdateTextPrefix), logWarning: warn);
 			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "OnRenamed"), prefix: nameof(ModularLabelOnRenamedPrefix), logWarning: warn);
 			SoftModCompat.TryPatch(harmony, holder, AccessTools.Method(targetType, "DeserializeSave", new[] { typeof(ThingSaveData) }), postfix: nameof(ModularLabelDeserializeSavePostfix), logWarning: warn);
@@ -100,6 +122,8 @@ public static class ModularConsoleCompat {
 	}
 
 	private static void ModularLabelAwakePrefix() => _inLabelAwake = true;
+
+	private static void ModularLabelAwakeFinalizer() => _inLabelAwake = false;
 
 	private static void ModularLabelAwakePostfix(Thing __instance) {
 		_inLabelAwake = false;
@@ -176,6 +200,7 @@ internal static class ModularLabelAspectHelper {
 		["LabelPlate6x6"] = 0.914f
 	};
 
+	/// <summary>Resolves the display width-to-height aspect ratio of a Modular Consoles label plate renderer.</summary>
 	internal static bool TryGetAspect(MeshRenderer mr, out float aspect) {
 		aspect = 1f;
 		MeshFilter mf = mr.GetComponent<MeshFilter>();

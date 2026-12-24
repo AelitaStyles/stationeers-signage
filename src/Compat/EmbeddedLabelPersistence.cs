@@ -1,13 +1,7 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
-using System;
-using System.IO;
-using System.Reflection;
-using System.Xml.Serialization;
-using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
-using Signage.Patches;
 using Signage.Signs;
 using Stationeers.ModKit;
 

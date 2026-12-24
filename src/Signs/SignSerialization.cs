@@ -8,7 +8,6 @@ using Signage.Networking.Messages;
 using Signage.Paint;
 using Signage.Pictures;
 using Stationeers.ModKit;
-using UnityEngine;
 
 namespace Signage.Signs;
 
@@ -19,6 +18,7 @@ namespace Signage.Signs;
 public static class SignSerialization {
 	private const int MaxTextLength = 128;
 	private const int MaxBadgeCodeLength = 64;
+	private const int MaxColorIndex = 64;
 
 	/// <summary>
 	/// Copies a sign's state into XML save data.
@@ -113,25 +113,17 @@ public static class SignSerialization {
 		);
 
 		sign.BacklitPower.InternalBatteryCharge = ClampBatteryCharge(data.InternalBatteryCharge, sign.BacklitPower.MaxBatteryCharge);
-		sign.SecondaryColorIndex = data.SecondaryColorIndex;
+		sign.SecondaryColorIndex = SanitizeColorIndex(data.SecondaryColorIndex, -1);
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(data.PrimaryPhosphor);
 		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(data.SecondaryPhosphor);
-		sign.FrameColorIndex = data.FrameColorIndex;
-		sign.BackPrimaryColorIndex = data.BackPrimaryColorIndex;
-		sign.BackSecondaryColorIndex = data.BackSecondaryColorIndex;
+		sign.FrameColorIndex = SanitizeColorIndex(data.FrameColorIndex, SignController.InheritColorIndex);
+		sign.BackPrimaryColorIndex = SanitizeColorIndex(data.BackPrimaryColorIndex, SignController.InheritColorIndex);
+		sign.BackSecondaryColorIndex = SanitizeColorIndex(data.BackSecondaryColorIndex, SignController.InheritColorIndex);
 		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(data.BackPrimaryPhosphor);
 		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(data.BackSecondaryPhosphor);
 
-		sign.FrontPicture = new SignPictureFaceState {
-			Source = PictureSanitizer.SanitizeSourceKind(data.FrontPictureSource),
-			BuiltinIndex = data.FrontPictureIndex,
-			ImageHash = data.FrontPictureHash ?? string.Empty
-		};
-		sign.BackPicture = new SignPictureFaceState {
-			Source = PictureSanitizer.SanitizeSourceKind(data.BackPictureSource),
-			BuiltinIndex = data.BackPictureIndex,
-			ImageHash = data.BackPictureHash ?? string.Empty
-		};
+		sign.FrontPicture = SanitizePictureFace(data.FrontPictureSource, data.FrontPictureIndex, data.FrontPictureHash);
+		sign.BackPicture = SanitizePictureFace(data.BackPictureSource, data.BackPictureIndex, data.BackPictureHash);
 	}
 
 	/// <summary>
@@ -168,24 +160,16 @@ public static class SignSerialization {
 		sign.FrontFace = front;
 		sign.BackFace = ReadFace(reader);
 		sign.BacklitPower.InternalBatteryCharge = ClampBatteryCharge(reader.ReadSingle(), sign.BacklitPower.MaxBatteryCharge);
-		sign.SecondaryColorIndex = reader.ReadInt32();
+		sign.SecondaryColorIndex = SanitizeColorIndex(reader.ReadInt32(), -1);
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
 		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
-		sign.FrameColorIndex = reader.ReadInt32();
-		sign.BackPrimaryColorIndex = reader.ReadInt32();
-		sign.BackSecondaryColorIndex = reader.ReadInt32();
+		sign.FrameColorIndex = SanitizeColorIndex(reader.ReadInt32(), SignController.InheritColorIndex);
+		sign.BackPrimaryColorIndex = SanitizeColorIndex(reader.ReadInt32(), SignController.InheritColorIndex);
+		sign.BackSecondaryColorIndex = SanitizeColorIndex(reader.ReadInt32(), SignController.InheritColorIndex);
 		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
 		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
-		sign.FrontPicture = new SignPictureFaceState {
-			Source = PictureSanitizer.SanitizeSourceKind(reader.ReadByte()),
-			BuiltinIndex = reader.ReadInt32(),
-			ImageHash = reader.ReadString() ?? string.Empty
-		};
-		sign.BackPicture = new SignPictureFaceState {
-			Source = PictureSanitizer.SanitizeSourceKind(reader.ReadByte()),
-			BuiltinIndex = reader.ReadInt32(),
-			ImageHash = reader.ReadString() ?? string.Empty
-		};
+		sign.FrontPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString());
+		sign.BackPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString());
 	}
 
 	/// <summary>
@@ -271,27 +255,130 @@ public static class SignSerialization {
 		);
 
 		if (sign.IsPictureSign) {
-			sign.FrontPicture = new SignPictureFaceState {
-				Source = PictureSanitizer.SanitizeSourceKind(msg.FrontPictureSource),
-				BuiltinIndex = msg.FrontPictureIndex,
-				ImageHash = msg.FrontPictureHash ?? string.Empty
-			};
-			sign.BackPicture = new SignPictureFaceState {
-				Source = PictureSanitizer.SanitizeSourceKind(msg.BackPictureSource),
-				BuiltinIndex = msg.BackPictureIndex,
-				ImageHash = msg.BackPictureHash ?? string.Empty
-			};
+			sign.FrontPicture = SanitizePictureFace(msg.FrontPictureSource, msg.FrontPictureIndex, msg.FrontPictureHash);
+			sign.BackPicture = SanitizePictureFace(msg.BackPictureSource, msg.BackPictureIndex, msg.BackPictureHash);
 		}
 
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(msg.PrimaryPhosphor);
 		sign.SecondaryPhosphor = PhosphorPalette.Sanitize(msg.SecondaryPhosphor);
-		sign.FrameColorIndex = msg.FrameColorIndex;
-		sign.BackPrimaryColorIndex = msg.BackPrimaryColorIndex;
-		sign.BackSecondaryColorIndex = msg.BackSecondaryColorIndex;
+		sign.FrameColorIndex = SanitizeColorIndex(msg.FrameColorIndex, SignController.InheritColorIndex);
+		sign.BackPrimaryColorIndex = SanitizeColorIndex(msg.BackPrimaryColorIndex, SignController.InheritColorIndex);
+		sign.BackSecondaryColorIndex = SanitizeColorIndex(msg.BackSecondaryColorIndex, SignController.InheritColorIndex);
 		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(msg.BackPrimaryPhosphor);
 		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(msg.BackSecondaryPhosphor);
-		sign.ApplyConfig(front, back, msg.SecondaryColorIndex, broadcast: false);
+		sign.ApplyConfig(front, back, SanitizeColorIndex(msg.SecondaryColorIndex, -1), broadcast: false);
 	}
+
+	/// <summary>
+	/// Applies only the UI-editable fields of a client-sent <see cref="SignConfigMessage"/> on the server,
+	/// preserving all server-authoritative paint, phosphor, frame, and tape-border state.
+	/// Returns <c>false</c> when the target sign type does not accept client config edits.
+	/// </summary>
+	public static bool ApplyClientMessage(SignController sign, SignConfigMessage msg) {
+		if (sign == null || msg == null) return false;
+
+		if (sign.IsPictureSign) {
+			ApplyClientPictureMessage(sign, msg);
+			return true;
+		}
+
+		if (!CanClientEditFaces(sign)) {
+			return false;
+		}
+
+		SignFaceState front = SanitizeFace(
+			!sign.IsFlagSign || msg.FrontEnabled,
+			msg.FrontIconKey,
+			msg.FrontArrow,
+			msg.FrontText,
+			msg.FrontBadgeColor,
+			msg.FrontBadgeCode,
+			(int)sign.FrontFace.BorderStyle
+		);
+		SignFaceState back = sign.IsFlagSign
+			? SanitizeFace(
+				msg.BackEnabled,
+				msg.BackIconKey,
+				msg.BackArrow,
+				msg.BackText,
+				msg.BackBadgeColor,
+				msg.BackBadgeCode,
+				(int)sign.BackFace.BorderStyle)
+			: sign.BackFace;
+
+		sign.ApplyConfig(front, back, sign.SecondaryColorIndex, broadcast: false);
+		return true;
+	}
+
+	private static void ApplyClientPictureMessage(SignController sign, SignConfigMessage msg) {
+		sign.FrontPicture = SanitizePictureFace(msg.FrontPictureSource, msg.FrontPictureIndex, msg.FrontPictureHash);
+		if (sign.IsFlagSign) {
+			sign.BackPicture = SanitizePictureFace(msg.BackPictureSource, msg.BackPictureIndex, msg.BackPictureHash);
+		}
+		sign.ApplyConfig(sign.FrontFace, sign.BackFace, sign.SecondaryColorIndex, broadcast: false);
+	}
+
+	private static bool CanClientEditFaces(SignController sign) =>
+		sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel;
+
+	/// <summary>
+	/// Returns <c>true</c> when an incoming picture face matches <paramref name="current"/>,
+	/// allowing clients without upload permission to edit the opposite face of a Flag Picture Sign
+	/// without being blocked by an existing custom blob on the untouched face.
+	/// </summary>
+	public static bool IsPictureFaceUnchanged(SignPictureFaceState current, byte rawSource, int builtinIndex, string rawHash) {
+		PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(rawSource);
+		if (kind != current.Source) return false;
+		if (kind == PictureSourceKind.Builtin) {
+			return current.BuiltinIndex == Math.Max(0, builtinIndex);
+		}
+		return Same(current.ImageHash, rawHash);
+	}
+
+	/// <summary>
+	/// Returns <c>true</c> when two <see cref="SignConfigMessage"/> snapshots carry identical fields.
+	/// </summary>
+	public static bool MessagesEqual(SignConfigMessage a, SignConfigMessage b) =>
+		FrontFaceEqual(a, b) && BackFaceEqual(a, b) && PaintsEqual(a, b) && PicturesEqual(a, b);
+
+	private static bool FrontFaceEqual(SignConfigMessage a, SignConfigMessage b) =>
+		a.FrontEnabled == b.FrontEnabled
+		&& a.FrontArrow == b.FrontArrow
+		&& a.FrontBadgeColor == b.FrontBadgeColor
+		&& a.FrontBorderStyle == b.FrontBorderStyle
+		&& Same(a.FrontIconKey, b.FrontIconKey)
+		&& Same(a.FrontText, b.FrontText)
+		&& Same(a.FrontBadgeCode, b.FrontBadgeCode);
+
+	private static bool BackFaceEqual(SignConfigMessage a, SignConfigMessage b) =>
+		a.BackEnabled == b.BackEnabled
+		&& a.BackArrow == b.BackArrow
+		&& a.BackBadgeColor == b.BackBadgeColor
+		&& a.BackBorderStyle == b.BackBorderStyle
+		&& Same(a.BackIconKey, b.BackIconKey)
+		&& Same(a.BackText, b.BackText)
+		&& Same(a.BackBadgeCode, b.BackBadgeCode);
+
+	private static bool PaintsEqual(SignConfigMessage a, SignConfigMessage b) =>
+		a.SecondaryColorIndex == b.SecondaryColorIndex
+		&& a.PrimaryPhosphor == b.PrimaryPhosphor
+		&& a.SecondaryPhosphor == b.SecondaryPhosphor
+		&& a.FrameColorIndex == b.FrameColorIndex
+		&& a.BackPrimaryColorIndex == b.BackPrimaryColorIndex
+		&& a.BackSecondaryColorIndex == b.BackSecondaryColorIndex
+		&& a.BackPrimaryPhosphor == b.BackPrimaryPhosphor
+		&& a.BackSecondaryPhosphor == b.BackSecondaryPhosphor;
+
+	private static bool PicturesEqual(SignConfigMessage a, SignConfigMessage b) =>
+		a.FrontPictureSource == b.FrontPictureSource
+		&& a.FrontPictureIndex == b.FrontPictureIndex
+		&& Same(a.FrontPictureHash, b.FrontPictureHash)
+		&& a.BackPictureSource == b.BackPictureSource
+		&& a.BackPictureIndex == b.BackPictureIndex
+		&& Same(a.BackPictureHash, b.BackPictureHash);
+
+	private static bool Same(string a, string b) =>
+		string.Equals(a ?? string.Empty, b ?? string.Empty, StringComparison.Ordinal);
 
 	private static void WriteFace(RocketBinaryWriter writer, SignFaceState face) {
 		writer.WriteBoolean(face.Enabled);
@@ -318,12 +405,33 @@ public static class SignSerialization {
 		IconKey = IconRegistry.SanitizeKey(iconKey),
 		Arrow = Enum.IsDefined(typeof(ArrowDirection), arrow) ? (ArrowDirection)arrow : ArrowDirection.None,
 		Text = ClampString(text, MaxTextLength),
-		BadgeColorIndex = badgeColor,
+		BadgeColorIndex = TransitPalette.IsValid(badgeColor) ? badgeColor : -1,
 		BadgeCode = ClampString(badgeCode, MaxBadgeCodeLength),
 		BorderStyle = borderStyleRaw >= 0 && borderStyleRaw <= byte.MaxValue && Enum.IsDefined(typeof(SignBorderStyle), (byte)borderStyleRaw)
 			? (SignBorderStyle)borderStyleRaw
 			: SignBorderStyle.None
 	};
+
+	private static SignPictureFaceState SanitizePictureFace(int rawSource, int builtinIndex, string rawHash) {
+		PictureSourceKind source = PictureSanitizer.SanitizeSourceKind(rawSource);
+		int index = Math.Max(0, builtinIndex);
+		string hash = source switch {
+			PictureSourceKind.CustomBlob => PictureSanitizer.IsValidHash(rawHash) ? rawHash : string.Empty,
+			PictureSourceKind.ModArtwork => IconRegistry.SanitizeKey(rawHash),
+			_ => string.Empty
+		};
+		if ((source == PictureSourceKind.CustomBlob || source == PictureSourceKind.ModArtwork) && string.IsNullOrEmpty(hash)) {
+			source = PictureSourceKind.Builtin;
+		}
+		return new SignPictureFaceState {
+			Source = source,
+			BuiltinIndex = index,
+			ImageHash = hash
+		};
+	}
+
+	private static int SanitizeColorIndex(int raw, int defaultSentinel) =>
+		raw >= defaultSentinel && raw <= MaxColorIndex ? raw : defaultSentinel;
 
 	private static float ClampBatteryCharge(float raw, float max) =>
 		ThingLifetime.SanitizeFloat(raw, 0f, 0f, max);

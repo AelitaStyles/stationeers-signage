@@ -20,8 +20,10 @@ public sealed class DoorLabelUI : ModalWindowBase {
 	private static readonly string[] ModeLabels = { "Text", "Icon", "Blank" };
 
 	protected override string InputStateKey => "SignageDoorLabel";
+	/// <inheritdoc />
 	protected override void OnEscapePressed() => Close();
 
+	/// <inheritdoc />
 	protected override void OnSubmitPressed() {
 		if (_iconPicker != null && _iconPicker.IsSearchFocused) {
 			return;
@@ -234,8 +236,10 @@ public sealed class DoorLabelUI : ModalWindowBase {
 
 /// <summary>Layout rebuild and dropdown helper for <see cref="DoorLabelUI"/>.</summary>
 internal static class DoorLabelModalLayout {
+	/// <summary>Forces an immediate layout rebuild on the door label modal panel.</summary>
 	internal static void Rebuild(RectTransform panelRt) => LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
 
+	/// <summary>Creates the Text / Icon / Blank mode selector dropdown for a door face.</summary>
 	internal static TMP_Dropdown CreateModeDropdown(Transform panel, string[] labels, System.Action<int> onChanged) {
 		var options = new (string label, Sprite icon)[labels.Length];
 		for (int i = 0; i < labels.Length; i++) options[i] = (labels[i], null);

@@ -78,8 +78,10 @@ public struct PictureSlide : IEquatable<PictureSlide> {
 		&& BuiltinIndex == other.BuiltinIndex
 		&& string.Equals(Key ?? string.Empty, other.Key ?? string.Empty, StringComparison.Ordinal);
 
+	/// <inheritdoc />
 	public override bool Equals(object obj) => obj is PictureSlide other && Equals(other);
 
+	/// <inheritdoc />
 	public override int GetHashCode() {
 		unchecked {
 			int h = (int)Source * 397 ^ BuiltinIndex;
@@ -89,7 +91,7 @@ public struct PictureSlide : IEquatable<PictureSlide> {
 }
 
 /// <summary>
-/// Pure C# state, Cover UV calculation, and payload serialization for <see cref="PictureCircuitboard"/>
+/// Pure C# state, Cover UV calculation, and payload serialisation for <see cref="PictureCircuitboard"/>
 /// so it can be unit-tested directly.
 /// </summary>
 public static class PictureBoardState {
@@ -110,7 +112,7 @@ public static class PictureBoardState {
 		ScreenAspectClassifier.ComputeCoverUv(viewAspect, texAspect);
 
 	/// <summary>
-	/// Serializes Picture circuitboard configuration and IC10 overrides into a <c>PIC1</c> payload string.
+	/// Serialises Picture circuitboard configuration and IC10 overrides into a <c>PIC1</c> payload string.
 	/// </summary>
 	public static string SerializePayload(
 		IReadOnlyList<PictureSlide> slides,
@@ -232,6 +234,41 @@ public static class PictureBoardState {
 		if (source == PictureSourceKind.CustomBlob) return PictureSanitizer.IsValidHash(key);
 		if (source == PictureSourceKind.ModArtwork) return !string.IsNullOrEmpty(key);
 		return true;
+	}
+
+	/// <summary>
+	/// Collects all existing custom-blob SHA-256 hashes currently present in <paramref name="slides"/>.
+	/// </summary>
+	public static HashSet<string> CollectCustomBlobHashes(IReadOnlyList<PictureSlide> slides) {
+		HashSet<string> hashes = new(StringComparer.Ordinal);
+		if (slides == null) return hashes;
+		for (int i = 0; i < slides.Count; i++) {
+			if (slides[i].Source == PictureSourceKind.CustomBlob && !string.IsNullOrEmpty(slides[i].Key)) {
+				hashes.Add(slides[i].Key);
+			}
+		}
+		return hashes;
+	}
+
+	/// <summary>
+	/// Removes newly introduced custom-blob slides that are disallowed for the sender or missing from
+	/// server cache, while preserving custom blobs already present in <paramref name="existingCustomHashes"/>.
+	/// </summary>
+	public static void StripDisallowedNewCustomSlides(
+		List<PictureSlide> slides,
+		HashSet<string> existingCustomHashes,
+		bool uploadsAllowed,
+		Func<string, bool> hasCachedBlob
+	) {
+		if (slides == null) return;
+		for (int i = slides.Count - 1; i >= 0; i--) {
+			PictureSlide s = slides[i];
+			if (s.Source != PictureSourceKind.CustomBlob) continue;
+			if (existingCustomHashes != null && existingCustomHashes.Contains(s.Key)) continue;
+			if (!uploadsAllowed || hasCachedBlob == null || !hasCachedBlob(s.Key)) {
+				slides.RemoveAt(i);
+			}
+		}
 	}
 
 	private static int Clamp(int value, int min, int max) {

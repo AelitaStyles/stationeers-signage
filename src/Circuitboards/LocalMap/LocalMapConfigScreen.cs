@@ -147,6 +147,7 @@ internal sealed class LocalMapRoomEditorPage {
 		_onRoomsChanged = onRoomsChanged;
 	}
 
+	/// <summary>Builds the room editor sub-page inside <paramref name="viewport"/>.</summary>
 	public void Build(RectTransform viewport) {
 		_root = ScreenBuilder.CreatePage(viewport, "EditRoomPage");
 		_headerLabel = ScreenLayoutBuilder.CreateSubPageHeader(_root.transform, "EDIT ROOM", _onBack, "EditHeader", ellipsis: true);
@@ -161,14 +162,19 @@ internal sealed class LocalMapRoomEditorPage {
 		UiPrimitives.AddFlexSpacer(_root.transform);
 	}
 
+	/// <summary>Clears the currently selected room index.</summary>
 	public void ClearEditingIndex() => _editingRoomIndex = -1;
+
+	/// <summary>Sets the room index to display in the editor sub-page.</summary>
 	public void SetEditingIndex(int index) => _editingRoomIndex = index;
 
+	/// <summary>Shows or hides the room editor sub-page, refreshing its controls when shown.</summary>
 	public void SetActive(bool active) {
 		if (_root != null) _root.SetActive(active);
 		if (active) RefreshWidgets();
 	}
 
+	/// <summary>Refreshes room editor controls when the sub-page is currently visible.</summary>
 	public void RefreshIfActive() {
 		if (_root != null && _root.activeSelf) RefreshWidgets();
 	}

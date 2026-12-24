@@ -15,6 +15,7 @@ namespace Signage.TankLabels;
 internal static class TankLabelMeshBuilder {
 	private const int ArcSegments = 16;
 
+	/// <summary>Quantised millimetre cache key identifying a unique curved tank label arc mesh.</summary>
 	private readonly struct MeshKey : IEquatable<MeshKey> {
 		public readonly int InnerRadiusMm;
 		public readonly int OuterRadiusMm;
@@ -32,6 +33,7 @@ internal static class TankLabelMeshBuilder {
 			OffsetYMm = Mathf.RoundToInt(offsetY * 1000f);
 		}
 
+		/// <inheritdoc />
 		public bool Equals(MeshKey other) =>
 			InnerRadiusMm == other.InnerRadiusMm
 			&& OuterRadiusMm == other.OuterRadiusMm
@@ -40,8 +42,10 @@ internal static class TankLabelMeshBuilder {
 			&& CenterZMm == other.CenterZMm
 			&& OffsetYMm == other.OffsetYMm;
 
+		/// <inheritdoc />
 		public override bool Equals(object obj) => obj is MeshKey other && Equals(other);
 
+		/// <inheritdoc />
 		public override int GetHashCode() {
 			unchecked {
 				int h = InnerRadiusMm * 397 ^ OuterRadiusMm;
@@ -130,7 +134,8 @@ internal static class TankLabelMeshBuilder {
 
 		Mesh mesh = new() {
 			name = $"TankLabelMesh_r{Mathf.RoundToInt(rOuter * 1000f)}",
-			subMeshCount = 2
+			subMeshCount = 2,
+			hideFlags = HideFlags.HideAndDontSave
 		};
 		mesh.SetVertices(verts);
 		mesh.SetNormals(norms);

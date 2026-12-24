@@ -23,6 +23,7 @@ public sealed class DoorHazardOverlay : MonoBehaviour {
 	private const string FrontChildName = "DoorHazardFront";
 	private const string BackChildName = "DoorHazardBack";
 
+	/// <summary>Door leaf mesh names and stripe pitch configuration for one supported door prefab.</summary>
 	internal readonly struct DoorHazardProfile {
 		public readonly string[] LeafNames;
 		public readonly float StripePitchMeters;

@@ -58,6 +58,7 @@ public sealed class UploadAccessList {
 	private readonly HashSet<IPAddress> _ips = new();
 	private readonly List<CidrRange> _cidrs = new();
 
+	/// <summary>Parsed IPv4 or IPv6 CIDR subnet entry used for client upload allow/deny matching.</summary>
 	private readonly struct CidrRange {
 		public readonly byte[] NetworkBytes;
 		public readonly int PrefixLength;

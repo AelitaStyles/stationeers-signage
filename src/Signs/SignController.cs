@@ -20,7 +20,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	/// <summary>
 	/// Clears the device-to-controller lookup table on world unload.
 	/// </summary>
-	internal static void ClearSessionState() => SignColorAndDefaults.ClearControllerLookup();
+	internal static void ClearSessionState() => SignRuntime.ClearControllerLookup();
 
 	public SignLayoutMode LayoutMode = SignLayoutMode.Text1x1;
 	public SignMountMode MountMode = SignMountMode.Flat;
@@ -91,7 +91,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 
 	public bool IsWide => LayoutMode is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.Picture2x1 or SignLayoutMode.Station2x1 or SignLayoutMode.StripLabel;
 	public bool IsStripLabel => LayoutMode == SignLayoutMode.StripLabel;
-	public bool IsModularLabel => SignColorAndDefaults.IsModularLabel(OwnerStructure);
+	public bool IsModularLabel => SignRuntime.IsModularLabel(OwnerStructure);
 	public bool IsIconSign => LayoutMode is SignLayoutMode.Icon1x1 or SignLayoutMode.IconArrow2x1;
 	public bool IsPictureSign => LayoutMode is SignLayoutMode.Picture1x1 or SignLayoutMode.Picture2x1;
 	public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
@@ -115,14 +115,14 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		HasIndependentBackPaint ? BackSecondaryPhosphor : SecondaryPhosphor;
 	public bool IsIlluminated => IsBacklit ? BacklitPower.IsLit(Owner) : IsPhotoluminescent;
 
-	bool IPhosphorSurface.IsSurfaceAlive => this != null && SignColorAndDefaults.IsOwnerAlive(OwnerStructure) && IsPhotoluminescent;
+	bool IPhosphorSurface.IsSurfaceAlive => this != null && SignRuntime.IsOwnerAlive(OwnerStructure) && IsPhotoluminescent;
 	Vector3 IPhosphorSurface.WorldPosition => transform.position;
 
 	/// <summary>
 	/// Thread-safe lookup for background power and atmospherics threads that must not call GetComponent.
 	/// </summary>
 	public static bool TryGetForDevice(Device device, out SignController controller) =>
-		SignColorAndDefaults.TryGetController(device, out controller);
+		SignRuntime.TryGetController(device, out controller);
 
 	/// <summary>
 	/// Initialises textures, materials, defaults, and streaming hooks when the owning sign or label wakes.
@@ -130,7 +130,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	public void OnSignAwake(Structure owner) {
 		OwnerStructure = owner;
 		Owner = owner as Device;
-		if (Owner != null) SignColorAndDefaults.RegisterController(Owner, this);
+		if (Owner != null) SignRuntime.RegisterController(Owner, this);
 
 		ResolveFrontSurface(owner);
 
@@ -140,7 +140,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 
 		if (!_defaultsApplied) {
 			_defaultsApplied = true;
-			SignColorAndDefaults.ApplyInitialDefaults(this, owner);
+			SignRuntime.ApplyInitialDefaults(this, owner);
 		}
 
 		if (!GameManager.IsBatchMode) {
@@ -156,7 +156,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	/// </summary>
 	public void RefreshVisuals() {
 		if (GameManager.IsBatchMode || OwnerStructure == null) return;
-		if (!SignColorAndDefaults.IsWorldRunning()) {
+		if (!SignRuntime.IsWorldRunning()) {
 			ScheduleDeferredRefresh();
 			return;
 		}
@@ -171,26 +171,32 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		_visuals.RenderStandardFaces(this, ScheduleDeferredRefresh);
 	}
 
+	/// <summary>Resolves the front label mesh renderer and material slot if not yet discovered.</summary>
 	internal void EnsureFrontSurfaceResolved() {
 		if (FrontFaceRenderer == null && OwnerStructure != null) {
 			ResolveFrontSurface(OwnerStructure);
 		}
 	}
 
+	/// <summary>Records the current battery LED state after casing visuals update.</summary>
 	internal void SyncLastLedState() => LastLedState = BacklitPower.ComputeLedState(Owner, IsBacklit);
+
+	/// <summary>Records the current backlit illumination state after emission updates.</summary>
 	internal void SyncLastBacklitLit() => _lastBacklitLit = IsIlluminated;
+
+	/// <summary>Records the current phosphor charge as rendered so future ticks can detect meaningful deltas.</summary>
 	internal void MarkPhosphorChargeRendered() => _phosphor.MarkChargeRendered(PhosphorCharge);
 
 	private void ResolveFrontSurface(Structure owner) {
-		SignColorAndDefaults.PrepareOwnerSurface(this, owner, out MeshRenderer mr, out int matIdx);
+		SignRuntime.PrepareOwnerSurface(this, owner, out MeshRenderer mr, out int matIdx);
 		FrontFaceRenderer = mr;
 		FrontMaterialIndex = matIdx;
 	}
 
 	private void OnDestroy() {
-		if (Owner != null) SignColorAndDefaults.UnregisterController(Owner);
+		if (!ReferenceEquals(Owner, null)) SignRuntime.UnregisterController(Owner);
 		_phosphor.Unregister(this);
-		SignColorAndDefaults.UnregisterPictureIfNeeded(this);
+		SignRuntime.UnregisterPictureIfNeeded(this);
 		_visuals.DestroyAll();
 	}
 
@@ -200,7 +206,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	}
 
 	private void Update() {
-		if (_needsDeferredRefresh && !GameManager.IsBatchMode && OwnerStructure != null && SignColorAndDefaults.IsWorldRunning()) {
+		if (_needsDeferredRefresh && !GameManager.IsBatchMode && OwnerStructure != null && SignRuntime.IsWorldRunning()) {
 			_needsDeferredRefresh = false;
 			RefreshVisuals();
 		}
@@ -213,7 +219,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 
 	private void UpdateBacklitRuntime() {
 		if (BacklitPower.TryConsumePendingPowerInteract(out bool powered)) {
-			SignColorAndDefaults.SyncPoweredInteractable(Owner, powered);
+			SignRuntime.SyncPoweredInteractable(Owner, powered);
 		}
 		if (GameManager.IsBatchMode || !BacklitPower.ConsumeVisualsDirty()) return;
 
@@ -226,10 +232,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	}
 
 	/// <summary>Returns the sign's painted background colour (or dark charcoal when unpainted).</summary>
-	public Color GetSignBackgroundColor() => SignColorAndDefaults.ResolveBackgroundColor(this);
-
-	/// <summary>Returns the optional foreground override colour from Sprayer MkII or secondary phosphor paint.</summary>
-	public Color? GetForegroundOverrideColor() => SignColorAndDefaults.ResolveForegroundOverrideColor(this);
+	public Color GetSignBackgroundColor() => SignRuntime.ResolveBackgroundColor(this);
 
 	bool IPhosphorSurface.IsReadyToStep(float now) => _phosphor.IsReadyToStep(now);
 	void IPhosphorSurface.DeferNextStep(float nextTime) => _phosphor.DeferNextStep(nextTime);
@@ -262,7 +265,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	/// <summary>Refreshes local visuals and broadcasts the current sign state to peers.</summary>
 	public void ApplyAndSyncConfig() {
 		RefreshVisuals();
-		SignColorAndDefaults.BroadcastConfig(this);
+		SignRuntime.BroadcastConfig(this);
 	}
 
 	/// <summary>Updates the picture source for the front or back face of a Picture Sign and optionally syncs over the network.</summary>
@@ -275,22 +278,29 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		else RefreshVisuals();
 	}
 
+	/// <summary>Binds a newly streamed custom artwork texture to matching faces on this Picture Sign.</summary>
 	internal void BindStreamedPicture(string hash, Texture2D tex) => _visuals.BindStreamedPicture(this, hash, tex);
+
+	/// <summary>Binds the loading placeholder to custom artwork faces while out of range or decoding.</summary>
 	internal void BindStreamedPlaceholder(bool? backFace = null) => _visuals.BindStreamedPlaceholder(this, backFace);
 
 	// --- Backlit power delegation ---
 
+	/// <summary>Returns watts demanded from <paramref name="cableNetwork"/> for backlighting and battery recharge.</summary>
 	public float GetBacklitUsedPower(CableNetwork cableNetwork) =>
 		IsBacklit ? BacklitPower.GetUsedPower(Owner, cableNetwork) : 0f;
 
+	/// <summary>Accumulates mains power delivered to a backlit sign on the current electricity tick.</summary>
 	public void OnBacklitReceivePower(CableNetwork cableNetwork, float powerAdded) {
 		if (IsBacklit) BacklitPower.ReceivePower(Owner, cableNetwork, powerAdded, _lastBacklitLit, LastLedState);
 	}
 
+	/// <summary>Reconciles mains power and backup battery charge once per simulation tick.</summary>
 	public void OnBacklitPowerTick() {
 		if (IsBacklit) BacklitPower.OnPowerTick(Owner, _lastBacklitLit, LastLedState);
 	}
 
+	/// <summary>Checks whether backlit visual state or Powered interactable needs updating on the main thread.</summary>
 	public void CheckBacklitPowerState() {
 		if (IsBacklit) BacklitPower.CheckState(Owner, _lastBacklitLit, LastLedState);
 	}
@@ -300,7 +310,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		BatteryLedState current = BacklitPower.ComputeLedState(Owner, IsBacklit);
 		if (current != LastLedState) {
 			LastLedState = current;
-			SignColorAndDefaults.ApplyCasingMaterial(this);
+			SignRuntime.ApplyCasingMaterial(this);
 		}
 	}
 }

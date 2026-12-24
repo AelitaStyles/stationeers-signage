@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using HarmonyLib;
 using Signage.Patches;
@@ -18,6 +17,7 @@ namespace Signage.Compat;
 /// strip-label rendering, picker UI, embedded <c>world.xml</c> persistence, and multiplayer join sync.
 /// </summary>
 internal static class LabelSurfaceRegistry {
+	/// <summary>Callback bundle registered by a third-party mod for a custom strip-label structure type.</summary>
 	private sealed class Registration {
 		public Type TargetType;
 		public Func<Component, MeshRenderer> GetRenderer;

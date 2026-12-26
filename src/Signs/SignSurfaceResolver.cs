@@ -60,6 +60,10 @@ internal static class SignSurfaceResolver {
 
 	/// <summary>Computes the backing texture resolution in pixels for <paramref name="sign"/>.</summary>
 	internal static (int Width, int Height) GetCanvasSize(SignController sign) {
+		if (sign.IsDecal) {
+			int widthFactor = SignDecalRuntime.GetAspectWidthFactor(sign.DecalAspect);
+			return (512 * widthFactor, 512);
+		}
 		if (!sign.IsStripLabel && !sign.IsModularLabel) {
 			return (sign.IsWide ? 1024 : 512, 512);
 		}

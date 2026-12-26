@@ -309,4 +309,101 @@ public sealed class SignLayoutCalculatorTests {
 			Assert.True(layout.HeroRect.xMax < layout.ArrowRect.xMin);
 		}
 	}
+
+	[Fact]
+	public void Compute_TextDecal_CentresTextWithoutCornerRounding() {
+		SignFaceState face = SignFaceState.Blank;
+		face.Text = "BAY 04";
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(1024, 512, SignLayoutMode.TextDecal, face);
+
+		Assert.True(layout.HasText);
+		Assert.False(layout.HasHero);
+		Assert.False(layout.HasArrow);
+		Assert.False(layout.RoundLeftCorners);
+		Assert.False(layout.RoundRightCorners);
+		Assert.Equal(TextAlignmentOptions.Center, layout.TextAlignment);
+		AssertInsideBounds(layout.TextRect, 1024, 512);
+	}
+
+	[Fact]
+	public void Compute_IconArrowDecal_SupportsIconTextAndOptionalArrow() {
+		SignFaceState withoutArrow = SignFaceState.Blank;
+		withoutArrow.IconKey = IconRegistry.ToKey(SignIconId.Airlock);
+		withoutArrow.Text = "AIRLOCK";
+
+		SignFaceLayout noArrowLayout = SignLayoutCalculator.Compute(1024, 512, SignLayoutMode.IconArrowDecal, withoutArrow);
+		Assert.True(noArrowLayout.HasHero);
+		Assert.True(noArrowLayout.HasText);
+		Assert.False(noArrowLayout.HasArrow);
+		Assert.False(noArrowLayout.RoundLeftCorners);
+		Assert.False(noArrowLayout.RoundRightCorners);
+		Assert.True(noArrowLayout.HeroRect.xMax < noArrowLayout.TextRect.xMin);
+		AssertInsideBounds(noArrowLayout.HeroRect, 1024, 512);
+		AssertInsideBounds(noArrowLayout.TextRect, 1024, 512);
+
+		SignFaceState withArrow = withoutArrow;
+		withArrow.Arrow = ArrowDirection.Right;
+
+		SignFaceLayout arrowLayout = SignLayoutCalculator.Compute(1024, 512, SignLayoutMode.IconArrowDecal, withArrow);
+		Assert.True(arrowLayout.HasHero);
+		Assert.True(arrowLayout.HasText);
+		Assert.True(arrowLayout.HasArrow);
+		Assert.True(arrowLayout.HeroRect.xMax < arrowLayout.TextRect.xMin);
+		Assert.True(arrowLayout.TextRect.xMax < arrowLayout.ArrowRect.xMin);
+		AssertInsideBounds(arrowLayout.ArrowRect, 1024, 512);
+	}
+
+	[Fact]
+	public void Compute_IconArrowDecal_1x1Square_StacksHeroAndArrowAboveText() {
+		SignFaceState face = SignFaceState.Blank;
+		face.IconKey = IconRegistry.ToKey(SignIconId.Airlock);
+		face.Text = "EVA";
+		face.Arrow = ArrowDirection.Right;
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 512, SignLayoutMode.IconArrowDecal, face);
+
+		Assert.True(layout.HasHero);
+		Assert.True(layout.HasText);
+		Assert.True(layout.HasArrow);
+		Assert.False(layout.RoundLeftCorners);
+		Assert.False(layout.RoundRightCorners);
+		Assert.True(layout.HeroRect.yMin >= layout.TextRect.yMax);
+		Assert.True(layout.ArrowRect.yMin >= layout.TextRect.yMax);
+		AssertInsideBounds(layout.HeroRect, 512, 512);
+		AssertInsideBounds(layout.ArrowRect, 512, 512);
+		AssertInsideBounds(layout.TextRect, 512, 512);
+	}
+
+	[Fact]
+	public void Compute_IconDecal_CentresIconWithoutCornerRounding() {
+		SignFaceState face = SignFaceState.Blank;
+		face.IconKey = IconRegistry.ToKey(SignIconId.IsoW001);
+
+		SignFaceLayout layout = SignLayoutCalculator.Compute(512, 512, SignLayoutMode.IconDecal, face);
+
+		Assert.True(layout.HasHero);
+		Assert.False(layout.HasText);
+		Assert.False(layout.HasArrow);
+		Assert.False(layout.RoundLeftCorners);
+		Assert.False(layout.RoundRightCorners);
+		Assert.Equal(layout.HeroRect.width, layout.HeroRect.height);
+		AssertInsideBounds(layout.HeroRect, 512, 512);
+	}
+
+	[Fact]
+	public void Compute_TextDecal_1x1And1x3_KeepTextCentredInsideBounds() {
+		SignFaceState face = SignFaceState.Blank;
+		face.Text = "REACTOR";
+
+		SignFaceLayout square = SignLayoutCalculator.Compute(512, 512, SignLayoutMode.TextDecal, face);
+		Assert.True(square.HasText);
+		Assert.Equal(TextAlignmentOptions.Center, square.TextAlignment);
+		AssertInsideBounds(square.TextRect, 512, 512);
+
+		SignFaceLayout banner = SignLayoutCalculator.Compute(1536, 512, SignLayoutMode.TextDecal, face);
+		Assert.True(banner.HasText);
+		Assert.Equal(TextAlignmentOptions.Center, banner.TextAlignment);
+		AssertInsideBounds(banner.TextRect, 1536, 512);
+	}
 }

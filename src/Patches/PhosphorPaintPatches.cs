@@ -145,7 +145,7 @@ public static class PhosphorPaintPatches {
 
 	private static bool ShouldInterceptPaint(Thing target, ISprayer sprayer, bool usesAnyPhosphorCan, in PaintRequest req) {
 		if (usesAnyPhosphorCan || req.CurrentlyHasPhosphor || req.Tape != null) return true;
-		if (req.Sign != null && req.Sign.IsStripLabel && !target.IsPaintable) return true;
+		if (req.Sign != null && (req.Sign.IsStripLabel || req.Sign.IsDecal) && !target.IsPaintable) return true;
 		return IsSameVanillaPrimary(target, sprayer) && req.SupportsSecondary && req.CurrentSecondarySwatch != req.DesiredSecondarySwatch;
 	}
 
@@ -260,7 +260,7 @@ public static class PhosphorPaintPatches {
 		sign = thing is Structure ? thing.GetComponent<SignController>() : null;
 		tape = sign == null ? thing.GetComponent<ITapeColorChannels>() : null;
 		supportsPhosphor = (sign != null && !sign.IsBacklit && !sign.IsPictureSign) || tape != null;
-		supportsSecondary = (sign != null && !sign.IsPictureSign) || (tape != null && tape.SupportsSecondary);
+		supportsSecondary = (sign != null && !sign.IsPictureSign && !sign.IsDecal) || (tape != null && tape.SupportsSecondary);
 	}
 
 	/// <summary>Returns the vanilla paint swatch index for <paramref name="can"/>, or <c>-1</c> if unavailable.</summary>

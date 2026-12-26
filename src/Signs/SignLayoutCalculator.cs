@@ -64,7 +64,7 @@ public static class SignLayoutCalculator {
 		}
 
 		bool isStrip = layoutMode == SignLayoutMode.StripLabel;
-		bool allowRounding = !isStrip && layoutMode != SignLayoutMode.Station2x1;
+		bool allowRounding = AllowsCornerRounding(layoutMode);
 		layout.BorderStyle = face.BorderStyle;
 		layout.RoundLeftCorners = allowRounding && roundLeftCorners;
 		layout.RoundRightCorners = allowRounding && roundRightCorners;
@@ -79,12 +79,23 @@ public static class SignLayoutCalculator {
 
 		int innerW = Mathf.Max(16, width - insetX * 2);
 		int innerH = Mathf.Max(16, height - insetTop - insetBottom);
-		bool isSquareStrip = isStrip && width <= height * SquareStripAspectThreshold;
+		bool isSquareStrip = IsSquareComposite(layoutMode, width, height);
 		ComputeStandardLayout(innerW, innerH, layoutMode, isStrip, isSquareStrip, face, ref layout);
 		OffsetRects(ref layout, insetX, insetBottom);
 
 		return layout;
 	}
+
+	private static bool AllowsCornerRounding(SignLayoutMode layoutMode) =>
+		layoutMode is not (SignLayoutMode.StripLabel
+			or SignLayoutMode.Station2x1
+			or SignLayoutMode.TextDecal
+			or SignLayoutMode.IconArrowDecal
+			or SignLayoutMode.IconDecal);
+
+	private static bool IsSquareComposite(SignLayoutMode layoutMode, int width, int height) =>
+		(layoutMode is SignLayoutMode.StripLabel or SignLayoutMode.IconArrowDecal)
+		&& width <= height * SquareStripAspectThreshold;
 
 	private static void ComputeStandardLayout(
 		int innerW,
@@ -99,12 +110,22 @@ public static class SignLayoutCalculator {
 			ComputeSquareStrip(innerW, innerH, face, ref layout);
 			return;
 		}
-		bool isWide = layoutMode is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.StripLabel;
+		bool isWide = IsWideStandardLayout(layoutMode, innerW, innerH);
 		if (!isWide) {
 			Compute1x1(innerW, innerH, face, ref layout);
 		} else {
 			ComputeWide(innerW, innerH, isStrip, face, ref layout);
 		}
+	}
+
+	private static bool IsWideStandardLayout(SignLayoutMode layoutMode, int innerW, int innerH) {
+		if (layoutMode == SignLayoutMode.TextDecal) {
+			return innerW > innerH * SquareStripAspectThreshold;
+		}
+		return layoutMode is SignLayoutMode.Text2x1
+			or SignLayoutMode.IconArrow2x1
+			or SignLayoutMode.StripLabel
+			or SignLayoutMode.IconArrowDecal;
 	}
 
 	private static void ComputeBorderInsets(

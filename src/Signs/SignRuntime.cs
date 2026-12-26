@@ -21,21 +21,12 @@ namespace Signage.Signs;
 internal static class SignRuntime {
 	/// <summary>Populates default sample content on a newly created sign or strip label when blank.</summary>
 	internal static void ApplyInitialDefaults(SignController sign, Structure owner) {
-		if (sign.FrontFace.HasIcon || sign.FrontFace.Arrow != ArrowDirection.None || !string.IsNullOrEmpty(sign.FrontFace.Text) || sign.FrontFace.HasLineBadge) {
-			return;
-		}
+		if (SignSerialization.HasVisibleFaceContent(sign.FrontFace)) return;
 
 		if (sign.IsStationSign) {
-			SignFaceState sample = new() {
-				Enabled = true,
-				IconKey = string.Empty,
-				Arrow = ArrowDirection.None,
-				Text = "STATION",
-				BadgeColorIndex = TransitPalette.DefaultIndex,
-				BadgeCode = "LINE 1"
-			};
-			sign.FrontFace = sample;
-			sign.BackFace = sample;
+			ApplyStationDefault(sign);
+		} else if (sign.IsDecal) {
+			SignDecalRuntime.ApplyInitialDefaults(sign);
 		} else if (sign.IsIconSign) {
 			sign.FrontFace.IconKey = IconRegistry.IsoW001Key;
 			sign.FrontFace.Arrow = sign.LayoutMode == SignLayoutMode.IconArrow2x1 ? ArrowDirection.Right : ArrowDirection.None;
@@ -43,6 +34,19 @@ internal static class SignRuntime {
 		} else if (sign.IsStripLabel) {
 			sign.FrontFace.Text = SignSurfaceResolver.ResolveDefaultStripText(owner);
 		}
+	}
+
+	private static void ApplyStationDefault(SignController sign) {
+		SignFaceState sample = new() {
+			Enabled = true,
+			IconKey = string.Empty,
+			Arrow = ArrowDirection.None,
+			Text = "STATION",
+			BadgeColorIndex = TransitPalette.DefaultIndex,
+			BadgeCode = "LINE 1"
+		};
+		sign.FrontFace = sample;
+		sign.BackFace = sample;
 	}
 
 	/// <summary>Returns the painted or phosphor background colour for <paramref name="sign"/>'s front or back face.</summary>
@@ -113,6 +117,10 @@ internal static class SignRuntime {
 	internal static void SyncPoweredInteractable(Device owner, bool powered) =>
 		SignFaceRenderer.SyncPoweredInteractable(owner, powered);
 
+	/// <summary>Resizes a flush-mounted sign decal's quad and selection collider.</summary>
+	internal static void UpdateDecalDimensions(SignController sign) =>
+		SignDecalRuntime.UpdateDimensions(sign);
+
 	/// <summary>Updates the custom casing atlas material and battery LED state on <paramref name="sign"/>.</summary>
 	internal static void ApplyCasingMaterial(SignController sign) =>
 		SignFaceRenderer.ApplyCasingMaterial(sign);
@@ -147,5 +155,76 @@ internal static class SignRuntime {
 			return false;
 		}
 		return ControllersByDevice.TryGetValue(owner, out sign);
+	}
+}
+
+/// <summary>
+/// Runtime defaults, ink colour resolution, and quad/collider scaling helpers for flush-mounted sign decals.
+/// </summary>
+internal static class SignDecalRuntime {
+	/// <summary>Returns the width-to-height multiplier (1, 2, or 3) for <paramref name="aspect"/>.</summary>
+	internal static int GetAspectWidthFactor(SignDecalAspect aspect) => aspect switch {
+		SignDecalAspect.Ratio1x1 => 1,
+		SignDecalAspect.Ratio1x3 => 3,
+		_ => 2
+	};
+
+	/// <summary>Populates default visible content on a newly placed Text, Icon, or Navigation Decal.</summary>
+	internal static void ApplyInitialDefaults(SignController sign) {
+		if (sign.IsTextDecal) {
+			sign.FrontFace.Text = "TEXT";
+		} else if (sign.IsIconDecal) {
+			sign.FrontFace.IconKey = IconRegistry.IsoW001Key;
+			sign.DecalAspect = SignDecalAspect.Ratio1x1;
+		} else if (sign.IsIconArrowDecal) {
+			sign.FrontFace.IconKey = IconRegistry.IsoW001Key;
+			sign.FrontFace.Text = "CAUTION";
+			sign.FrontFace.Arrow = ArrowDirection.None;
+		}
+	}
+
+	/// <summary>Returns the painted or phosphor ink colour for a transparent flush-mounted sign decal.</summary>
+	internal static Color ResolveInkColor(SignController sign) {
+		if (sign.PrimaryPhosphor != PhosphorColorId.None) {
+			return PhosphorPalette.GetDaylightColor(sign.PrimaryPhosphor);
+		}
+		int swatchIdx = PrefabTextureHelper.GetCustomColorIndex(sign.OwnerStructure);
+		if (swatchIdx >= 0 && GameManager.IsValidColor(swatchIdx)) {
+			ColorSwatch swatch = GameManager.GetColorSwatch(swatchIdx);
+			if (swatch != null) return swatch.Color;
+		}
+		return new Color(0.96f, 0.97f, 0.98f, 1f);
+	}
+
+	/// <summary>Resizes a flush-mounted sign decal's quad transform and selection collider to match scale and aspect ratio.</summary>
+	internal static void UpdateDimensions(SignController sign) {
+		if (sign == null || !sign.IsDecal) return;
+		float scale = SignSerialization.ClampDecalScale(sign.DecalScale);
+		sign.DecalScale = scale;
+		SignDecalAspect aspect = sign.IsIconDecal ? SignDecalAspect.Ratio1x1 : sign.DecalAspect;
+		sign.DecalAspect = aspect;
+
+		float height = SignController.BaseDecalHeight * scale;
+		float width = height * GetAspectWidthFactor(aspect);
+		float centerX = aspect == SignDecalAspect.Ratio1x2 ? sign.DecalOffset1x2X : 0f;
+
+		Transform quad = sign.FrontFaceRenderer != null
+			? sign.FrontFaceRenderer.transform
+			: sign.transform.Find("FlushDecalQuad");
+		if (quad != null) {
+			Vector3 pos = quad.localPosition;
+			quad.localPosition = new Vector3(centerX, pos.y, pos.z);
+			quad.localScale = new Vector3(width, height, 1f);
+		}
+
+		BoxCollider col = ComponentLookup.FindBoxCollider(sign);
+		if (col != null) {
+			Vector3 center = col.center;
+			col.center = new Vector3(centerX, center.y, center.z);
+			col.size = new Vector3(width, height, 0.02f);
+			if (sign.OwnerStructure != null) {
+				sign.OwnerStructure.Bounds = new Bounds(col.center, col.size);
+			}
+		}
 	}
 }

@@ -108,7 +108,7 @@ internal static class SignFaceRenderer {
 				primaryPhosphor: p1,
 				secondaryPhosphor: p2,
 				rotate90CW: sign.RotateFaceTexture90CW,
-				transparentBackground: isModular && p1 == Paint.PhosphorColorId.None
+				transparentBackground: UsesTransparentBackground(sign, isModular, p1)
 			);
 		} finally {
 			if (textMask != null) Object.Destroy(textMask);
@@ -117,7 +117,15 @@ internal static class SignFaceRenderer {
 		}
 	}
 
+	private static bool UsesTransparentBackground(SignController sign, bool isModular, Paint.PhosphorColorId primaryPhosphor) =>
+		sign.IsDecal || (isModular && primaryPhosphor == Paint.PhosphorColorId.None);
+
 	private static void ResolveFacePhosphors(SignController sign, bool isBackFace, out Paint.PhosphorColorId p1, out Paint.PhosphorColorId p2) {
+		if (sign.IsDecal) {
+			p1 = Paint.PhosphorColorId.None;
+			p2 = sign.PrimaryPhosphor;
+			return;
+		}
 		if (isBackFace && sign.IsFlagSign) {
 			p1 = sign.ResolveBackPrimaryPhosphor();
 			p2 = sign.ResolveBackSecondaryPhosphor();

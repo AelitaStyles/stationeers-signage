@@ -31,7 +31,7 @@ public static class HazardBorderPatches {
 		if (__instance == null || attack.SourceItem == null) return true;
 
 		SignController sign = __instance.GetComponent<SignController>();
-		if (sign == null || sign.IsPictureSign) return true;
+		if (!CanAcceptTapeBorder(sign)) return true;
 
 		SignBorderStyle requestedStyle = ResolveRequestedStyle(attack.SourceItem);
 		bool isCrowbar = attack.SourceItem is Crowbar;
@@ -48,6 +48,9 @@ public static class HazardBorderPatches {
 		return false;
 #pragma warning restore Harmony003
 	}
+
+	private static bool CanAcceptTapeBorder(SignController sign) =>
+		sign != null && !sign.IsPictureSign && !sign.IsDecal;
 
 	private static SignBorderStyle ResolveRequestedStyle(DynamicThing sourceItem) {
 		TapeRoll roll = sourceItem.GetComponent<TapeRoll>();

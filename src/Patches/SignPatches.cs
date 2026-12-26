@@ -179,7 +179,7 @@ public static class SignPatches {
 		SignController controller = owner.GetComponent<SignController>();
 		if (controller == null) return;
 
-		if (!controller.IsIconSign && !controller.IsFlagSign && !controller.IsPictureSign && !controller.IsStationSign && !controller.IsStripLabel) {
+		if (!controller.IsIconSign && !controller.IsFlagSign && !controller.IsPictureSign && !controller.IsStationSign && !controller.IsStripLabel && !controller.IsDecal) {
 			controller.FrontFace.Text = owner.DisplayName ?? string.Empty;
 		}
 		controller.RefreshVisuals();
@@ -194,7 +194,7 @@ public static class SignPatches {
 		if (savedData is SignSaveData data) {
 			SignSerialization.ReadFromSaveData(controller, data);
 			controller.RefreshVisuals();
-		} else if (!controller.IsIconSign && !controller.IsFlagSign && !controller.IsPictureSign && !controller.IsStationSign) {
+		} else if (!controller.IsIconSign && !controller.IsFlagSign && !controller.IsPictureSign && !controller.IsStationSign && !controller.IsDecal) {
 			controller.FrontFace.Text = device.DisplayName ?? string.Empty;
 			controller.RefreshVisuals();
 		}

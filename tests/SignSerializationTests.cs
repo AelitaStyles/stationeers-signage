@@ -510,4 +510,145 @@ public sealed class SignSerializationTests {
 		Assert.False(SignSerialization.IsPictureFaceUnchanged(builtinFace, (byte)PictureSourceKind.Builtin, 5, string.Empty));
 		Assert.False(SignSerialization.IsPictureFaceUnchanged(builtinFace, (byte)PictureSourceKind.CustomBlob, 0, hashA));
 	}
+
+	[Theory]
+	[InlineData(float.NaN, 1f)]
+	[InlineData(float.PositiveInfinity, 1f)]
+	[InlineData(float.NegativeInfinity, 1f)]
+	[InlineData(0f, 1f)]
+	[InlineData(-2f, 1f)]
+	[InlineData(0.1f, 0.25f)]
+	[InlineData(2.5f, 2.5f)]
+	[InlineData(6.0f, 6.0f)]
+	[InlineData(9.5f, 6.0f)]
+	public void ClampDecalScale_EnforcesValidRangeUpTo6x(float raw, float expected) {
+		Assert.Equal(expected, SignSerialization.ClampDecalScale(raw));
+	}
+
+	[Fact]
+	public void DecalScale_RoundTripsOnDecalsAndResetsOnNonDecals() {
+		SignController decal = new() {
+			LayoutMode = SignLayoutMode.TextDecal,
+			DecalScale = 5.5f,
+			FrontFace = new SignFaceState { Enabled = true, Text = "HANGAR 01" }
+		};
+		SignSaveData data = new();
+		SignSerialization.WriteToSaveData(decal, data);
+		Assert.Equal(5.5f, data.DecalScale);
+
+		SignController restoredDecal = new() { LayoutMode = SignLayoutMode.TextDecal };
+		SignSerialization.ReadFromSaveData(restoredDecal, data);
+		Assert.Equal(5.5f, restoredDecal.DecalScale);
+
+		SignController nonDecal = new() { LayoutMode = SignLayoutMode.Text2x1 };
+		SignSerialization.ReadFromSaveData(nonDecal, data);
+		Assert.Equal(1f, nonDecal.DecalScale);
+	}
+
+	[Fact]
+	public void ApplyClientMessage_TextDecal_StripsExtrasClampsScaleAndRejectsBlank() {
+		SignController decal = new() {
+			LayoutMode = SignLayoutMode.TextDecal,
+			FrontFace = new SignFaceState { Enabled = true, Text = "TEXT" }
+		};
+		SignConfigMessage msg = SignSerialization.CreateMessage(decal);
+		msg.FrontText = "SECTOR 7G";
+		msg.FrontIconKey = IconRegistry.ToKey(SignIconId.Airlock);
+		msg.FrontArrow = (int)ArrowDirection.Right;
+		msg.FrontBadgeColor = 4;
+		msg.FrontBadgeCode = "X";
+		msg.FrontBorderStyle = (byte)SignBorderStyle.Hazard;
+		msg.DecalScale = 10f;
+
+		Assert.True(SignSerialization.ApplyClientMessage(decal, msg));
+		Assert.Equal("SECTOR 7G", decal.FrontFace.Text);
+		Assert.Equal(string.Empty, decal.FrontFace.IconKey);
+		Assert.Equal(ArrowDirection.None, decal.FrontFace.Arrow);
+		Assert.Equal(-1, decal.FrontFace.BadgeColorIndex);
+		Assert.Equal(string.Empty, decal.FrontFace.BadgeCode);
+		Assert.Equal(SignBorderStyle.None, decal.FrontFace.BorderStyle);
+		Assert.Equal(6.0f, decal.DecalScale);
+
+		// Blank text decal update is rejected so the decal never turns invisible
+		msg.FrontText = "   ";
+		Assert.False(SignSerialization.ApplyClientMessage(decal, msg));
+		Assert.Equal("SECTOR 7G", decal.FrontFace.Text);
+	}
+
+	[Fact]
+	public void ApplyClientMessage_IconArrowDecal_AcceptsIconTextArrowAndRejectsCompletelyEmpty() {
+		SignController decal = new() {
+			LayoutMode = SignLayoutMode.IconArrowDecal,
+			FrontFace = new SignFaceState { Enabled = true, IconKey = IconRegistry.ToKey(SignIconId.IsoW001), Text = "CAUTION" }
+		};
+		SignConfigMessage msg = SignSerialization.CreateMessage(decal);
+		msg.FrontIconKey = IconRegistry.ToKey(SignIconId.Airlock);
+		msg.FrontText = "EVA";
+		msg.FrontArrow = (int)ArrowDirection.Left;
+		msg.DecalScale = 4.5f;
+
+		Assert.True(SignSerialization.ApplyClientMessage(decal, msg));
+		Assert.Equal(IconRegistry.ToKey(SignIconId.Airlock), decal.FrontFace.IconKey);
+		Assert.Equal("EVA", decal.FrontFace.Text);
+		Assert.Equal(ArrowDirection.Left, decal.FrontFace.Arrow);
+		Assert.Equal(4.5f, decal.DecalScale);
+
+		msg.FrontIconKey = string.Empty;
+		msg.FrontText = string.Empty;
+		msg.FrontArrow = (int)ArrowDirection.None;
+		msg.FrontBadgeColor = -1;
+		Assert.False(SignSerialization.ApplyClientMessage(decal, msg));
+	}
+
+	[Fact]
+	public void DecalAspect_RoundTripsAndSanitisesAcrossSaveAndClientMessage() {
+		SignController banner = new() {
+			LayoutMode = SignLayoutMode.TextDecal,
+			DecalScale = 2.0f,
+			DecalAspect = SignDecalAspect.Ratio1x3,
+			FrontFace = new SignFaceState { Enabled = true, Text = "HYDROPONICS" }
+		};
+		SignSaveData data = new();
+		SignSerialization.WriteToSaveData(banner, data);
+		Assert.Equal((int)SignDecalAspect.Ratio1x3, data.DecalAspect);
+
+		SignController restored = new() { LayoutMode = SignLayoutMode.TextDecal };
+		SignSerialization.ReadFromSaveData(restored, data);
+		Assert.Equal(SignDecalAspect.Ratio1x3, restored.DecalAspect);
+
+		// Legacy save with default -1 falls back to layout default (1x2 for TextDecal, 1x1 for IconDecal)
+		SignSaveData legacy = new() { BadgePaletteVersion = 1 };
+		SignController legacyText = new() { LayoutMode = SignLayoutMode.TextDecal };
+		SignController legacyIcon = new() { LayoutMode = SignLayoutMode.IconDecal };
+		SignSerialization.ReadFromSaveData(legacyText, legacy);
+		SignSerialization.ReadFromSaveData(legacyIcon, legacy);
+		Assert.Equal(SignDecalAspect.Ratio1x2, legacyText.DecalAspect);
+		Assert.Equal(SignDecalAspect.Ratio1x1, legacyIcon.DecalAspect);
+	}
+
+	[Fact]
+	public void ApplyClientMessage_IconDecal_StripsTextAndArrowAndForces1x1() {
+		SignController decal = new() {
+			LayoutMode = SignLayoutMode.IconDecal,
+			DecalAspect = SignDecalAspect.Ratio1x1,
+			FrontFace = new SignFaceState { Enabled = true, IconKey = IconRegistry.ToKey(SignIconId.IsoW001) }
+		};
+		SignConfigMessage msg = SignSerialization.CreateMessage(decal);
+		msg.FrontIconKey = IconRegistry.ToKey(SignIconId.Airlock);
+		msg.FrontText = "SPOOFED";
+		msg.FrontArrow = (int)ArrowDirection.Left;
+		msg.DecalAspect = (byte)SignDecalAspect.Ratio1x3;
+		msg.DecalScale = 3.5f;
+
+		Assert.True(SignSerialization.ApplyClientMessage(decal, msg));
+		Assert.Equal(IconRegistry.ToKey(SignIconId.Airlock), decal.FrontFace.IconKey);
+		Assert.Equal(string.Empty, decal.FrontFace.Text);
+		Assert.Equal(ArrowDirection.None, decal.FrontFace.Arrow);
+		Assert.Equal(SignDecalAspect.Ratio1x1, decal.DecalAspect);
+		Assert.Equal(3.5f, decal.DecalScale);
+
+		msg.FrontIconKey = string.Empty;
+		msg.FrontBadgeColor = -1;
+		Assert.False(SignSerialization.ApplyClientMessage(decal, msg));
+	}
 }

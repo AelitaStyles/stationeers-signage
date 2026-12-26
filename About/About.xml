@@ -6,14 +6,14 @@
 	<ModID />
 	<Name>Signage</Name>
 	<Author>Snowy</Author>
-	<Version>2.3.4</Version>
+	<Version>2.4.0</Version>
 	<Description>[h1]Signage[/h1]
 
 		Expands Stationeers signs and labels, and adds Console circuitboards, floor/wall tape, glow-in-the-dark spray paint, picture frames, and wall decals.
 
 		[h2]Features[/h2]
 		[list]
-		[*][b]Expanded Sign Kits:[/b] Kit (Sign) in the Autolathe and Kit (Backlit Sign) in the Electronics Printer add Icon, Navigation, Picture, and double-sided Flag signs. Backlit signs draw 5 W with a built-in backup battery. Edit any sign with a Labeller. Flag sign front, back, and frame paint independently.
+		[*][b]Expanded Sign Kits:[/b] Kit (Sign) in the Autolathe and Kit (Backlit Sign) in the Electronics Printer add Icon, Navigation, Picture, and double-sided Flag signs, plus resizable frameless Text (1x1/1x2/1x3), Icon, and Navigation (icon + text + optional arrow) wall decals in Kit (Sign). Backlit signs draw 5 W with a built-in backup battery. Edit any sign or decal with a Labeller. Flag sign front, back, and frame paint independently.
 		[*][b]Upgraded Pipe Labels, Tank Labels &amp; Doors:[/b] Adds gas, liquid, element, and alloy icons, directional arrows, and painting to pipe labels, standalone curved Tank Labels in the Hydraulic Pipe Bender that hug Small and Big cylindrical tanks, independent front/back text and icons on doors, and subtle Hazard Tape stripes on doors and hatches.
 		[*][b]Tape Borders:[/b] Apply Hazard Tape (striped) or Marking Tape (solid) to any sign or label for a border in its foreground colour. Remove with a Crowbar or the same tape.
 		[*][b]Console Circuitboards:[/b] Craftable in the Electronics Printer:
@@ -49,6 +49,13 @@
 		[b]AI Disclosure:[/b] Designed and tested by me with human-made assets; AI is only used for C# coding assistance and every line is reviewed. If it breaks, yell at me and I'll fix it.
 	</Description>
 	<ChangeLog>
+		[h3]Version 2.4.0:[/h3]
+		[list]
+		[*]Added frameless Text, Icon, and Navigation (icon + text + optional arrow) wall decals to Kit (Sign), with paint and phosphor glow support
+		[*]Added a 1x1, 1x2, and 1x3 aspect ratio selector for Text and Navigation decals
+		[*]Increased maximum decal scale to 6.0x across all Picture and Sign decals
+		[/list]
+
 		[h3]Version 2.3.3:[/h3]
 		[list]
 		[*]Fixed 1x1 and square Modular Consoles label plates only allowing icons and hiding text and arrow controls

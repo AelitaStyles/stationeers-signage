@@ -20,6 +20,38 @@ public static class SignSerialization {
 	private const int MaxBadgeCodeLength = 64;
 	private const int MaxColorIndex = 64;
 
+	/// <summary>Minimum allowed scale multiplier for flush-mounted sign decals.</summary>
+	public const float MinDecalScale = 0.25f;
+
+	/// <summary>Maximum allowed scale multiplier for flush-mounted sign decals.</summary>
+	public const float MaxDecalScale = 6.0f;
+
+	/// <summary>Clamps a raw serialised or network sign decal scale to a safe positive range (defaulting to 1.0).</summary>
+	public static float ClampDecalScale(float raw) =>
+		(!float.IsNaN(raw) && !float.IsInfinity(raw) && raw > 0f)
+			? UnityEngine.Mathf.Clamp(raw, MinDecalScale, MaxDecalScale)
+			: 1f;
+
+	/// <summary>Returns the default aspect ratio preset for <paramref name="sign"/>.</summary>
+	public static SignDecalAspect DefaultDecalAspect(SignController sign) =>
+		sign != null && sign.IsIconDecal ? SignDecalAspect.Ratio1x1 : SignDecalAspect.Ratio1x2;
+
+	/// <summary>Validates and clamps a raw decal aspect value for <paramref name="sign"/>.</summary>
+	public static SignDecalAspect SanitizeDecalAspect(SignController sign, int raw) {
+		if (sign == null || !sign.IsDecal) return SignDecalAspect.Ratio1x2;
+		if (sign.IsIconDecal) return SignDecalAspect.Ratio1x1;
+		return raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(SignDecalAspect), (byte)raw)
+			? (SignDecalAspect)raw
+			: DefaultDecalAspect(sign);
+	}
+
+	/// <summary>Returns <c>true</c> when <paramref name="face"/> contains at least one visible element.</summary>
+	public static bool HasVisibleFaceContent(SignFaceState face) =>
+		!string.IsNullOrWhiteSpace(face.Text)
+		|| face.HasIcon
+		|| face.HasLineBadge
+		|| face.Arrow != ArrowDirection.None;
+
 	/// <summary>
 	/// Copies a sign's state into XML save data.
 	/// </summary>
@@ -70,6 +102,8 @@ public static class SignSerialization {
 		data.BackPictureSource = (int)sign.BackPicture.Source;
 		data.BackPictureIndex = sign.BackPicture.BuiltinIndex;
 		data.BackPictureHash = sign.BackPicture.ImageHash ?? string.Empty;
+		data.DecalScale = sign.IsDecal ? ClampDecalScale(sign.DecalScale) : 1f;
+		data.DecalAspect = sign.IsDecal ? (int)SanitizeDecalAspect(sign, (int)sign.DecalAspect) : -1;
 		data.BadgePaletteVersion = 1;
 	}
 
@@ -124,6 +158,8 @@ public static class SignSerialization {
 
 		sign.FrontPicture = SanitizePictureFace(data.FrontPictureSource, data.FrontPictureIndex, data.FrontPictureHash);
 		sign.BackPicture = SanitizePictureFace(data.BackPictureSource, data.BackPictureIndex, data.BackPictureHash);
+		sign.DecalScale = sign.IsDecal ? ClampDecalScale(data.DecalScale) : 1f;
+		sign.DecalAspect = SanitizeDecalAspect(sign, data.DecalAspect);
 	}
 
 	/// <summary>
@@ -147,6 +183,8 @@ public static class SignSerialization {
 		writer.WriteByte((byte)sign.BackPicture.Source);
 		writer.WriteInt32(sign.BackPicture.BuiltinIndex);
 		writer.WriteString(sign.BackPicture.ImageHash ?? string.Empty);
+		writer.WriteSingle(sign.IsDecal ? ClampDecalScale(sign.DecalScale) : 1f);
+		writer.WriteByte((byte)SanitizeDecalAspect(sign, (int)sign.DecalAspect));
 	}
 
 	/// <summary>
@@ -170,6 +208,10 @@ public static class SignSerialization {
 		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
 		sign.FrontPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString());
 		sign.BackPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString());
+		float rawScale = reader.ReadSingle();
+		byte rawAspect = reader.ReadByte();
+		sign.DecalScale = sign.IsDecal ? ClampDecalScale(rawScale) : 1f;
+		sign.DecalAspect = SanitizeDecalAspect(sign, rawAspect);
 	}
 
 	/// <summary>
@@ -194,6 +236,8 @@ public static class SignSerialization {
 		reader.ReadByte();
 		reader.ReadInt32();
 		reader.ReadString();
+		reader.ReadSingle();
+		reader.ReadByte();
 	}
 
 	/// <summary>
@@ -228,7 +272,9 @@ public static class SignSerialization {
 		FrontPictureHash = sign.FrontPicture.ImageHash ?? string.Empty,
 		BackPictureSource = (byte)sign.BackPicture.Source,
 		BackPictureIndex = sign.BackPicture.BuiltinIndex,
-		BackPictureHash = sign.BackPicture.ImageHash ?? string.Empty
+		BackPictureHash = sign.BackPicture.ImageHash ?? string.Empty,
+		DecalScale = sign.IsDecal ? ClampDecalScale(sign.DecalScale) : 1f,
+		DecalAspect = (byte)SanitizeDecalAspect(sign, (int)sign.DecalAspect)
 	};
 
 	/// <summary>
@@ -266,6 +312,8 @@ public static class SignSerialization {
 		sign.BackSecondaryColorIndex = SanitizeColorIndex(msg.BackSecondaryColorIndex, SignController.InheritColorIndex);
 		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(msg.BackPrimaryPhosphor);
 		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(msg.BackSecondaryPhosphor);
+		sign.DecalScale = sign.IsDecal ? ClampDecalScale(msg.DecalScale) : 1f;
+		sign.DecalAspect = SanitizeDecalAspect(sign, msg.DecalAspect);
 		sign.ApplyConfig(front, back, SanitizeColorIndex(msg.SecondaryColorIndex, -1), broadcast: false);
 	}
 
@@ -286,15 +334,10 @@ public static class SignSerialization {
 			return false;
 		}
 
-		SignFaceState front = SanitizeFace(
-			!sign.IsFlagSign || msg.FrontEnabled,
-			msg.FrontIconKey,
-			msg.FrontArrow,
-			msg.FrontText,
-			msg.FrontBadgeColor,
-			msg.FrontBadgeCode,
-			(int)sign.FrontFace.BorderStyle
-		);
+		SignFaceState front = SanitizeClientFrontFace(sign, msg);
+		if (sign.IsDecal && !HasVisibleFaceContent(front)) {
+			return false;
+		}
 		SignFaceState back = sign.IsFlagSign
 			? SanitizeFace(
 				msg.BackEnabled,
@@ -306,8 +349,29 @@ public static class SignSerialization {
 				(int)sign.BackFace.BorderStyle)
 			: sign.BackFace;
 
+		sign.DecalScale = sign.IsDecal ? ClampDecalScale(msg.DecalScale) : 1f;
+		sign.DecalAspect = SanitizeDecalAspect(sign, msg.DecalAspect);
 		sign.ApplyConfig(front, back, sign.SecondaryColorIndex, broadcast: false);
 		return true;
+	}
+
+	private static SignFaceState SanitizeClientFrontFace(SignController sign, SignConfigMessage msg) {
+		if (sign.IsTextDecal) {
+			return SanitizeFace(true, string.Empty, (int)ArrowDirection.None, msg.FrontText, -1, string.Empty, (int)SignBorderStyle.None);
+		}
+		if (sign.IsIconDecal) {
+			return SanitizeFace(true, msg.FrontIconKey, (int)ArrowDirection.None, string.Empty, msg.FrontBadgeColor, msg.FrontBadgeCode, (int)SignBorderStyle.None);
+		}
+		int borderStyle = sign.IsDecal ? (int)SignBorderStyle.None : (int)sign.FrontFace.BorderStyle;
+		return SanitizeFace(
+			!sign.IsFlagSign || msg.FrontEnabled,
+			msg.FrontIconKey,
+			msg.FrontArrow,
+			msg.FrontText,
+			msg.FrontBadgeColor,
+			msg.FrontBadgeCode,
+			borderStyle
+		);
 	}
 
 	private static void ApplyClientPictureMessage(SignController sign, SignConfigMessage msg) {
@@ -319,7 +383,7 @@ public static class SignSerialization {
 	}
 
 	private static bool CanClientEditFaces(SignController sign) =>
-		sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel;
+		sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel || sign.IsDecal;
 
 	/// <summary>
 	/// Returns <c>true</c> when an incoming picture face matches <paramref name="current"/>,
@@ -339,7 +403,12 @@ public static class SignSerialization {
 	/// Returns <c>true</c> when two <see cref="SignConfigMessage"/> snapshots carry identical fields.
 	/// </summary>
 	public static bool MessagesEqual(SignConfigMessage a, SignConfigMessage b) =>
-		FrontFaceEqual(a, b) && BackFaceEqual(a, b) && PaintsEqual(a, b) && PicturesEqual(a, b);
+		FrontFaceEqual(a, b)
+		&& BackFaceEqual(a, b)
+		&& PaintsEqual(a, b)
+		&& PicturesEqual(a, b)
+		&& Math.Abs(a.DecalScale - b.DecalScale) <= 0.0001f
+		&& a.DecalAspect == b.DecalAspect;
 
 	private static bool FrontFaceEqual(SignConfigMessage a, SignConfigMessage b) =>
 		a.FrontEnabled == b.FrontEnabled

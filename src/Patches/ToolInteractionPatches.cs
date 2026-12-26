@@ -95,7 +95,7 @@ public static class ToolInteractionPatches {
 			PicturePickerUI.OpenForSign(sign, backFace);
 			return;
 		}
-		if (sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel) {
+		if (sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel || sign.IsDecal) {
 			SignPickerUI.Open(sign, backFace);
 			return;
 		}

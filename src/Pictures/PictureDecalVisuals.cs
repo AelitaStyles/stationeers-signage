@@ -16,7 +16,7 @@ namespace Signage.Pictures;
 internal static class PictureDecalVisuals {
 	public const float BaseDecalSize = 1.0f;
 	public const float MinDecalScale = 0.25f;
-	public const float MaxDecalScale = 4.0f;
+	public const float MaxDecalScale = 6.0f;
 
 	/// <summary>
 	/// Clamps a raw serialised or network decal scale to a safe positive range (defaulting to 1.0).

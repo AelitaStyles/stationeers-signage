@@ -56,9 +56,10 @@ internal sealed class SignVisualBuffers {
 
 	/// <summary>Renders standard text/icon/station/strip faces onto the sign's backing textures.</summary>
 	public void RenderStandardFaces(SignController sign, Action scheduleDeferredRefresh) {
+		EnsureStandardFaceTextures(sign);
 		BindLiveMaterials(sign, normalizeNew: false);
-		Color frontBg = SignRuntime.ResolveBackgroundColor(sign, isBackFace: false);
-		Color? frontFg = SignRuntime.ResolveForegroundOverrideColor(sign, isBackFace: false);
+		Color frontBg = sign.IsDecal ? Color.clear : SignRuntime.ResolveBackgroundColor(sign, isBackFace: false);
+		Color? frontFg = sign.IsDecal ? SignDecalRuntime.ResolveInkColor(sign) : SignRuntime.ResolveForegroundOverrideColor(sign, isBackFace: false);
 		bool isGlow = sign.IsPhotoluminescent;
 
 		EnsureEmissionTextures(sign, isGlow);
@@ -167,6 +168,7 @@ internal sealed class SignVisualBuffers {
 	}
 
 	private static bool HasLargePhosphorFill(SignController sign) {
+		if (sign.IsDecal) return false;
 		if (sign.PrimaryPhosphor != PhosphorColorId.None || sign.IsStationSign) return true;
 		if (sign.IsFlagSign && sign.ResolveBackPrimaryPhosphor() != PhosphorColorId.None) return true;
 		return (sign.FrontFace.Enabled && sign.FrontFace.HasLineBadge)
@@ -182,7 +184,7 @@ internal sealed class SignVisualBuffers {
 			ref _frontMaterial,
 			ref _boundFrontPictureSource,
 			_frontTexture,
-			normalizeNew: normalizeNew && !sign.IsModularLabel
+			normalizeNew: normalizeNew && !sign.IsModularLabel && !sign.IsDecal
 		);
 		SignSurfaceResolver.SyncOwnerSignMaterial(sign.Owner, _frontMaterial);
 
@@ -198,10 +200,23 @@ internal sealed class SignVisualBuffers {
 		}
 	}
 
+	private void EnsureStandardFaceTextures(SignController sign) {
+		(int w, int h) = SignSurfaceResolver.GetCanvasSize(sign);
+		if (_frontTexture != null && _frontTexture.width == w && _frontTexture.height == h) return;
+
+		DestroyAndClear(ref _frontTexture);
+		DestroyAndClear(ref _frontEmissionTexture);
+		_frontTexture = CreateSignTexture(w, h);
+		if (_frontMaterial != null) _frontMaterial.mainTexture = _frontTexture;
+	}
+
 	private void EnsureEmissionTextures(SignController sign, bool isGlow) {
 		if (isGlow) {
 			(int w, int h) = SignSurfaceResolver.GetCanvasSize(sign);
-			if (_frontTexture != null && _frontEmissionTexture == null) _frontEmissionTexture = CreateSignTexture(w, h);
+			if (_frontTexture != null && (_frontEmissionTexture == null || _frontEmissionTexture.width != w || _frontEmissionTexture.height != h)) {
+				DestroyAndClear(ref _frontEmissionTexture);
+				_frontEmissionTexture = CreateSignTexture(w, h);
+			}
 			if (sign.IsFlagSign && _backTexture != null && _backEmissionTexture == null) _backEmissionTexture = CreateSignTexture(w, h);
 			return;
 		}

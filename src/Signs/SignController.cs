@@ -37,6 +37,21 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	/// <summary>Sentinel colour index meaning "inherit from the front face / owner Thing.CustomColor".</summary>
 	public const int InheritColorIndex = -2;
 
+	/// <summary>Base world-space width of a flush-mounted sign decal at 1.0x scale.</summary>
+	public const float BaseDecalWidth = 1.0f;
+
+	/// <summary>Base world-space height of a flush-mounted sign decal at 1.0x scale.</summary>
+	public const float BaseDecalHeight = 0.5f;
+
+	/// <summary>Scale multiplier for flush-mounted sign decals (0.25x to 6.0x).</summary>
+	public float DecalScale = 1f;
+
+	/// <summary>Aspect ratio preset for flush-mounted sign decals (1x1, 1x2, or 1x3).</summary>
+	public SignDecalAspect DecalAspect = SignDecalAspect.Ratio1x2;
+
+	/// <summary>Horizontal local offset applied to 1x2 decals so they span two SmallGrid cells cleanly.</summary>
+	public float DecalOffset1x2X;
+
 	/// <summary>
 	/// Optional foreground paint swatch set via Sprayer MkII (-1 = auto contrast).
 	/// </summary>
@@ -89,10 +104,20 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		set => _lastLedStateRaw = value.HasValue ? (int)value.Value : -1;
 	}
 
-	public bool IsWide => LayoutMode is SignLayoutMode.Text2x1 or SignLayoutMode.IconArrow2x1 or SignLayoutMode.Picture2x1 or SignLayoutMode.Station2x1 or SignLayoutMode.StripLabel;
+	public bool IsWide => LayoutMode is SignLayoutMode.Text2x1
+		or SignLayoutMode.IconArrow2x1
+		or SignLayoutMode.Picture2x1
+		or SignLayoutMode.Station2x1
+		or SignLayoutMode.StripLabel
+		or SignLayoutMode.TextDecal
+		or SignLayoutMode.IconArrowDecal;
 	public bool IsStripLabel => LayoutMode == SignLayoutMode.StripLabel;
 	public bool IsModularLabel => SignRuntime.IsModularLabel(OwnerStructure);
 	public bool IsIconSign => LayoutMode is SignLayoutMode.Icon1x1 or SignLayoutMode.IconArrow2x1;
+	public bool IsTextDecal => LayoutMode == SignLayoutMode.TextDecal;
+	public bool IsIconArrowDecal => LayoutMode == SignLayoutMode.IconArrowDecal;
+	public bool IsIconDecal => LayoutMode == SignLayoutMode.IconDecal;
+	public bool IsDecal => LayoutMode is SignLayoutMode.TextDecal or SignLayoutMode.IconArrowDecal or SignLayoutMode.IconDecal;
 	public bool IsPictureSign => LayoutMode is SignLayoutMode.Picture1x1 or SignLayoutMode.Picture2x1;
 	public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
 	public bool IsFlagSign => MountMode == SignMountMode.Flag;
@@ -148,13 +173,23 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		}
 
 		_phosphor.SyncRegistration(this);
+		UpdateDecalDimensions();
 		RefreshVisuals();
+	}
+
+	/// <summary>
+	/// Resizes the flush decal quad and selection collider to match <see cref="DecalScale"/>.
+	/// </summary>
+	public void UpdateDecalDimensions() {
+		if (!IsDecal) return;
+		SignRuntime.UpdateDecalDimensions(this);
 	}
 
 	/// <summary>
 	/// Re-renders sign faces, updates casing atlas &amp; LED state, and synchronises emission.
 	/// </summary>
 	public void RefreshVisuals() {
+		UpdateDecalDimensions();
 		if (GameManager.IsBatchMode || OwnerStructure == null) return;
 		if (!SignRuntime.IsWorldRunning()) {
 			ScheduleDeferredRefresh();

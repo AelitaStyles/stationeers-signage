@@ -157,6 +157,9 @@ public static class SignTextureCompositor {
 		Color32[] pixels = new Color32[ctx.Width * ctx.Height];
 		if (!transparentBackground) {
 			PixelDrawing.Fill(pixels, new Color(bgColor.r, bgColor.g, bgColor.b, 1f));
+		} else {
+			// Seed transparent RGB with ink colour so GPU bilinear filtering near alpha-cutout edges never dark-fringes.
+			PixelDrawing.Fill(pixels, new Color(fgColor.r, fgColor.g, fgColor.b, 0f));
 		}
 
 		if (ctx.Face.Enabled) {

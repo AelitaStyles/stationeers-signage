@@ -51,6 +51,7 @@ public static class PrefabRegistry {
 			CableLabelsCompat.TryInstall(SignagePlugin.HarmonyInstance);
 			ModularConsoleCompat.TryInstall(SignagePlugin.HarmonyInstance);
 			SignPrefabBuilder.BuildAll();
+			SignDecalPrefabBuilder.BuildAll();
 			TankLabelPrefabBuilder.BuildAll();
 			TapePrefabBuilder.BuildAll();
 			PhosphorCanPrefabBuilder.BuildAll();

@@ -375,6 +375,8 @@ namespace Signage.Networking.Messages {
 		public byte BackPictureSource;
 		public int BackPictureIndex;
 		public string BackPictureHash;
+		public float DecalScale = 1f;
+		public byte DecalAspect = (byte)Signs.SignDecalAspect.Ratio1x2;
 	}
 }
 
@@ -393,9 +395,15 @@ namespace Signage.Signs {
 		public SignLayoutMode LayoutMode = SignLayoutMode.Text1x1;
 		public bool IsFlagSign => MountMode == SignMountMode.Flag;
 		public bool IsIconSign => LayoutMode is SignLayoutMode.Icon1x1 or SignLayoutMode.IconArrow2x1;
+		public bool IsTextDecal => LayoutMode == SignLayoutMode.TextDecal;
+		public bool IsIconArrowDecal => LayoutMode == SignLayoutMode.IconArrowDecal;
+		public bool IsIconDecal => LayoutMode == SignLayoutMode.IconDecal;
+		public bool IsDecal => LayoutMode is SignLayoutMode.TextDecal or SignLayoutMode.IconArrowDecal or SignLayoutMode.IconDecal;
 		public bool IsPictureSign => LayoutMode is SignLayoutMode.Picture1x1 or SignLayoutMode.Picture2x1;
 		public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
 		public bool IsStripLabel => LayoutMode == SignLayoutMode.StripLabel;
+		public float DecalScale = 1f;
+		public SignDecalAspect DecalAspect = SignDecalAspect.Ratio1x2;
 
 		public Structure OwnerStructure = new();
 		public SignFaceState FrontFace = SignFaceState.Blank;

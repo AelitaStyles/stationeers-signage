@@ -46,6 +46,8 @@ public sealed class SignConfigMessage : INetworkMessage {
 	public byte BackPictureSource { get; set; }
 	public int BackPictureIndex { get; set; }
 	public string BackPictureHash { get; set; }
+	public float DecalScale { get; set; } = 1f;
+	public byte DecalAspect { get; set; } = (byte)SignDecalAspect.Ratio1x2;
 
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
@@ -78,6 +80,8 @@ public sealed class SignConfigMessage : INetworkMessage {
 		writer.WriteByte(BackPictureSource);
 		writer.WriteInt32(BackPictureIndex);
 		writer.WriteString(BackPictureHash ?? string.Empty);
+		writer.WriteSingle(DecalScale > 0f ? DecalScale : 1f);
+		writer.WriteByte(DecalAspect);
 	}
 
 	/// <inheritdoc />
@@ -111,6 +115,8 @@ public sealed class SignConfigMessage : INetworkMessage {
 		BackPictureSource = reader.ReadByte();
 		BackPictureIndex = reader.ReadInt32();
 		BackPictureHash = reader.ReadString() ?? string.Empty;
+		DecalScale = reader.ReadSingle();
+		DecalAspect = reader.ReadByte();
 	}
 
 	/// <inheritdoc />

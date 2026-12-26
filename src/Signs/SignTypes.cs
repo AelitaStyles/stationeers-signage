@@ -19,7 +19,19 @@ public enum SignLayoutMode {
 	Picture1x1 = 4,
 	Picture2x1 = 5,
 	Station2x1 = 6,
-	StripLabel = 7
+	StripLabel = 7,
+	TextDecal = 8,
+	IconArrowDecal = 9,
+	IconDecal = 10
+}
+
+/// <summary>
+/// Aspect ratio preset (height x width) for flush-mounted sign decals.
+/// </summary>
+public enum SignDecalAspect : byte {
+	Ratio1x1 = 0,
+	Ratio1x2 = 1,
+	Ratio1x3 = 2
 }
 
 /// <summary>

@@ -140,4 +140,12 @@ public class SignSaveData : StructureSaveData {
 	/// <summary>Optional independent back-face secondary photoluminescent paint variant.</summary>
 	[XmlElement]
 	public int BackSecondaryPhosphor { get; set; }
+
+	/// <summary>Optional scale multiplier for flush-mounted sign decals (0.25 to 6.0; 1.0 default).</summary>
+	[XmlElement]
+	public float DecalScale { get; set; } = 1f;
+
+	/// <summary>Optional aspect ratio preset for flush-mounted sign decals (-1 = layout default).</summary>
+	[XmlElement]
+	public int DecalAspect { get; set; } = -1;
 }

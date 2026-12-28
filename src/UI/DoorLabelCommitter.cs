@@ -17,6 +17,10 @@ namespace Signage.UI;
 /// and determines which side of a door the player camera is facing.
 /// </summary>
 internal static class DoorLabelCommitter {
+	/// <summary>Returns the initial front text for editing, preferring stored Markdown over <c>DisplayName</c>.</summary>
+	public static string ResolveInitialFront(Door door, DoorLabelState state) =>
+		!string.IsNullOrEmpty(state.Front) ? state.Front : (door.DisplayName ?? string.Empty);
+
 	/// <summary>Applies the edited front/back text and icon settings to <paramref name="door"/>.</summary>
 	public static void Apply(
 		Door door,
@@ -35,16 +39,17 @@ internal static class DoorLabelCommitter {
 
 		// A back that matches the front is stored as empty, so it keeps following the front.
 		string fallbackName = door.SourcePrefab != null ? door.SourcePrefab.DisplayName : door.PrefabName;
-		string name = front.Length > 0 ? front : fallbackName;
+		string customName = DoorLabelFormatter.ToCustomName(front, fallbackName);
 		string backText = back == front ? string.Empty : back;
 
 		if (GameManager.RunSimulation) {
-			Thing.RenameThing(door.ReferenceId, name);
+			Thing.RenameThing(door.ReferenceId, customName);
 		} else {
-			NetworkClient.RenameThing(door.ReferenceId, name);
+			NetworkClient.RenameThing(door.ReferenceId, customName);
 		}
 
 		DoorSideLabels.Set(door, new DoorLabelState {
+			Front = front,
 			Back = backText,
 			FrontKind = frontKind,
 			BackKind = backKind,

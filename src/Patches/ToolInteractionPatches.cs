@@ -61,23 +61,29 @@ public static class ToolInteractionPatches {
 	}
 
 	[HarmonyPrefix]
+	[HarmonyPriority(Priority.High)]
 	[HarmonyPatch(typeof(Labeller), nameof(Labeller.Rename))]
-	private static bool LabellerRenamePrefix(Labeller __instance, Thing thing) {
-		bool canOpenUi = CanOpenLabellerUi(__instance);
-
-		if (thing is Structure structure && structure.TryGetComponent(out SignController sign)) {
-			if (canOpenUi) OpenSignEditor(__instance, structure, sign);
+	private static bool LabellerRenamePrefix(Labeller __instance, Thing thing, bool __runOriginal) {
+		if (!__runOriginal || ModalWindowBase.IsAnyModalOpen) {
 			return false;
 		}
+		return !TryHandleSignageRename(__instance, thing, CanOpenLabellerUi(__instance));
+	}
+
+	private static bool TryHandleSignageRename(Labeller labeller, Thing thing, bool canOpenUi) {
+		if (thing is Structure && thing.TryGetComponent(out SignController sign)) {
+			if (canOpenUi) OpenSignEditor(sign);
+			return true;
+		}
 		if (thing is Door door && DoorLabelText.IsTwoSided(door)) {
-			if (canOpenUi) DoorLabelUI.Open(door, __instance);
-			return false;
+			if (canOpenUi) DoorLabelUI.Open(door, labeller);
+			return true;
 		}
 		if (thing is PictureFrame frame) {
 			if (canOpenUi) PicturePickerUI.OpenForFrame(frame);
-			return false;
+			return true;
 		}
-		return true;
+		return false;
 	}
 
 	private static bool CanOpenLabellerUi(Labeller labeller) =>
@@ -87,7 +93,7 @@ public static class ToolInteractionPatches {
 		&& labeller.ParentSlot.Parent != null
 		&& labeller.ParentSlot.Parent.HasAuthority;
 
-	private static void OpenSignEditor(Labeller labeller, Structure structure, SignController sign) {
+	private static void OpenSignEditor(SignController sign) {
 		bool backFace = sign.IsFlagSign && Camera.main != null
 			&& sign.IsLookingAtBackFace(Camera.main.transform.position);
 
@@ -95,36 +101,24 @@ public static class ToolInteractionPatches {
 			PicturePickerUI.OpenForSign(sign, backFace);
 			return;
 		}
-		if (sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel || sign.IsDecal) {
-			SignPickerUI.Open(sign, backFace);
-			return;
-		}
-
-		PlainSignTextPrompt.Show(labeller, structure);
+		SignPickerUI.Open(sign, backFace);
 	}
 }
 
-/// <summary>Opens UIKit's multi-line text prompt modal for plain 1x1 and 1x2 text signs.</summary>
+/// <summary>Synchronises a sign structure's <c>CustomName</c> to a stripped plain-text summary.</summary>
 internal static class PlainSignTextPrompt {
-	/// <summary>Opens the multi-line text prompt modal for renaming a plain 1x1 or 1x2 text sign.</summary>
-	internal static void Show(Labeller labeller, Structure structure) {
-		TextPromptModal.Show(
-			"Sign Text",
-			structure.DisplayName ?? string.Empty,
-			submitted => {
-				if (!structure.IsAlive()) return;
-				if (GameManager.RunSimulation) {
-					Thing.RenameThing(structure.ReferenceId, submitted);
-				} else {
-					NetworkClient.RenameThing(structure.ReferenceId, submitted);
-				}
-				if (labeller.IsAlive()) {
-					labeller.PlaySound(Labeller.LabelConfirmHash);
-				}
-			},
-			placeholder: "Enter sign text...",
-			multiLine: true,
-			characterLimit: 128,
-			owner: structure);
+	/// <summary>Sets <paramref name="structure"/>'s <c>CustomName</c> to a stripped plain-text summary of <paramref name="rawText"/>.</summary>
+	internal static void RenameThingStripped(Structure structure, string rawText) {
+		if (!structure.IsAlive()) return;
+		string stripped = SignMarkdown.StripToPlainName(rawText);
+		string fallback = structure.SourcePrefab != null ? structure.SourcePrefab.DisplayName : structure.PrefabName;
+		string name = stripped.Length > 0 ? stripped : (fallback ?? string.Empty);
+		if (string.Equals(structure.DisplayName, name, System.StringComparison.Ordinal)) return;
+
+		if (GameManager.RunSimulation) {
+			Thing.RenameThing(structure.ReferenceId, name);
+		} else {
+			NetworkClient.RenameThing(structure.ReferenceId, name);
+		}
 	}
 }

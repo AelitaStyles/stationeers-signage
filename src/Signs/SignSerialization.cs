@@ -16,7 +16,8 @@ namespace Signage.Signs;
 /// state across XML save data, join-sync binary streams, and live network config messages.
 /// </summary>
 public static class SignSerialization {
-	private const int MaxTextLength = 128;
+	/// <summary>Maximum allowed character length for sign face text (raw Markdown).</summary>
+	public const int MaxTextLength = 512;
 	private const int MaxBadgeCodeLength = 64;
 	private const int MaxColorIndex = 64;
 
@@ -32,17 +33,13 @@ public static class SignSerialization {
 			? UnityEngine.Mathf.Clamp(raw, MinDecalScale, MaxDecalScale)
 			: 1f;
 
-	/// <summary>Returns the default aspect ratio preset for <paramref name="sign"/>.</summary>
-	public static SignDecalAspect DefaultDecalAspect(SignController sign) =>
-		sign != null && sign.IsIconDecal ? SignDecalAspect.Ratio1x1 : SignDecalAspect.Ratio1x2;
-
-	/// <summary>Validates and clamps a raw decal aspect value for <paramref name="sign"/>.</summary>
+	/// <summary>Returns the fixed aspect ratio preset for <paramref name="sign"/>.</summary>
 	public static SignDecalAspect SanitizeDecalAspect(SignController sign, int raw) {
+		_ = raw;
 		if (sign == null || !sign.IsDecal) return SignDecalAspect.Ratio1x2;
-		if (sign.IsIconDecal) return SignDecalAspect.Ratio1x1;
-		return raw >= 0 && raw <= byte.MaxValue && Enum.IsDefined(typeof(SignDecalAspect), (byte)raw)
-			? (SignDecalAspect)raw
-			: DefaultDecalAspect(sign);
+		return Enum.IsDefined(typeof(SignDecalAspect), sign.DecalAspect)
+			? sign.DecalAspect
+			: SignDecalAspect.Ratio1x2;
 	}
 
 	/// <summary>Returns <c>true</c> when <paramref name="face"/> contains at least one visible element.</summary>
@@ -356,12 +353,6 @@ public static class SignSerialization {
 	}
 
 	private static SignFaceState SanitizeClientFrontFace(SignController sign, SignConfigMessage msg) {
-		if (sign.IsTextDecal) {
-			return SanitizeFace(true, string.Empty, (int)ArrowDirection.None, msg.FrontText, -1, string.Empty, (int)SignBorderStyle.None);
-		}
-		if (sign.IsIconDecal) {
-			return SanitizeFace(true, msg.FrontIconKey, (int)ArrowDirection.None, string.Empty, msg.FrontBadgeColor, msg.FrontBadgeCode, (int)SignBorderStyle.None);
-		}
 		int borderStyle = sign.IsDecal ? (int)SignBorderStyle.None : (int)sign.FrontFace.BorderStyle;
 		return SanitizeFace(
 			!sign.IsFlagSign || msg.FrontEnabled,
@@ -383,7 +374,7 @@ public static class SignSerialization {
 	}
 
 	private static bool CanClientEditFaces(SignController sign) =>
-		sign.IsIconSign || sign.IsFlagSign || sign.IsStationSign || sign.IsStripLabel || sign.IsDecal;
+		!sign.IsPictureSign;
 
 	/// <summary>
 	/// Returns <c>true</c> when an incoming picture face matches <paramref name="current"/>,

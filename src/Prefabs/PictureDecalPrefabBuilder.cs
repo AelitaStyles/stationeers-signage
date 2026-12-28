@@ -197,11 +197,13 @@ internal static class PictureDecalQuadBuilder {
 
 	/// <summary>Sizes the decal prefab's selection collider and structure bounds to match the base quad.</summary>
 	internal static void ConfigureDecalBounds(PictureFrame pf, GameObject go, Vector3 localCenter) {
+		pf.SmallCollisionType = SmallGridBlock.None; // Flush surface decal; does not block wall cables, pipes, or devices
 		Vector3 colSize = new(PictureDecalVisuals.BaseDecalSize, PictureDecalVisuals.BaseDecalSize, 0.02f);
 		BoxCollider col = ComponentLookup.FindBoxCollider(go);
 		if (col != null) {
 			col.center = localCenter;
 			col.size = colSize;
+			col.isTrigger = true;
 		}
 		pf.Bounds = new Bounds(localCenter, colSize);
 	}

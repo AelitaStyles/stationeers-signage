@@ -52,6 +52,7 @@ public sealed class DoorLabelUI : ModalWindowBase {
 	private Button _backTabBtn;
 	private TMP_Dropdown _modeDropdown;
 	private TMP_InputField _textInput;
+	private MarkdownLiveInput _liveMarkdown;
 	private DoorLabelIconPicker _iconPicker;
 
 	/// <summary>Opens the editor, starting on the side of the door the player is looking at.</summary>
@@ -59,8 +60,8 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		if (door == null || UiPrimitives.IsHeadless) return;
 		EnsureInstance();
 
-		string front = door.DisplayName;
 		DoorLabelState state = DoorSideLabels.Get(door);
+		string front = DoorLabelCommitter.ResolveInitialFront(door, state);
 		string back = state.Back ?? string.Empty;
 		_instance._target = door;
 		_instance._labeller = labeller;
@@ -132,8 +133,7 @@ public sealed class DoorLabelUI : ModalWindowBase {
 
 		_modeDropdown = DoorLabelModalLayout.CreateModeDropdown(panel, ModeLabels, OnModeChanged);
 
-		_textInput = InputFieldBuilder.Create(panel, "Label", DoorLabelText.MaxSideLength, height: 40f);
-		_textInput.onValueChanged.AddListener(OnTextChanged);
+		(_textInput, _liveMarkdown) = DoorLabelModalLayout.CreateTextInput(panel, OnTextChanged);
 
 		_iconPicker = new DoorLabelIconPicker(OnIconSelected);
 		_iconPicker.Build(panel);
@@ -203,6 +203,7 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		_textInput.gameObject.SetActive(kind == DoorLabelKind.Text);
 		_textInput.SetTextWithoutNotify(_editingBack ? _back : _front);
 		_textInput.ForceLabelUpdate();
+		_liveMarkdown?.ApplyFormatting();
 
 		_iconPicker.SetVisible(kind == DoorLabelKind.Icon);
 		_iconPicker.SyncSelection(_editingBack ? _backIconKey : _frontIconKey);
@@ -244,5 +245,18 @@ internal static class DoorLabelModalLayout {
 		var options = new (string label, Sprite icon)[labels.Length];
 		for (int i = 0; i < labels.Length; i++) options[i] = (labels[i], null);
 		return DropdownBuilder.Create(panel, options, onChanged, height: 34f);
+	}
+
+	/// <summary>Creates the multi-line Markdown label input field inside <paramref name="panel"/>.</summary>
+	internal static (TMP_InputField input, MarkdownLiveInput liveMarkdown) CreateTextInput(
+		Transform panel,
+		UnityEngine.Events.UnityAction<string> onChanged
+	) {
+		TMP_InputField input = InputFieldBuilder.Create(
+			panel, "Label", characterLimit: DoorLabelFormatter.MaxLabelLength, height: 110f, multiLine: true);
+		MarkdownLiveInput live = input.gameObject.AddComponent<MarkdownLiveInput>();
+		live.IsEnabled = true;
+		input.onValueChanged.AddListener(onChanged);
+		return (input, live);
 	}
 }

@@ -169,18 +169,11 @@ internal static class SignDecalRuntime {
 		_ => 2
 	};
 
-	/// <summary>Populates default visible content on a newly placed Text, Icon, or Navigation Decal.</summary>
+	/// <summary>Populates default visible content on a newly placed sign decal.</summary>
 	internal static void ApplyInitialDefaults(SignController sign) {
-		if (sign.IsTextDecal) {
-			sign.FrontFace.Text = "TEXT";
-		} else if (sign.IsIconDecal) {
-			sign.FrontFace.IconKey = IconRegistry.IsoW001Key;
-			sign.DecalAspect = SignDecalAspect.Ratio1x1;
-		} else if (sign.IsIconArrowDecal) {
-			sign.FrontFace.IconKey = IconRegistry.IsoW001Key;
-			sign.FrontFace.Text = "CAUTION";
-			sign.FrontFace.Arrow = ArrowDirection.None;
-		}
+		sign.FrontFace.Text = "DECAL";
+		sign.FrontFace.IconKey = string.Empty;
+		sign.FrontFace.Arrow = ArrowDirection.None;
 	}
 
 	/// <summary>Returns the painted or phosphor ink colour for a transparent flush-mounted sign decal.</summary>
@@ -201,8 +194,7 @@ internal static class SignDecalRuntime {
 		if (sign == null || !sign.IsDecal) return;
 		float scale = SignSerialization.ClampDecalScale(sign.DecalScale);
 		sign.DecalScale = scale;
-		SignDecalAspect aspect = sign.IsIconDecal ? SignDecalAspect.Ratio1x1 : sign.DecalAspect;
-		sign.DecalAspect = aspect;
+		SignDecalAspect aspect = sign.DecalAspect;
 
 		float height = SignController.BaseDecalHeight * scale;
 		float width = height * GetAspectWidthFactor(aspect);

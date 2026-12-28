@@ -172,7 +172,7 @@ public sealed class SignSerializationTests {
 			FrontEnabled = false,
 			FrontIconId = 99999,
 			FrontArrow = -42,
-			FrontText = new string('X', 200),
+			FrontText = new string('X', 600),
 			FrontBadgeCode = new string('B', 100),
 			FrontBorderStyle = 300,
 			BackIconId = -1,
@@ -195,7 +195,7 @@ public sealed class SignSerializationTests {
 		Assert.True(flatSign.FrontFace.Enabled); // Non-flag signs force front enabled
 		Assert.Equal(string.Empty, flatSign.FrontFace.IconKey);
 		Assert.Equal(ArrowDirection.None, flatSign.FrontFace.Arrow);
-		Assert.Equal(128, flatSign.FrontFace.Text.Length);
+		Assert.Equal(SignSerialization.MaxTextLength, flatSign.FrontFace.Text.Length);
 		Assert.Equal(64, flatSign.FrontFace.BadgeCode.Length);
 		Assert.Equal(SignBorderStyle.None, flatSign.FrontFace.BorderStyle);
 
@@ -471,20 +471,24 @@ public sealed class SignSerializationTests {
 	}
 
 	[Fact]
-	public void ApplyClientMessage_FlatPlainTextSign_IsRejected() {
+	public void ApplyClientMessage_FlatUnifiedSign_UpdatesTextIconArrowAndPreservesBorderStyle() {
 		SignController sign = new() {
 			MountMode = SignMountMode.Flat,
 			LayoutMode = SignLayoutMode.Text1x1,
 			FrontFace = new SignFaceState { Enabled = true, Text = "ORIGINAL", BorderStyle = SignBorderStyle.Solid }
 		};
 		SignConfigMessage msg = SignSerialization.CreateMessage(sign);
-		msg.FrontText = "SPOOFED";
+		msg.FrontText = "# UPDATED\n- Item 1";
+		msg.FrontIconKey = IconRegistry.ToKey(SignIconId.Airlock);
+		msg.FrontArrow = (int)ArrowDirection.Right;
 		msg.FrontBorderStyle = (byte)SignBorderStyle.Hazard;
 
 		bool applied = SignSerialization.ApplyClientMessage(sign, msg);
 
-		Assert.False(applied);
-		Assert.Equal("ORIGINAL", sign.FrontFace.Text);
+		Assert.True(applied);
+		Assert.Equal("# UPDATED\n- Item 1", sign.FrontFace.Text);
+		Assert.Equal(IconRegistry.ToKey(SignIconId.Airlock), sign.FrontFace.IconKey);
+		Assert.Equal(ArrowDirection.Right, sign.FrontFace.Arrow);
 		Assert.Equal(SignBorderStyle.Solid, sign.FrontFace.BorderStyle);
 	}
 
@@ -546,109 +550,55 @@ public sealed class SignSerializationTests {
 	}
 
 	[Fact]
-	public void ApplyClientMessage_TextDecal_StripsExtrasClampsScaleAndRejectsBlank() {
-		SignController decal = new() {
-			LayoutMode = SignLayoutMode.TextDecal,
-			FrontFace = new SignFaceState { Enabled = true, Text = "TEXT" }
-		};
-		SignConfigMessage msg = SignSerialization.CreateMessage(decal);
-		msg.FrontText = "SECTOR 7G";
-		msg.FrontIconKey = IconRegistry.ToKey(SignIconId.Airlock);
-		msg.FrontArrow = (int)ArrowDirection.Right;
-		msg.FrontBadgeColor = 4;
-		msg.FrontBadgeCode = "X";
-		msg.FrontBorderStyle = (byte)SignBorderStyle.Hazard;
-		msg.DecalScale = 10f;
-
-		Assert.True(SignSerialization.ApplyClientMessage(decal, msg));
-		Assert.Equal("SECTOR 7G", decal.FrontFace.Text);
-		Assert.Equal(string.Empty, decal.FrontFace.IconKey);
-		Assert.Equal(ArrowDirection.None, decal.FrontFace.Arrow);
-		Assert.Equal(-1, decal.FrontFace.BadgeColorIndex);
-		Assert.Equal(string.Empty, decal.FrontFace.BadgeCode);
-		Assert.Equal(SignBorderStyle.None, decal.FrontFace.BorderStyle);
-		Assert.Equal(6.0f, decal.DecalScale);
-
-		// Blank text decal update is rejected so the decal never turns invisible
-		msg.FrontText = "   ";
-		Assert.False(SignSerialization.ApplyClientMessage(decal, msg));
-		Assert.Equal("SECTOR 7G", decal.FrontFace.Text);
-	}
-
-	[Fact]
-	public void ApplyClientMessage_IconArrowDecal_AcceptsIconTextArrowAndRejectsCompletelyEmpty() {
+	public void ApplyClientMessage_Decal_AcceptsIconTextArrowClampsScaleAndLocksPrefabAspect() {
 		SignController decal = new() {
 			LayoutMode = SignLayoutMode.IconArrowDecal,
-			FrontFace = new SignFaceState { Enabled = true, IconKey = IconRegistry.ToKey(SignIconId.IsoW001), Text = "CAUTION" }
+			DecalAspect = SignDecalAspect.Ratio1x1,
+			FrontFace = new SignFaceState { Enabled = true, Text = "DECAL" }
 		};
 		SignConfigMessage msg = SignSerialization.CreateMessage(decal);
 		msg.FrontIconKey = IconRegistry.ToKey(SignIconId.Airlock);
 		msg.FrontText = "EVA";
 		msg.FrontArrow = (int)ArrowDirection.Left;
-		msg.DecalScale = 4.5f;
+		msg.FrontBorderStyle = (byte)SignBorderStyle.Hazard;
+		msg.DecalAspect = (byte)SignDecalAspect.Ratio1x3;
+		msg.DecalScale = 10f;
 
 		Assert.True(SignSerialization.ApplyClientMessage(decal, msg));
 		Assert.Equal(IconRegistry.ToKey(SignIconId.Airlock), decal.FrontFace.IconKey);
 		Assert.Equal("EVA", decal.FrontFace.Text);
 		Assert.Equal(ArrowDirection.Left, decal.FrontFace.Arrow);
-		Assert.Equal(4.5f, decal.DecalScale);
+		Assert.Equal(SignBorderStyle.None, decal.FrontFace.BorderStyle);
+		Assert.Equal(SignDecalAspect.Ratio1x1, decal.DecalAspect);
+		Assert.Equal(6.0f, decal.DecalScale);
 
+		// Completely blank decal update is rejected so the decal never turns invisible
 		msg.FrontIconKey = string.Empty;
-		msg.FrontText = string.Empty;
+		msg.FrontText = "   ";
 		msg.FrontArrow = (int)ArrowDirection.None;
 		msg.FrontBadgeColor = -1;
 		Assert.False(SignSerialization.ApplyClientMessage(decal, msg));
 	}
 
-	[Fact]
-	public void DecalAspect_RoundTripsAndSanitisesAcrossSaveAndClientMessage() {
-		SignController banner = new() {
-			LayoutMode = SignLayoutMode.TextDecal,
-			DecalScale = 2.0f,
-			DecalAspect = SignDecalAspect.Ratio1x3,
-			FrontFace = new SignFaceState { Enabled = true, Text = "HYDROPONICS" }
-		};
-		SignSaveData data = new();
-		SignSerialization.WriteToSaveData(banner, data);
-		Assert.Equal((int)SignDecalAspect.Ratio1x3, data.DecalAspect);
-
-		SignController restored = new() { LayoutMode = SignLayoutMode.TextDecal };
-		SignSerialization.ReadFromSaveData(restored, data);
-		Assert.Equal(SignDecalAspect.Ratio1x3, restored.DecalAspect);
-
-		// Legacy save with default -1 falls back to layout default (1x2 for TextDecal, 1x1 for IconDecal)
-		SignSaveData legacy = new() { BadgePaletteVersion = 1 };
-		SignController legacyText = new() { LayoutMode = SignLayoutMode.TextDecal };
-		SignController legacyIcon = new() { LayoutMode = SignLayoutMode.IconDecal };
-		SignSerialization.ReadFromSaveData(legacyText, legacy);
-		SignSerialization.ReadFromSaveData(legacyIcon, legacy);
-		Assert.Equal(SignDecalAspect.Ratio1x2, legacyText.DecalAspect);
-		Assert.Equal(SignDecalAspect.Ratio1x1, legacyIcon.DecalAspect);
-	}
-
-	[Fact]
-	public void ApplyClientMessage_IconDecal_StripsTextAndArrowAndForces1x1() {
-		SignController decal = new() {
-			LayoutMode = SignLayoutMode.IconDecal,
-			DecalAspect = SignDecalAspect.Ratio1x1,
-			FrontFace = new SignFaceState { Enabled = true, IconKey = IconRegistry.ToKey(SignIconId.IsoW001) }
-		};
-		SignConfigMessage msg = SignSerialization.CreateMessage(decal);
-		msg.FrontIconKey = IconRegistry.ToKey(SignIconId.Airlock);
-		msg.FrontText = "SPOOFED";
-		msg.FrontArrow = (int)ArrowDirection.Left;
-		msg.DecalAspect = (byte)SignDecalAspect.Ratio1x3;
-		msg.DecalScale = 3.5f;
-
-		Assert.True(SignSerialization.ApplyClientMessage(decal, msg));
-		Assert.Equal(IconRegistry.ToKey(SignIconId.Airlock), decal.FrontFace.IconKey);
-		Assert.Equal(string.Empty, decal.FrontFace.Text);
-		Assert.Equal(ArrowDirection.None, decal.FrontFace.Arrow);
-		Assert.Equal(SignDecalAspect.Ratio1x1, decal.DecalAspect);
-		Assert.Equal(3.5f, decal.DecalScale);
-
-		msg.FrontIconKey = string.Empty;
-		msg.FrontBadgeColor = -1;
-		Assert.False(SignSerialization.ApplyClientMessage(decal, msg));
+	[Theory]
+	[InlineData("StructureSign1x1Icon", -1, "StructureSign1x1")]
+	[InlineData("StructureSign2x1IconArrow", -1, "StructureSign2x1")]
+	[InlineData("StructureSign1x1IconFlag", -1, "StructureSign1x1Flag")]
+	[InlineData("StructureSign2x1IconArrowFlag", -1, "StructureSign2x1Flag")]
+	[InlineData("StructureSign1x1IconBacklit", -1, "StructureSign1x1Backlit")]
+	[InlineData("StructureSign2x1IconArrowBacklit", -1, "StructureSign2x1Backlit")]
+	[InlineData("StructureSign1x1IconFlagBacklit", -1, "StructureSign1x1FlagBacklit")]
+	[InlineData("StructureSign2x1IconArrowFlagBacklit", -1, "StructureSign2x1FlagBacklit")]
+	[InlineData("StructureIconDecal", -1, "StructureDecal1x1")]
+	[InlineData("StructureTextDecal", 0, "StructureDecal1x1")]
+	[InlineData("StructureTextDecal", 1, "StructureDecal1x2")]
+	[InlineData("StructureTextDecal", 2, "StructureDecal1x3")]
+	[InlineData("StructureTextDecal", -1, "StructureDecal1x2")]
+	[InlineData("StructureIconArrowDecal", 0, "StructureDecal1x1")]
+	[InlineData("StructureIconArrowDecal", 1, "StructureDecal1x2")]
+	[InlineData("StructureIconArrowDecal", 2, "StructureDecal1x3")]
+	[InlineData("StructureSign2x1", -1, "StructureSign2x1")]
+	public void SignLegacyMigration_ResolvesRetiredPrefabsToUnifiedReplacements(string legacy, int aspect, string expected) {
+		Assert.Equal(expected, SignLegacyMigration.ResolveUpgradedPrefabName(legacy, aspect));
 	}
 }

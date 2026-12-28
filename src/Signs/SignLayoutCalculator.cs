@@ -80,7 +80,11 @@ public static class SignLayoutCalculator {
 		int innerW = Mathf.Max(16, width - insetX * 2);
 		int innerH = Mathf.Max(16, height - insetTop - insetBottom);
 		bool isSquareStrip = IsSquareComposite(layoutMode, width, height);
-		ComputeStandardLayout(innerW, innerH, layoutMode, isStrip, isSquareStrip, face, ref layout);
+		if (isSquareStrip) {
+			ComputeSquareStrip(innerW, innerH, face, ref layout);
+		} else {
+			ComputeWide(innerW, innerH, isStrip, face, ref layout);
+		}
 		OffsetRects(ref layout, insetX, insetBottom);
 
 		return layout;
@@ -94,39 +98,9 @@ public static class SignLayoutCalculator {
 			or SignLayoutMode.IconDecal);
 
 	private static bool IsSquareComposite(SignLayoutMode layoutMode, int width, int height) =>
-		(layoutMode is SignLayoutMode.StripLabel or SignLayoutMode.IconArrowDecal)
-		&& width <= height * SquareStripAspectThreshold;
-
-	private static void ComputeStandardLayout(
-		int innerW,
-		int innerH,
-		SignLayoutMode layoutMode,
-		bool isStrip,
-		bool isSquareStrip,
-		SignFaceState face,
-		ref SignFaceLayout layout
-	) {
-		if (isSquareStrip) {
-			ComputeSquareStrip(innerW, innerH, face, ref layout);
-			return;
-		}
-		bool isWide = IsWideStandardLayout(layoutMode, innerW, innerH);
-		if (!isWide) {
-			Compute1x1(innerW, innerH, face, ref layout);
-		} else {
-			ComputeWide(innerW, innerH, isStrip, face, ref layout);
-		}
-	}
-
-	private static bool IsWideStandardLayout(SignLayoutMode layoutMode, int innerW, int innerH) {
-		if (layoutMode == SignLayoutMode.TextDecal) {
-			return innerW > innerH * SquareStripAspectThreshold;
-		}
-		return layoutMode is SignLayoutMode.Text2x1
-			or SignLayoutMode.IconArrow2x1
-			or SignLayoutMode.StripLabel
-			or SignLayoutMode.IconArrowDecal;
-	}
+		layoutMode is SignLayoutMode.Text1x1 or SignLayoutMode.Icon1x1 or SignLayoutMode.IconDecal
+		|| ((layoutMode is SignLayoutMode.StripLabel or SignLayoutMode.IconArrowDecal or SignLayoutMode.TextDecal)
+			&& width <= height * SquareStripAspectThreshold);
 
 	private static void ComputeBorderInsets(
 		int width,
@@ -228,23 +202,6 @@ public static class SignLayoutCalculator {
 			int gap = Mathf.RoundToInt(width * 0.032f);
 			int textX = padX + circleDiam + gap;
 			TrySetBadgeText(textX, barPadY, width - padX - textX, barH - barPadY * 2, TextAlignmentOptions.MidlineLeft, ref layout);
-		}
-	}
-
-	private static void Compute1x1(int width, int height, SignFaceState face, ref SignFaceLayout layout) {
-		bool hasHero = face.HasLineBadge || face.HasIcon;
-		int pad = Mathf.RoundToInt(Mathf.Min(width, height) * IconPaddingFraction);
-		int box = Mathf.Min(width, height) - pad * 2;
-
-		if (hasHero) {
-			layout.HasHero = true;
-			layout.HeroRect = new RectInt((width - box) / 2, (height - box) / 2, box, box);
-			PopulateLineBadgeText(face, ref layout);
-			return;
-		}
-
-		if (!string.IsNullOrWhiteSpace(face.Text)) {
-			TrySetText(pad, pad, width - pad * 2, height - pad * 2, TextAlignmentOptions.Center, ref layout);
 		}
 	}
 

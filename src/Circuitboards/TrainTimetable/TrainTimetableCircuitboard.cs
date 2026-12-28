@@ -102,19 +102,24 @@ public sealed class TrainTimetableCircuitboard : CircuitboardBase {
 		_stopJunctions.Clear();
 
 		int idx = 0;
-		foreach (var stop in routes.SelectMany(r => r.Stops)) {
-			if (stop.JunctionObject != null) {
-				_stopJunctions[stop.ReferenceId] = stop.JunctionObject;
-			}
-			if (!Stops.Any(s => s.ReferenceId == stop.ReferenceId)) {
-				Stops.Add(new WatchedStop {
-					ReferenceId = stop.ReferenceId,
-					Watched = Stops.Count == 0,
-					StationName = stop.Name,
-					PlatformLabel = $"Plat {(idx % 4) + 1}",
-					LineColorIndex = idx % TransitPalette.Count
-				});
-				idx++;
+		foreach (var route in routes) {
+			int routeColor = MonorailLineNaming.TryGuessColorIndex(route.LineName, out int guessed)
+				? guessed
+				: -1;
+			foreach (var stop in route.Stops) {
+				if (stop.JunctionObject != null) {
+					_stopJunctions[stop.ReferenceId] = stop.JunctionObject;
+				}
+				if (!Stops.Any(s => s.ReferenceId == stop.ReferenceId)) {
+					Stops.Add(new WatchedStop {
+						ReferenceId = stop.ReferenceId,
+						Watched = Stops.Count == 0,
+						StationName = stop.Name,
+						PlatformLabel = $"Plat {(idx % 4) + 1}",
+						LineColorIndex = routeColor >= 0 ? routeColor : (idx % TransitPalette.Count)
+					});
+					idx++;
+				}
 			}
 		}
 	}

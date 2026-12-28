@@ -3,6 +3,7 @@
 
 using Assets.Scripts;
 using Assets.Scripts.GridSystem;
+using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
 
@@ -53,6 +54,8 @@ public static class SignTextRenderer {
 	private static GameObject _rig;
 	private static Camera _camera;
 	private static TextMeshPro _tmp;
+	private static TMP_FontAsset _defaultFont;
+	private static Material _defaultMaterial;
 
 	/// <summary>
 	/// Destroys the persistent offscreen text rendering rig and clears cached font references on plugin teardown.
@@ -62,10 +65,22 @@ public static class SignTextRenderer {
 			Object.Destroy(_rig);
 			_rig = null;
 		}
+		if (_defaultMaterial != null) {
+			Object.Destroy(_defaultMaterial);
+			_defaultMaterial = null;
+		}
+		_defaultFont = null;
 		_camera = null;
 		_tmp = null;
 		SignTextFontResolver.Reset();
 	}
+
+	/// <summary>
+	/// Creates a clean SDF material instance from <paramref name="font"/> with underlay shadow,
+	/// outline, bevel, and glow keywords disabled. Caller owns and must destroy the returned Material.
+	/// </summary>
+	internal static Material CreateCleanFontMaterial(TMP_FontAsset font) =>
+		UiAssets.CreateCleanFontMaterial(font);
 
 	private static bool EnsureRig() {
 		if (_rig != null && _camera != null && _tmp != null) {
@@ -82,7 +97,9 @@ public static class SignTextRenderer {
 		Object.DontDestroyOnLoad(_rig);
 
 		_camera = ConfigureCamera(_rig.AddComponent<Camera>());
-		_tmp = CreateTextMesh(_rig.transform, font);
+		_defaultFont = font;
+		_defaultMaterial = CreateCleanFontMaterial(font);
+		_tmp = CreateTextMesh(_rig.transform, font, _defaultMaterial);
 
 		_rig.SetActive(false);
 		return true;
@@ -106,7 +123,7 @@ public static class SignTextRenderer {
 		return cam;
 	}
 
-	private static TextMeshPro CreateTextMesh(Transform parent, TMP_FontAsset font) {
+	private static TextMeshPro CreateTextMesh(Transform parent, TMP_FontAsset font, Material cleanMaterial) {
 		GameObject textGo = new("Signage_OffscreenTextMesh", typeof(TextMeshPro)) { layer = RenderLayer };
 		textGo.transform.SetParent(parent, false);
 		textGo.transform.localPosition = new Vector3(0f, 0f, 2f);
@@ -115,7 +132,9 @@ public static class SignTextRenderer {
 
 		TextMeshPro tmp = textGo.GetComponent<TextMeshPro>();
 		tmp.font = font;
-		if (font.material != null) {
+		if (cleanMaterial != null) {
+			tmp.fontSharedMaterial = cleanMaterial;
+		} else if (font.material != null) {
 			tmp.fontSharedMaterial = font.material;
 		}
 		tmp.color = Color.white;
@@ -125,7 +144,7 @@ public static class SignTextRenderer {
 		tmp.enableAutoSizing = true;
 		tmp.characterSpacing = 2.5f;
 		tmp.lineSpacing = 12f;
-		tmp.richText = false;
+		tmp.richText = true;
 		return tmp;
 	}
 
@@ -134,7 +153,14 @@ public static class SignTextRenderer {
 	/// (<paramref name="slotWidth"/> * 2 by <paramref name="slotHeight"/> * 2) for 2x2 box-filter downsampling
 	/// by the sign compositor. Caller owns and must Destroy the returned Texture2D.
 	/// </summary>
-	public static Texture2D RenderTextMask(string text, int slotWidth, int slotHeight, TextAlignmentOptions alignment) {
+	public static Texture2D RenderTextMask(
+		string text,
+		int slotWidth,
+		int slotHeight,
+		TextAlignmentOptions alignment,
+		TMP_FontAsset fontOverride = null,
+		Material materialOverride = null
+	) {
 		if (!SignTextFontResolver.IsWorldReadyForRendering()
 			|| string.IsNullOrWhiteSpace(text)
 			|| slotWidth <= 4
@@ -151,12 +177,35 @@ public static class SignTextRenderer {
 		RenderTexture prevActive = RenderTexture.active;
 
 		try {
-			return RenderAndCapture(text.Replace("\\n", "\n"), slotWidth, slotHeight, alignment, rt, rtW, rtH);
+			ApplyFontOverride(fontOverride, materialOverride);
+			string normalized = SignMarkdown.NormalizeNewlines(text);
+			return RenderAndCapture(normalized, slotWidth, slotHeight, alignment, rt, rtW, rtH);
 		} finally {
+			RestoreDefaultFont();
 			RenderTexture.active = prevActive;
 			if (_rig != null) _rig.SetActive(false);
 			if (_camera != null) _camera.targetTexture = null;
 			RenderTexture.ReleaseTemporary(rt);
+		}
+	}
+
+	private static void ApplyFontOverride(TMP_FontAsset fontOverride, Material materialOverride) {
+		if (_tmp == null || fontOverride == null) return;
+		_tmp.font = fontOverride;
+		if (materialOverride != null) {
+			_tmp.fontSharedMaterial = materialOverride;
+		} else if (fontOverride.material != null) {
+			_tmp.fontSharedMaterial = fontOverride.material;
+		}
+	}
+
+	private static void RestoreDefaultFont() {
+		if (_tmp == null || _defaultFont == null) return;
+		if (_tmp.font != _defaultFont) {
+			_tmp.font = _defaultFont;
+		}
+		if (_defaultMaterial != null && _tmp.fontSharedMaterial != _defaultMaterial) {
+			_tmp.fontSharedMaterial = _defaultMaterial;
 		}
 	}
 
@@ -180,14 +229,21 @@ public static class SignTextRenderer {
 		_camera.aspect = (float)slotWidth / slotHeight;
 		_rig.SetActive(true);
 
-		float padX = Mathf.Max(0.4f, worldW * 0.02f);
+		bool isMultiLine = normalized.IndexOf('\n') >= 0;
+		bool hasHeading = SignMarkdown.HasHeading(normalized);
+		TextAlignmentOptions effectiveAlignment = SignMarkdown.ResolveDisplayAlignment(normalized, alignment);
+		float maxRatio = hasHeading ? 0.50f : 0.58f;
+
+		float padXRatio = effectiveAlignment != alignment ? 0.055f : 0.02f;
+		float padX = Mathf.Max(0.4f, worldW * padXRatio);
 		float padY = Mathf.Max(0.4f, worldH * 0.04f);
 		_tmp.rectTransform.sizeDelta = new Vector2(worldW, worldH);
 		_tmp.margin = new Vector4(padX, padY, padX, padY);
-		_tmp.alignment = alignment;
-		_tmp.fontSizeMin = 18f;
-		_tmp.fontSizeMax = Mathf.Clamp(slotHeight * 0.58f, 44f, 240f);
-		_tmp.text = normalized;
+		_tmp.alignment = effectiveAlignment;
+		_tmp.lineSpacing = isMultiLine ? 4f : 12f;
+		_tmp.fontSizeMin = Mathf.Clamp(slotHeight * 0.05f, 8f, 16f);
+		_tmp.fontSizeMax = Mathf.Clamp(slotHeight * maxRatio, 40f, 240f);
+		_tmp.text = SignMarkdown.FormatForDisplay(normalized, effectiveAlignment);
 		_tmp.ForceMeshUpdate(ignoreActiveState: true, forceTextReparsing: true);
 
 		for (int i = 0; i < _tmp.transform.childCount; i++) {

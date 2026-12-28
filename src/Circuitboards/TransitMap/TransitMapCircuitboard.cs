@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using Assets.Scripts;
+using Assets.Scripts.GridSystem;
 using Signage.Compat;
 using Signage.Icons;
 using Signage.Signs;
@@ -55,6 +56,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	private TransitMapConfigScreen _configScreen;
 	private Texture2D _mapTexture;
 	private Vector2 _lastViewportSize = new(400f, 400f);
+	private int _lastTopologyStructureCount = -1;
 	private float _nextTrainPollTime;
 	private const float TrainPollInterval = 0.25f;
 
@@ -135,9 +137,10 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 		if (Time.unscaledTime < _nextTrainPollTime) return;
 		_nextTrainPollTime = Time.unscaledTime + TrainPollInterval;
 
-		// Mon-O-Rail rebuilds TrainRouteManager.Routes after DeserializeSave, so hydrate
-		// automatically on the first visible poll once routes become available.
-		if (!_graph.HasRoutes && MonorailTopologyReader.ReadRoutes().Count > 0) {
+		// Mon-O-Rail registers tracks across load frames and rebuilds as rails are built/removed;
+		// re-hydrate automatically whenever structure count or any station's in-world name changes.
+		int structureCount = MonorailTopologyReader.GetStructureCount();
+		if (structureCount > 0 && (!_graph.HasRoutes || structureCount != _lastTopologyStructureCount || _graph.HasStationNamesChanged())) {
 			RefreshTopologyAndRedraw();
 			return;
 		}
@@ -146,6 +149,7 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 	}
 
 	private void RefreshTopologyAndRedraw() {
+		_lastTopologyStructureCount = MonorailTopologyReader.GetStructureCount();
 		_graph.HydrateFromTopology(Lines, Stations);
 		RedrawMap();
 	}
@@ -161,13 +165,15 @@ public sealed class TransitMapCircuitboard : CircuitboardBase {
 			return;
 		}
 
-		Texture2D tex = EnsureCanvasTexture(ref _mapTexture, _lastViewportSize, minAspect: 0.45f);
-		if (activeChains.Count == 1) {
+		bool isSingleLine = activeChains.Count == 1;
+		Vector2 stageSize = TransitMapStageRenderer.ResolveStageSize(_lastViewportSize, hasAccentBar: isSingleLine);
+		Texture2D tex = EnsureCanvasTexture(ref _mapTexture, stageSize, minAspect: 0.45f);
+		if (isSingleLine) {
 			var interchanges = _graph.DiscoverInterchanges(activeChains[0].Config.RouteId, nodes, lineById, stopById);
 			bool horizontal = ScreenViewportScaler.ClassifyAspect(_lastViewportSize) == ScreenAspectLayout.Wide;
 			_mainStage.RenderSingleLine(tex, activeChains[0], nodes, interchanges, horizontal, MapTitle, CurrentStationKey, _graph.NodeNormPos);
 		} else {
-			_mainStage.RenderMultiLine(tex, nodes, activeChains, _graph.NodeNormPos);
+			_mainStage.RenderMultiLine(tex, nodes, activeChains, CurrentStationKey, stageSize, _graph.NodeNormPos);
 		}
 
 		_graph.UpdateTrainDots(_trainOverlay, _lastViewportSize);
@@ -216,16 +222,16 @@ internal static class TransitMapStageChrome {
 		mapImage = stage.GetComponent<RawImage>();
 		mapImage.raycastTarget = false;
 
-		GameObject labelsGo = UiPrimitives.CreateChild(stage.transform, "StationLabels", typeof(RectTransform));
-		labelOverlay = labelsGo.GetComponent<RectTransform>();
-		UiPrimitives.StretchFull(labelOverlay);
-
 		GameObject trainsGo = UiPrimitives.CreateChild(stage.transform, "LiveTrains", typeof(RectTransform));
 		RectTransform trainRt = trainsGo.GetComponent<RectTransform>();
 		UiPrimitives.StretchFull(trainRt);
 		trainOverlay.Bind(trainRt);
 
-		legendCard = TransitMapStageRenderer.BuildLegendCard(stage.transform);
+		GameObject labelsGo = UiPrimitives.CreateChild(stage.transform, "StationLabels", typeof(RectTransform));
+		labelOverlay = labelsGo.GetComponent<RectTransform>();
+		UiPrimitives.StretchFull(labelOverlay);
+
+		legendCard = TransitMapLegendCard.Build(stage.transform);
 
 		emptyHint = UiPrimitives.CreateLabel(stage.transform, "NO ROUTES CONFIGURED", 15f, ScreenTheme.TextMuted, FontStyles.Bold);
 		emptyHint.alignment = TextAlignmentOptions.Center;
@@ -338,13 +344,15 @@ internal sealed class TransitMapMainStage {
 		Texture2D tex,
 		Dictionary<string, TransitMapRenderer.MapNode> nodes,
 		List<TransitMapRenderer.ActiveLineChain> activeChains,
+		string currentStationKey,
+		Vector2 stageSize,
 		Dictionary<string, Vector2> nodeNormPos
 	) {
 		PrepareActiveCanvas();
 		if (_headerAccentBar != null) _headerAccentBar.gameObject.SetActive(false);
 		if (_subtitleLabel != null) _subtitleLabel.text = "MONORAIL NETWORK";
 		_mapImage.texture = tex;
-		TransitMapStageRenderer.RenderMultiLine(tex, _legendCard, _legendList, _labelOverlay, nodes, activeChains, nodeNormPos);
+		TransitMapStageRenderer.RenderMultiLine(tex, _legendCard, _legendList, _labelOverlay, nodes, activeChains, currentStationKey, stageSize, nodeNormPos);
 	}
 
 	/// <summary>Renders a single-line platform diagram with line header and interchange markers.</summary>
@@ -359,7 +367,7 @@ internal sealed class TransitMapMainStage {
 		Dictionary<string, Vector2> nodeNormPos
 	) {
 		PrepareActiveCanvas();
-		Color lineColor = TransitPalette.GetColor(chain.Config.ColorIndex);
+		Color lineColor = TransitMapColors.GetLineColor(chain.Config.ColorIndex);
 		ApplySingleLineHeader(chain.Config, mapTitle, lineColor);
 		_mapImage.texture = tex;
 		TransitMapStageRenderer.RenderSingleLine(tex, _labelOverlay, chain, nodes, interchanges, horizontal, lineColor, currentStationKey, nodeNormPos);
@@ -375,14 +383,159 @@ internal sealed class TransitMapMainStage {
 			_headerAccentBar.color = lineColor;
 			_headerAccentBar.gameObject.SetActive(true);
 		}
+		string lineTitle = ResolveLineTitle(config);
 		if (_headerLabel != null) {
-			string lineTitle = !string.IsNullOrWhiteSpace(config.Name) ? config.Name : "LINE";
 			_headerLabel.text = lineTitle.ToUpperInvariant();
 		}
 		if (_subtitleLabel != null) {
-			bool hasCustomSubtitle = !string.IsNullOrWhiteSpace(mapTitle)
-				&& !string.Equals(mapTitle.Trim(), "TRANSIT MAP", StringComparison.OrdinalIgnoreCase);
-			_subtitleLabel.text = hasCustomSubtitle ? mapTitle.Trim().ToUpperInvariant() : "LINE DIAGRAM";
+			_subtitleLabel.text = ResolveSingleLineSubtitle(mapTitle, lineTitle);
+		}
+	}
+
+	private static string ResolveLineTitle(TransitMapCircuitboard.LineConfig config) =>
+		!string.IsNullOrWhiteSpace(config.Name) ? config.Name.Trim() : "LINE";
+
+	private static string ResolveSingleLineSubtitle(string mapTitle, string lineTitle) {
+		string trimmedTitle = mapTitle?.Trim() ?? string.Empty;
+		bool hasCustomSubtitle = trimmedTitle.Length > 0
+			&& !string.Equals(trimmedTitle, "TRANSIT MAP", StringComparison.OrdinalIgnoreCase)
+			&& !string.Equals(trimmedTitle, lineTitle, StringComparison.OrdinalIgnoreCase);
+		return hasCustomSubtitle ? trimmedTitle.ToUpperInvariant() : "LINE DIAGRAM";
+	}
+}
+
+/// <summary>
+/// Hydrates <see cref="TransitMapCircuitboard"/> line and station configurations from live Mon-O-Rail
+/// topology snapshots, pruning stale routes once the world is running and syncing unmodified station names.
+/// </summary>
+internal static class TransitMapTopologyHydrator {
+	/// <summary>
+	/// Reads current Mon-O-Rail routes, prunes stale entries when safe, upgrades default line names,
+	/// appends newly discovered lines/stations, and returns the live route snapshot.
+	/// </summary>
+	internal static List<MonorailTopologyReader.RouteInfo> Hydrate(
+		IReadOnlyList<MonorailTopologyReader.RouteInfo> previousRoutes,
+		List<TransitMapCircuitboard.LineConfig> lines,
+		List<TransitMapCircuitboard.StationConfig> stations
+	) {
+		List<MonorailTopologyReader.RouteInfo> routes = MonorailTopologyReader.ReadRoutes();
+		if (routes.Count == 0) return routes;
+
+		Dictionary<long, string> previousNames = CaptureStopNames(previousRoutes);
+		PruneStaleEntriesIfRunning(routes, lines, stations);
+
+		int nextColor = lines.Count;
+		for (int i = 0; i < routes.Count; i++) {
+			MonorailTopologyReader.RouteInfo route = routes[i];
+			EnsureLineConfig(lines, route, ref nextColor);
+			EnsureStationConfigs(stations, route, previousNames);
+		}
+		return routes;
+	}
+
+	/// <summary>
+	/// Returns <c>true</c> when any cached station's live in-world name differs from its cached snapshot,
+	/// allowing prefix-based lines and labels to refresh immediately after a Labeller rename.
+	/// </summary>
+	internal static bool HasStationNamesChanged(IReadOnlyList<MonorailTopologyReader.RouteInfo> cachedRoutes) {
+		for (int i = 0; i < cachedRoutes.Count; i++) {
+			List<MonorailTopologyReader.StationStopInfo> stops = cachedRoutes[i].Stops;
+			for (int j = 0; j < stops.Count; j++) {
+				MonorailTopologyReader.StationStopInfo stop = stops[j];
+				if (MonorailTopologyReader.TryReadLiveStopName(stop.JunctionObject, stop.ReferenceId, out string liveName)
+					&& !string.Equals(liveName, stop.Name, StringComparison.Ordinal)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static Dictionary<long, string> CaptureStopNames(IReadOnlyList<MonorailTopologyReader.RouteInfo> routes) {
+		Dictionary<long, string> names = new();
+		if (routes == null) return names;
+		for (int i = 0; i < routes.Count; i++) {
+			List<MonorailTopologyReader.StationStopInfo> stops = routes[i].Stops;
+			for (int j = 0; j < stops.Count; j++) {
+				names[stops[j].ReferenceId] = stops[j].Name;
+			}
+		}
+		return names;
+	}
+
+	private static void PruneStaleEntriesIfRunning(
+		List<MonorailTopologyReader.RouteInfo> routes,
+		List<TransitMapCircuitboard.LineConfig> lines,
+		List<TransitMapCircuitboard.StationConfig> stations
+	) {
+		if (GameManager.GameState != GameState.Running) return;
+
+		HashSet<long> liveRouteIds = new();
+		HashSet<long> liveStopIds = new();
+		for (int i = 0; i < routes.Count; i++) {
+			liveRouteIds.Add(routes[i].RouteId);
+			List<MonorailTopologyReader.StationStopInfo> stops = routes[i].Stops;
+			for (int j = 0; j < stops.Count; j++) {
+				liveStopIds.Add(stops[j].ReferenceId);
+			}
+		}
+
+		lines.RemoveAll(l => !liveRouteIds.Contains(l.RouteId));
+		stations.RemoveAll(st => !liveStopIds.Contains(st.ReferenceId) && !ThingLifetime.TryFindAlive<Assets.Scripts.Objects.Thing>(st.ReferenceId, out _));
+	}
+
+	private static void EnsureLineConfig(
+		List<TransitMapCircuitboard.LineConfig> lines,
+		MonorailTopologyReader.RouteInfo route,
+		ref int nextColor
+	) {
+		TransitMapCircuitboard.LineConfig existing = lines.FirstOrDefault(l => l.RouteId == route.RouteId);
+		if (existing != null) {
+			if (MonorailLineNaming.IsDefaultLineName(existing.Name) && !string.IsNullOrEmpty(route.LineName)) {
+				existing.Name = route.LineName;
+				if (MonorailLineNaming.TryGuessColorIndex(route.LineName, out int upgradedColor)) {
+					existing.ColorIndex = upgradedColor;
+				}
+			}
+			return;
+		}
+
+		string lineName = !string.IsNullOrEmpty(route.LineName) ? route.LineName : $"Line {lines.Count + 1}";
+		int colorIndex = MonorailLineNaming.TryGuessColorIndex(route.LineName, out int guessedColor)
+			? guessedColor
+			: (nextColor++) % TransitPalette.Count;
+
+		lines.Add(new TransitMapCircuitboard.LineConfig {
+			RouteId = route.RouteId,
+			Enabled = true,
+			Name = lineName,
+			ColorIndex = colorIndex
+		});
+	}
+
+	private static void EnsureStationConfigs(
+		List<TransitMapCircuitboard.StationConfig> stations,
+		MonorailTopologyReader.RouteInfo route,
+		Dictionary<long, string> previousNames
+	) {
+		for (int i = 0; i < route.Stops.Count; i++) {
+			MonorailTopologyReader.StationStopInfo stop = route.Stops[i];
+			TransitMapCircuitboard.StationConfig existing = stations.FirstOrDefault(st => st.ReferenceId == stop.ReferenceId);
+			if (existing == null) {
+				stations.Add(new TransitMapCircuitboard.StationConfig {
+					ReferenceId = stop.ReferenceId,
+					Enabled = true,
+					DisplayName = stop.Name,
+					MergeGroup = string.Empty
+				});
+				continue;
+			}
+
+			if (string.IsNullOrWhiteSpace(existing.DisplayName)
+				|| (previousNames.TryGetValue(stop.ReferenceId, out string prevName)
+					&& string.Equals(existing.DisplayName, prevName, StringComparison.Ordinal))) {
+				existing.DisplayName = stop.Name;
+			}
 		}
 	}
 }
@@ -409,33 +562,15 @@ internal sealed class TransitMapGraphState {
 	internal void UpdateTrainDots(TransitMapTrainOverlay overlay, Vector2 viewportSize) =>
 		overlay.UpdateDots(_cachedRoutes, NodeNormPos, _stopIdToNodeKey, _stopNameToNodeKey, viewportSize);
 
-	/// <summary>Reads current Mon-O-Rail routes and appends any newly discovered lines or stations.</summary>
+	/// <summary>Returns <c>true</c> when any cached stop's live in-world name changed since the last scan.</summary>
+	internal bool HasStationNamesChanged() => TransitMapTopologyHydrator.HasStationNamesChanged(_cachedRoutes);
+
+	/// <summary>Reads current Mon-O-Rail routes, prunes stale segment lines, and appends newly discovered lines or stations.</summary>
 	internal void HydrateFromTopology(
 		List<TransitMapCircuitboard.LineConfig> lines,
 		List<TransitMapCircuitboard.StationConfig> stations
 	) {
-		_cachedRoutes = MonorailTopologyReader.ReadRoutes();
-
-		int nextColor = lines.Count;
-		foreach (var route in _cachedRoutes) {
-			if (!lines.Any(l => l.RouteId == route.RouteId)) {
-				lines.Add(new TransitMapCircuitboard.LineConfig {
-					RouteId = route.RouteId,
-					Enabled = true,
-					Name = $"Line {lines.Count + 1}",
-					ColorIndex = (nextColor++) % TransitPalette.Count
-				});
-			}
-
-			foreach (var stop in route.Stops.Where(s => !stations.Any(st => st.ReferenceId == s.ReferenceId))) {
-				stations.Add(new TransitMapCircuitboard.StationConfig {
-					ReferenceId = stop.ReferenceId,
-					Enabled = true,
-					DisplayName = stop.Name,
-					MergeGroup = string.Empty
-				});
-			}
-		}
+		_cachedRoutes = TransitMapTopologyHydrator.Hydrate(_cachedRoutes, lines, stations);
 	}
 
 	/// <summary>Builds merged station nodes and active line chains for all currently enabled routes.</summary>
@@ -461,9 +596,13 @@ internal sealed class TransitMapGraphState {
 		foreach (var route in _cachedRoutes) {
 			if (!lineById.TryGetValue(route.RouteId, out TransitMapCircuitboard.LineConfig lCfg) || !lCfg.Enabled) continue;
 
-			List<string> chain = CollectRouteChain(route, lCfg, stopById, nodes);
-			if (chain.Count >= 1) {
-				activeChains.Add(new TransitMapRenderer.ActiveLineChain(lCfg, chain, route.Looping && chain.Count >= 3));
+			ProjectedStopGraph projected = BuildProjectedRouteGraph(route, lCfg, stopById, nodes);
+			if (projected.NodeKeys.Count >= 1) {
+				activeChains.Add(new TransitMapRenderer.ActiveLineChain(
+					lCfg,
+					projected.NodeKeys,
+					projected.Edges,
+					projected.Looping && projected.NodeKeys.Count >= 3));
 			}
 		}
 
@@ -487,45 +626,52 @@ internal sealed class TransitMapGraphState {
 		return interchanges;
 	}
 
-	private List<string> CollectRouteChain(
+	private ProjectedStopGraph BuildProjectedRouteGraph(
 		MonorailTopologyReader.RouteInfo route,
 		TransitMapCircuitboard.LineConfig lCfg,
 		Dictionary<long, TransitMapCircuitboard.StationConfig> stopById,
 		Dictionary<string, TransitMapRenderer.MapNode> nodes
 	) {
-		List<string> chain = new();
+		List<long> stopIds = new(route.Stops.Count);
+		Dictionary<long, string> enabledStopToNodeKey = new();
+
 		foreach (var stop in route.Stops) {
+			stopIds.Add(stop.ReferenceId);
 			if (!stopById.TryGetValue(stop.ReferenceId, out TransitMapCircuitboard.StationConfig sCfg) || !sCfg.Enabled) continue;
-			string key = RegisterStopNode(route.RouteId, stop, lCfg, sCfg, nodes);
-			if (chain.Count == 0 || chain[chain.Count - 1] != key) {
-				chain.Add(key);
-			}
+			enabledStopToNodeKey[stop.ReferenceId] = RegisterStopNode(route, stop, lCfg, sCfg, nodes);
 		}
-		return chain;
+
+		return MonorailRailGraph.ProjectActiveStopGraph(stopIds, route.StopEdges, enabledStopToNodeKey);
 	}
 
 	private string RegisterStopNode(
-		long routeId,
+		MonorailTopologyReader.RouteInfo route,
 		MonorailTopologyReader.StationStopInfo stop,
 		TransitMapCircuitboard.LineConfig lCfg,
 		TransitMapCircuitboard.StationConfig sCfg,
 		Dictionary<string, TransitMapRenderer.MapNode> nodes
 	) {
 		string key = TransitMapCircuitboard.GetNodeKey(sCfg);
+		string rawLabel = !string.IsNullOrWhiteSpace(sCfg.MergeGroup) ? sCfg.MergeGroup : sCfg.DisplayName;
+		string mapLabel = MonorailLineNaming.FormatMapStationLabel(rawLabel, lCfg.Name, route.HasPrefixName);
+
 		_stopIdToNodeKey[stop.ReferenceId] = key;
 		_stopNameToNodeKey[stop.Name] = key;
 		if (!string.IsNullOrWhiteSpace(sCfg.DisplayName)) _stopNameToNodeKey[sCfg.DisplayName] = key;
+		if (!string.IsNullOrWhiteSpace(mapLabel) && !_stopNameToNodeKey.ContainsKey(mapLabel)) {
+			_stopNameToNodeKey[mapLabel] = key;
+		}
 
 		if (!nodes.TryGetValue(key, out TransitMapRenderer.MapNode node)) {
 			node = new TransitMapRenderer.MapNode {
 				Key = key,
-				Label = !string.IsNullOrWhiteSpace(sCfg.MergeGroup) ? sCfg.MergeGroup : sCfg.DisplayName,
+				Label = mapLabel,
 				PrimaryColorIndex = lCfg.ColorIndex
 			};
 			nodes[key] = node;
 		}
 		node.Positions.Add(new Vector2(stop.WorldPosition.x, stop.WorldPosition.z));
-		node.RouteIds.Add(routeId);
+		node.RouteIds.Add(route.RouteId);
 		node.StopCount++;
 		return key;
 	}
@@ -557,33 +703,16 @@ internal sealed class TransitMapGraphState {
 /// Renders transit map textures and populates station labels and legend overlays onto the stage.
 /// </summary>
 internal static class TransitMapStageRenderer {
-	/// <summary>Creates the floating top-left line legend card container.</summary>
-	internal static GameObject BuildLegendCard(Transform stage) {
-		GameObject card = UiPrimitives.CreateChild(
-			stage, "LegendCard",
-			typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
-		RectTransform legendRt = card.GetComponent<RectTransform>();
-		legendRt.anchorMin = new Vector2(0f, 1f);
-		legendRt.anchorMax = new Vector2(0f, 1f);
-		legendRt.pivot = new Vector2(0f, 1f);
-		legendRt.anchoredPosition = new Vector2(10f, -10f);
-		UiPrimitives.ConfigureSlicedImage(
-			card.GetComponent<Image>(), ScreenAssets.DropdownPopup, new Color(1f, 1f, 1f, 0.92f));
-		VerticalLayoutGroup legendLayout = card.GetComponent<VerticalLayoutGroup>();
-		legendLayout.padding = new RectOffset(11, 12, 8, 8);
-		legendLayout.spacing = 5f;
-		legendLayout.childControlWidth = true;
-		legendLayout.childControlHeight = true;
-		legendLayout.childForceExpandWidth = false;
-		legendLayout.childForceExpandHeight = false;
-		ContentSizeFitter legendFitter = card.GetComponent<ContentSizeFitter>();
-		legendFitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
-		legendFitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-		card.SetActive(false);
-		return card;
+	/// <summary>
+	/// Computes the exact virtual stage dimensions from <paramref name="viewportSize"/> and the fixed
+	/// header/padding chrome so layout and texture sizing never depend on un-laid-out Unity RectTransforms.
+	/// </summary>
+	internal static Vector2 ResolveStageSize(Vector2 viewportSize, bool hasAccentBar) {
+		float chromeH = hasAccentBar ? 106f : 94f;
+		return new Vector2(Mathf.Max(120f, viewportSize.x - 44f), Mathf.Max(120f, viewportSize.y - chromeH));
 	}
 
-	/// <summary>Renders a multi-line network texture and populates legend rows and station labels.</summary>
+	/// <summary>Renders a multi-line network texture and populates legend rows and track-aware station labels.</summary>
 	internal static void RenderMultiLine(
 		Texture2D tex,
 		GameObject legendCard,
@@ -591,22 +720,23 @@ internal static class TransitMapStageRenderer {
 		RectTransform labelOverlay,
 		Dictionary<string, TransitMapRenderer.MapNode> nodes,
 		List<TransitMapRenderer.ActiveLineChain> activeChains,
+		string currentStationKey,
+		Vector2 stageSize,
 		Dictionary<string, Vector2> nodeNormPos
 	) {
-		TransitMapRenderer.Render(tex, nodes, activeChains, nodeNormPos);
+		var (legendW, legendH, nameColW) = TransitMapLegendBuilder.EstimateFootprint(activeChains, nodes);
+		Vector2 legendNormSize = new(legendW / stageSize.x, legendH / stageSize.y);
+
+		float texLineRadius = TransitMapRenderer.Render(tex, nodes, activeChains, currentStationKey, legendNormSize, nodeNormPos);
+		float stageLineRadius = tex.height > 0 ? texLineRadius * (stageSize.y / tex.height) : texLineRadius;
 
 		if (legendCard != null && legendList != null) {
 			legendCard.SetActive(true);
-			foreach (var chain in activeChains) {
-				TransitMapLabelsOverlay.BuildLegendRow(legendList, chain, nodes);
-			}
+			TransitMapLegendBuilder.BuildLegendRows(legendList, activeChains, nodes, nameColW);
 		}
 
-		foreach (var kv in nodes) {
-			if (nodeNormPos.TryGetValue(kv.Key, out Vector2 norm)) {
-				TransitMapLabelsOverlay.CreateStationLabel(labelOverlay, kv.Value.Label, norm.x, norm.y);
-			}
-		}
+		TransitMapLabelsOverlay.CreateNetworkLabels(
+			labelOverlay, nodes, activeChains, nodeNormPos, currentStationKey, stageSize, stageLineRadius, new Vector2(legendW, legendH));
 	}
 
 	/// <summary>Renders a single-line platform diagram texture and populates stop and interchange labels.</summary>

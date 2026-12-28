@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: MIT
 
 using Assets.Scripts;
+using Assets.Scripts.GridSystem;
 using Assets.Scripts.Inventory;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Util;
 using HarmonyLib;
+using Signage.Pictures;
+using Signage.Signs;
 using Signage.TankLabels;
 using Signage.Tape;
 using UnityEngine;
@@ -238,5 +241,33 @@ public static class PlacementPatches {
 		if (Mathf.Abs(Vector3.Dot(forward, Vector3.up)) < maxUpDot) {
 			t.rotation = Quaternion.LookRotation(forward, Vector3.up) * Quaternion.AngleAxis(_userRollDegrees, Vector3.forward);
 		}
+	}
+}
+
+/// <summary>
+/// Prevents non-blocking flush decals from clobbering <see cref="SmallCell.Device"/> or existing
+/// <see cref="SmallCell.Other"/> entries when sharing a small-grid cell with wall internals.
+/// </summary>
+[HarmonyPatch(typeof(SmallCell))]
+public static class DecalGridPatches {
+	[HarmonyPrefix]
+	[HarmonyPatch(nameof(SmallCell.Add))]
+	private static bool AddPrefix(SmallCell __instance, SmallGrid smallGridObjectGrid) {
+		if (!IsFlushDecal(smallGridObjectGrid)) return true;
+
+		if (__instance.Other == null) {
+			__instance.Other = smallGridObjectGrid;
+		}
+		return false;
+	}
+
+	private static bool IsFlushDecal(SmallGrid smallGrid) {
+		if (smallGrid is Sign) {
+			return smallGrid.TryGetComponent(out SignController sign) && sign.IsDecal;
+		}
+		if (smallGrid is PictureFrame) {
+			return smallGrid.TryGetComponent(out PictureFrameController frame) && frame.IsDecal;
+		}
+		return false;
 	}
 }

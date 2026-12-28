@@ -145,6 +145,7 @@ internal static class SignageNetworkSenders {
 		DoorLabelState state = DoorSideLabels.Get(door);
 		DoorLabelsMessage message = new() {
 			ThingId = door.ReferenceId,
+			Front = state.Front ?? string.Empty,
 			Back = state.Back ?? string.Empty,
 			FrontKind = (byte)state.FrontKind,
 			BackKind = (byte)state.BackKind,

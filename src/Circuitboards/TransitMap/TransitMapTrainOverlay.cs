@@ -157,17 +157,19 @@ internal sealed class TransitMapTrainOverlay {
 		out Vector2 destPos
 	) {
 		route = cachedRoutes.FirstOrDefault(r => r.RouteId == train.RouteId);
+		if (route == null && train.TargetStationReferenceId != 0L) {
+			route = cachedRoutes.FirstOrDefault(r => r.Stops.Any(s => s.ReferenceId == train.TargetStationReferenceId));
+		}
 		destKey = null;
 		destPos = Vector2.zero;
 
-		if (TryMatchByJunctionIndex(train, route, nodeNormPos, stopIdToNodeKey, out destKey, out destPos)) return true;
+		if (TryMatchByTargetReferenceId(train, nodeNormPos, stopIdToNodeKey, out destKey, out destPos)) return true;
 		if (TryMatchByStationName(train, nodeNormPos, stopNameToNodeKey, out destKey, out destPos)) return true;
 		return TryMatchNearestStop(train, route, nodeNormPos, stopIdToNodeKey, out destKey, out destPos);
 	}
 
-	private static bool TryMatchByJunctionIndex(
+	private static bool TryMatchByTargetReferenceId(
 		MonorailTopologyReader.LiveTrainInfo train,
-		MonorailTopologyReader.RouteInfo route,
 		Dictionary<string, Vector2> nodeNormPos,
 		Dictionary<long, string> stopIdToNodeKey,
 		out string destKey,
@@ -175,14 +177,11 @@ internal sealed class TransitMapTrainOverlay {
 	) {
 		destKey = null;
 		destPos = Vector2.zero;
-		if (route == null || train.TargetJunctionIndex < 0) return false;
-
-		var targetStop = route.Stops.FirstOrDefault(s => s.RouteJunctionIndex == train.TargetJunctionIndex);
-		if (targetStop != null
-			&& stopIdToNodeKey.TryGetValue(targetStop.ReferenceId, out string keyByIdx)
-			&& nodeNormPos.TryGetValue(keyByIdx, out Vector2 posByIdx)) {
-			destKey = keyByIdx;
-			destPos = posByIdx;
+		if (train.TargetStationReferenceId != 0L
+			&& stopIdToNodeKey.TryGetValue(train.TargetStationReferenceId, out string keyByRef)
+			&& nodeNormPos.TryGetValue(keyByRef, out Vector2 posByRef)) {
+			destKey = keyByRef;
+			destPos = posByRef;
 			return true;
 		}
 		return false;

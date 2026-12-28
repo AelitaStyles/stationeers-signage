@@ -20,7 +20,7 @@ namespace Signage.Networking;
 /// door labels, and door hazard tape overlays) in a single mod-owned block after vanilla world join deserialisation.
 /// </summary>
 internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
-	private const byte WireVersion = 4;
+	private const byte WireVersion = 5;
 	internal const int MaxJoinEntries = 65536;
 
 	/// <inheritdoc />

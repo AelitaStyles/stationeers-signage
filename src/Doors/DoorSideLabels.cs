@@ -23,11 +23,14 @@ public enum DoorLabelKind : byte {
 }
 
 /// <summary>
-/// Label settings of a two-sided door beyond its name (which is the front text): the back text, and
+/// Label settings of a two-sided door: independent front and back Markdown text, and
 /// what each side shows.
 /// </summary>
 public struct DoorLabelState {
-	/// <summary>Back text. Empty means the back repeats the front.</summary>
+	/// <summary>Front Markdown text. Empty falls back to the door's <c>DisplayName</c>.</summary>
+	public string Front { get; set; }
+
+	/// <summary>Back Markdown text. Empty means the back repeats the front.</summary>
 	public string Back { get; set; }
 
 	/// <summary>What the front shows.</summary>
@@ -44,7 +47,8 @@ public struct DoorLabelState {
 
 	/// <summary>Returns <c>true</c> if every field is at its default.</summary>
 	public readonly bool IsDefault =>
-		string.IsNullOrEmpty(Back)
+		string.IsNullOrEmpty(Front)
+		&& string.IsNullOrEmpty(Back)
 		&& FrontKind == DoorLabelKind.Text
 		&& BackKind == DoorLabelKind.Text
 		&& string.IsNullOrEmpty(FrontIconKey)
@@ -58,6 +62,7 @@ public struct DoorLabelState {
 
 	/// <summary>Replaces unknown kinds and malformed icon keys with defaults.</summary>
 	public void Sanitise() {
+		Front = DoorLabelText.Clean(Front);
 		Back = DoorLabelText.Clean(Back);
 		if (!Enum.IsDefined(typeof(DoorLabelKind), FrontKind)) FrontKind = DoorLabelKind.Text;
 		if (!Enum.IsDefined(typeof(DoorLabelKind), BackKind)) BackKind = DoorLabelKind.Text;
@@ -65,13 +70,15 @@ public struct DoorLabelState {
 		BackIconKey = IconRegistry.SanitizeKey(BackIconKey);
 	}
 
-	/// <summary>Packs the state into a single string for saving.</summary>
+	/// <summary>Packs the state into a single string for saving (v2 length-prefixed front + back).</summary>
 	public readonly string Encode() {
-		string header = $"{(int)FrontKind},{(int)BackKind},{FrontIconKey ?? string.Empty},{BackIconKey ?? string.Empty}";
-		return Stationeers.ModKit.PayloadEncoding.Encode(header + "\n" + (Back ?? string.Empty));
+		string front = Front ?? string.Empty;
+		string back = Back ?? string.Empty;
+		string header = $"v2,{(int)FrontKind},{(int)BackKind},{FrontIconKey ?? string.Empty},{BackIconKey ?? string.Empty},{front.Length}";
+		return Stationeers.ModKit.PayloadEncoding.Encode(header + "\n" + front + back);
 	}
 
-	/// <summary>Reads a string produced by <see cref="Encode"/>. Returns <c>false</c> if it is malformed.</summary>
+	/// <summary>Reads a string produced by <see cref="Encode"/> (v1 or v2). Returns <c>false</c> if malformed.</summary>
 	public static bool TryDecode(string encoded, out DoorLabelState state) {
 		state = default;
 		if (!Stationeers.ModKit.PayloadEncoding.TryDecode(encoded, out string text)) {
@@ -82,21 +89,61 @@ public struct DoorLabelState {
 			return false;
 		}
 		string[] parts = text.Substring(0, split).Split(',');
-		if (parts.Length != 4
-			|| !int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out int frontKind)
-			|| !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int backKind)
-			|| frontKind < 0 || frontKind > byte.MaxValue
-			|| backKind < 0 || backKind > byte.MaxValue) {
+		string body = text.Substring(split + 1);
+		if (parts.Length == 6 && parts[0] == "v2") {
+			return TryDecodeV2(parts, body, out state);
+		}
+		if (parts.Length == 4) {
+			return TryDecodeV1(parts, body, out state);
+		}
+		return false;
+	}
+
+	private static bool TryDecodeV1(string[] parts, string body, out DoorLabelState state) {
+		state = default;
+		if (!TryParseKind(parts[0], out DoorLabelKind frontKind)
+			|| !TryParseKind(parts[1], out DoorLabelKind backKind)) {
 			return false;
 		}
 		state = new DoorLabelState {
-			Back = text.Substring(split + 1),
-			FrontKind = (DoorLabelKind)(byte)frontKind,
-			BackKind = (DoorLabelKind)(byte)backKind,
+			Front = string.Empty,
+			Back = body,
+			FrontKind = frontKind,
+			BackKind = backKind,
 			FrontIconKey = parts[2],
 			BackIconKey = parts[3]
 		};
 		state.Sanitise();
+		return true;
+	}
+
+	private static bool TryDecodeV2(string[] parts, string body, out DoorLabelState state) {
+		state = default;
+		if (!TryParseKind(parts[1], out DoorLabelKind frontKind)
+			|| !TryParseKind(parts[2], out DoorLabelKind backKind)
+			|| !int.TryParse(parts[5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int frontLen)
+			|| frontLen < 0 || frontLen > body.Length) {
+			return false;
+		}
+		state = new DoorLabelState {
+			Front = body.Substring(0, frontLen),
+			Back = body.Substring(frontLen),
+			FrontKind = frontKind,
+			BackKind = backKind,
+			FrontIconKey = parts[3],
+			BackIconKey = parts[4]
+		};
+		state.Sanitise();
+		return true;
+	}
+
+	private static bool TryParseKind(string raw, out DoorLabelKind kind) {
+		kind = DoorLabelKind.Text;
+		if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+			|| value < 0 || value > byte.MaxValue) {
+			return false;
+		}
+		kind = (DoorLabelKind)(byte)value;
 		return true;
 	}
 }

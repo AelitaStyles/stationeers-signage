@@ -64,12 +64,12 @@ internal sealed class SignBoardConfigScreen {
 		_mainConfigPage = ScreenBuilder.CreatePage(viewport, "MainConfigPage");
 		ScreenBuilder.CreateHeader(_mainConfigPage.transform, "Sign");
 
-		GameObject topRow = ScreenBuilder.CreateRow(_mainConfigPage.transform, "MessageRow", height: 34f, spacing: 6f);
+		GameObject topRow = ScreenBuilder.CreateRow(_mainConfigPage.transform, "MessageRow", height: 52f, spacing: 6f);
 		var (promptBtn, _) = ScreenInputBuilder.CreatePrompt(
 			topRow.transform, "Sign Message", "Enter message...", _board.ConfiguredText, submitted => {
-				_board.ConfiguredText = (submitted ?? string.Empty).Replace("\\n", "\n");
+				_board.ConfiguredText = SignMarkdown.NormalizeNewlines(submitted);
 				_board.NotifyConfigMutated();
-			}, height: 34f);
+			}, height: 52f, multiLine: true, markdown: true);
 		_textPromptButton = promptBtn;
 
 		ScreenButtonBuilder.CreateIconButton(

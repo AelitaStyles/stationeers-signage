@@ -55,26 +55,14 @@ internal static class SignPrefabBuilder {
 		new LayoutSpec {
 			Layout = SignLayoutMode.Text1x1, Mount = SignMountMode.Flat, Source = baseSign1x1,
 			NameKey = "StructureSign1x1", Display = "Sign 1x1",
-			StandardDescription = null,
-			BacklitDescription = "Backlit 1x1 text sign. Draws 5 W with an internal backup cell."
+			StandardDescription = "Square wall sign supporting text, icons, arrows, and line badges. Configure with a Labeller.",
+			BacklitDescription = "Backlit 1x1 wall sign supporting text, icons, arrows, and line badges (5 W, backup cell)."
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Text2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
-			NameKey = "StructureSign2x1", Display = "Sign 2x1",
-			StandardDescription = null,
-			BacklitDescription = "Backlit 2x1 text sign. Draws 5 W with an internal backup cell."
-		},
-		new LayoutSpec {
-			Layout = SignLayoutMode.Icon1x1, Mount = SignMountMode.Flat, Source = baseSign1x1,
-			NameKey = "StructureSign1x1Icon", Display = "Icon Sign",
-			StandardDescription = "ISO hazard and facility pictogram sign. Configure with a Labeller.",
-			BacklitDescription = "Backlit ISO pictogram sign for low-light rooms and airlocks (5 W, backup cell)."
-		},
-		new LayoutSpec {
-			Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
-			NameKey = "StructureSign2x1IconArrow", Display = "Navigation Sign",
-			StandardDescription = "Directional sign with an icon and arrow for corridors and airlocks.",
-			BacklitDescription = "Backlit directional sign with icon and arrow (5 W, backup cell)."
+			NameKey = "StructureSign2x1", Display = "Sign 1x2",
+			StandardDescription = "Wide wall sign supporting text, icons, arrows, and line badges. Configure with a Labeller.",
+			BacklitDescription = "Backlit 1x2 wall sign supporting text, icons, arrows, and line badges (5 W, backup cell)."
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Picture1x1, Mount = SignMountMode.Flat, Source = baseSign1x1,
@@ -84,9 +72,9 @@ internal static class SignPrefabBuilder {
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Picture2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
-			NameKey = "StructureSign2x1Picture", Display = "Picture Sign 2x1",
+			NameKey = "StructureSign2x1Picture", Display = "Picture Sign 1x2",
 			StandardDescription = "Wide sign for schematics, maps, or colony posters. Set with a Labeller.",
-			BacklitDescription = "Backlit 2x1 picture sign for illuminated schematics and maps (5 W, backup cell)."
+			BacklitDescription = "Backlit 1x2 picture sign for illuminated schematics and maps (5 W, backup cell)."
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Station2x1, Mount = SignMountMode.Flat, Source = baseSign2x1,
@@ -97,26 +85,14 @@ internal static class SignPrefabBuilder {
 		new LayoutSpec {
 			Layout = SignLayoutMode.Text1x1, Mount = SignMountMode.Flag, Source = baseSign1x1,
 			NameKey = "StructureSign1x1Flag", Display = "Flag Sign 1x1",
-			StandardDescription = "Double-sided corridor sign mounted perpendicular to bulkheads. Front, back, and bracket paint separately.",
+			StandardDescription = "Double-sided 1x1 corridor sign mounted perpendicular to bulkheads. Supports text, icons, and arrows; front, back, and bracket paint separately.",
 			BacklitDescription = "Double-sided backlit 1x1 corridor sign (5 W, backup cell)."
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Text2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
-			NameKey = "StructureSign2x1Flag", Display = "Flag Sign 2x1",
-			StandardDescription = "Double-sided corridor sign mounted perpendicular to bulkheads. Front, back, and bracket paint separately.",
-			BacklitDescription = "Double-sided backlit 2x1 corridor sign (5 W, backup cell)."
-		},
-		new LayoutSpec {
-			Layout = SignLayoutMode.Icon1x1, Mount = SignMountMode.Flag, Source = baseSign1x1,
-			NameKey = "StructureSign1x1IconFlag", Display = "Icon Flag Sign",
-			StandardDescription = "Double-sided projecting pictogram marker for corridors and airlock approaches.",
-			BacklitDescription = "Double-sided backlit pictogram sign projecting from a bulkhead (5 W, backup cell)."
-		},
-		new LayoutSpec {
-			Layout = SignLayoutMode.IconArrow2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
-			NameKey = "StructureSign2x1IconArrowFlag", Display = "Navigation Flag Sign",
-			StandardDescription = "Double-sided projecting directional sign for junctions and shafts.",
-			BacklitDescription = "Double-sided backlit directional corridor sign (5 W, backup cell)."
+			NameKey = "StructureSign2x1Flag", Display = "Flag Sign 1x2",
+			StandardDescription = "Double-sided 1x2 corridor sign mounted perpendicular to bulkheads. Supports text, icons, and arrows; front, back, and bracket paint separately.",
+			BacklitDescription = "Double-sided backlit 1x2 corridor sign (5 W, backup cell)."
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Picture1x1, Mount = SignMountMode.Flag, Source = baseSign1x1,
@@ -126,9 +102,9 @@ internal static class SignPrefabBuilder {
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Picture2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
-			NameKey = "StructureSign2x1PictureFlag", Display = "Picture Flag Sign 2x1",
+			NameKey = "StructureSign2x1PictureFlag", Display = "Picture Flag Sign 1x2",
 			StandardDescription = "Double-sided projecting graphic plate visible from either end of a corridor.",
-			BacklitDescription = "Double-sided backlit 2x1 graphic sign for corridors (5 W, backup cell)."
+			BacklitDescription = "Double-sided backlit 1x2 graphic sign for corridors (5 W, backup cell)."
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Station2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
@@ -180,6 +156,8 @@ internal static class SignPrefabBuilder {
 		vanillaCtrl.LayoutMode = spec.Layout;
 		vanillaCtrl.MountMode = SignMountMode.Flat;
 		vanillaCtrl.LightingMode = SignLightingMode.Standard;
+		spec.Source.CustomName = spec.Display;
+		PrefabLocalization.RegisterThing(spec.Source.PrefabHash, spec.Display, spec.StandardDescription);
 		return spec.Source;
 	}
 

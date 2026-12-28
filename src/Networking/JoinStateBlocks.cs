@@ -174,6 +174,7 @@ internal static class JoinStateBlocks {
 		for (int i = 0; i < doors.Count; i++) {
 			DoorLabelState state = doors[i].state;
 			writer.WriteInt64(doors[i].id);
+			writer.WriteString(state.Front ?? string.Empty);
 			writer.WriteString(state.Back ?? string.Empty);
 			writer.WriteByte((byte)state.FrontKind);
 			writer.WriteByte((byte)state.BackKind);
@@ -189,6 +190,7 @@ internal static class JoinStateBlocks {
 		for (int i = 0; i < count; i++) {
 			long id = reader.ReadInt64();
 			DoorLabelState state = new() {
+				Front = reader.ReadString(),
 				Back = reader.ReadString(),
 				FrontKind = (DoorLabelKind)reader.ReadByte(),
 				BackKind = (DoorLabelKind)reader.ReadByte(),

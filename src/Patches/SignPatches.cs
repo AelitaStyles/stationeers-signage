@@ -8,6 +8,7 @@ using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
+using Assets.Scripts.Serialization;
 using HarmonyLib;
 using Signage.Compat;
 using Signage.Signs;
@@ -162,42 +163,87 @@ public static class SignPatches {
 		}
 	}
 
-	/// <summary>Updates front-face text and refreshes visuals when a sign or strip label is renamed.</summary>
-	internal static bool HandleOnRenamed(Structure owner) {
-		if (owner == null) return true;
-		SignController controller = owner.GetComponent<SignController>();
-		if (controller == null) return true;
+	/// <summary>Updates front-face text and refreshes visuals when a sign or strip label is renamed externally.</summary>
+	internal static bool HandleOnRenamed(Structure owner) => SignRenameSyncHelper.HandleOnRenamed(owner);
 
-		controller.FrontFace.Text = owner.DisplayName ?? string.Empty;
+	/// <summary>Refreshes sign visuals after multiplayer Thing sync completes.</summary>
+	internal static void HandleOnFinishedThingSync(Structure owner) => SignRenameSyncHelper.HandleOnFinishedThingSync(owner);
+
+	/// <summary>Restores saved sign state onto <paramref name="device"/>'s <see cref="SignController"/>.</summary>
+	internal static void HandleDeserializeSave(Device device, ThingSaveData savedData) =>
+		SignRenameSyncHelper.HandleDeserializeSave(device, savedData);
+}
+
+/// <summary>
+/// Helpers for reconciling <c>Thing.CustomName</c>, <see cref="SignSaveData"/>, and rich
+/// <see cref="SignFaceState.Text"/> across renames, joins, and saves.
+/// </summary>
+internal static class SignRenameSyncHelper {
+	/// <summary>Updates front-face text and refreshes visuals unless the rename is a stripped echo of rich text.</summary>
+	internal static bool HandleOnRenamed(Structure owner) {
+		if (owner == null || !owner.TryGetComponent(out SignController controller)) return true;
+
+		string incoming = owner.DisplayName ?? string.Empty;
+		if (!ShouldPreserveRichFrontText(owner, controller, incoming)) {
+			controller.FrontFace.Text = incoming;
+		}
 		controller.RefreshVisuals();
 		return false;
 	}
 
-	/// <summary>Refreshes sign visuals after multiplayer Thing sync completes.</summary>
+	/// <summary>Migrates legacy plain-sign custom names if needed and refreshes visuals after MP Thing sync.</summary>
 	internal static void HandleOnFinishedThingSync(Structure owner) {
-		if (owner == null) return;
-		SignController controller = owner.GetComponent<SignController>();
-		if (controller == null) return;
+		if (owner == null || !owner.TryGetComponent(out SignController controller)) return;
 
-		if (!controller.IsIconSign && !controller.IsFlagSign && !controller.IsPictureSign && !controller.IsStationSign && !controller.IsStripLabel && !controller.IsDecal) {
-			controller.FrontFace.Text = owner.DisplayName ?? string.Empty;
-		}
+		TryMigrateLegacyPlainSignName(owner, controller);
 		controller.RefreshVisuals();
 	}
 
-	/// <summary>Restores saved sign state onto <paramref name="device"/>'s <see cref="SignController"/>.</summary>
+	/// <summary>Restores <see cref="SignSaveData"/> or migrates legacy <c>CustomName</c> text on save load.</summary>
 	internal static void HandleDeserializeSave(Device device, ThingSaveData savedData) {
-		if (device == null) return;
-		SignController controller = device.GetComponent<SignController>();
-		if (controller == null) return;
+		if (device == null || !device.TryGetComponent(out SignController controller)) return;
 
 		if (savedData is SignSaveData data) {
 			SignSerialization.ReadFromSaveData(controller, data);
+			TryMigrateLegacyPlainSignName(device, controller);
 			controller.RefreshVisuals();
-		} else if (!controller.IsIconSign && !controller.IsFlagSign && !controller.IsPictureSign && !controller.IsStationSign && !controller.IsDecal) {
+			return;
+		}
+		if (IsStandardFlatSign(controller) || controller.IsStripLabel) {
 			controller.FrontFace.Text = device.DisplayName ?? string.Empty;
 			controller.RefreshVisuals();
 		}
+	}
+
+	private static void TryMigrateLegacyPlainSignName(Structure owner, SignController controller) {
+		if (!IsStandardFlatSign(controller) || SignSerialization.HasVisibleFaceContent(controller.FrontFace)) {
+			return;
+		}
+		if (!string.IsNullOrEmpty(owner.CustomName) && !IsPrefabFallbackName(owner, owner.CustomName)) {
+			controller.FrontFace.Text = owner.CustomName;
+		}
+	}
+
+	private static bool ShouldPreserveRichFrontText(Structure owner, SignController controller, string incomingName) {
+		if (SignSerialization.HasVisibleFaceContent(controller.FrontFace)) {
+			if (!IsStandardFlatSign(controller)) {
+				return !string.IsNullOrEmpty(controller.FrontFace.Text);
+			}
+			string stripped = SignMarkdown.StripToPlainName(controller.FrontFace.Text);
+			if (string.Equals(stripped, incomingName, System.StringComparison.Ordinal)) {
+				return true;
+			}
+			return string.IsNullOrEmpty(controller.FrontFace.Text);
+		}
+		return IsPrefabFallbackName(owner, incomingName);
+	}
+
+	private static bool IsStandardFlatSign(SignController controller) =>
+		!controller.IsFlagSign && controller.LayoutMode is SignLayoutMode.Text1x1 or SignLayoutMode.Text2x1;
+
+	private static bool IsPrefabFallbackName(Structure owner, string candidate) {
+		string fallback = owner.SourcePrefab != null ? owner.SourcePrefab.DisplayName : owner.PrefabName;
+		return string.Equals(fallback ?? string.Empty, candidate ?? string.Empty, System.StringComparison.Ordinal);
 	}
 }
 
@@ -247,6 +293,37 @@ internal static class SignSaveAndColorPatches {
 			if (controller != null) {
 				SignSerialization.WriteToSaveData(controller, data);
 			}
+		}
+	}
+}
+
+/// <summary>
+/// Silently upgrades retired Signage sign and decal prefab names in XML saves before <see cref="Prefab.Find(string)"/>.
+/// </summary>
+[HarmonyPatch]
+internal static class SignSaveMigrationPatches {
+	[HarmonyTargetMethod]
+	private static MethodBase TargetMethod() {
+		foreach (MethodInfo method in typeof(XmlSaveLoad).GetMethods(BindingFlags.Public | BindingFlags.Static)) {
+			if (method.Name != nameof(XmlSaveLoad.Load) || method.IsGenericMethod) continue;
+			ParameterInfo[] parameters = method.GetParameters();
+			if (parameters.Length == 2
+				&& parameters[0].ParameterType == typeof(ThingSaveData)
+				&& parameters[1].ParameterType == typeof(bool)) {
+				return method;
+			}
+		}
+		return null;
+	}
+
+	[HarmonyPrefix]
+	private static void LoadPrefix(ThingSaveData thingData) {
+		if (thingData == null || string.IsNullOrEmpty(thingData.PrefabName)) return;
+
+		int decalAspect = thingData is SignSaveData signData ? signData.DecalAspect : -1;
+		string upgraded = SignLegacyMigration.ResolveUpgradedPrefabName(thingData.PrefabName, decalAspect);
+		if (!string.Equals(upgraded, thingData.PrefabName, System.StringComparison.Ordinal)) {
+			thingData.PrefabName = upgraded;
 		}
 	}
 }

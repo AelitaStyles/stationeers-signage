@@ -138,7 +138,7 @@ internal sealed class InfopointLiveScreen {
 			? activePage.Title.ToUpperInvariant()
 			: kioskTitle;
 		if (_pageHeaderTitle != null) _pageHeaderTitle.text = pageHdr;
-		if (_bodyLabel != null) _bodyLabel.text = UiTextFormatter.FormatMarkdown(activePage.Body);
+		if (_bodyLabel != null) _bodyLabel.text = UiTextFormatter.FormatMarkdownForDisplay(activePage.Body, TextAlignmentOptions.TopLeft);
 		if (_pageScroll != null) _pageScroll.verticalNormalizedPosition = 1f;
 	}
 
@@ -299,7 +299,7 @@ internal sealed class InfopointSplitView {
 			? activePage.Title.ToUpperInvariant()
 			: $"PAGE {activePageIndex + 1}";
 		if (_pageTitle != null) _pageTitle.text = pageHdr;
-		if (_bodyLabel != null) _bodyLabel.text = UiTextFormatter.FormatMarkdown(activePage.Body);
+		if (_bodyLabel != null) _bodyLabel.text = UiTextFormatter.FormatMarkdownForDisplay(activePage.Body, TextAlignmentOptions.TopLeft);
 		if (_pageScroll != null) _pageScroll.verticalNormalizedPosition = 1f;
 
 		if (_menuListContent == null) return;

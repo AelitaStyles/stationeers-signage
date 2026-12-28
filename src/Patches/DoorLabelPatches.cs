@@ -10,8 +10,8 @@ using Stationeers.ModKit;
 namespace Signage.Patches;
 
 /// <summary>
-/// Gives two-sided doors separate front and back labels: lays out the label meshes, and saves and
-/// syncs the back label (the front is the door's normal name).
+/// Gives two-sided doors separate front and back labels: lays out the label overlays, and saves
+/// per-side <see cref="DoorLabelState"/> entries alongside the door's vanilla save record.
 /// </summary>
 [HarmonyPatch]
 public static class DoorLabelPatches {

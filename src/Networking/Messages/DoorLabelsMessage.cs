@@ -11,10 +11,13 @@ using Stationeers.ModKit;
 
 namespace Signage.Networking.Messages;
 
-/// <summary>Network message carrying the back label, per-side display kinds, and icon keys of a two-sided door.</summary>
+/// <summary>Network message carrying the front/back Markdown text, per-side display kinds, and icon keys of a two-sided door.</summary>
 public sealed class DoorLabelsMessage : INetworkMessage {
 	/// <summary>Reference ID of the target door.</summary>
 	public long ThingId { get; set; }
+
+	/// <summary>Front-side Markdown text (empty falls back to <c>Door.DisplayName</c>).</summary>
+	public string Front { get; set; } = string.Empty;
 
 	/// <summary>Back-side text override (empty repeats the front).</summary>
 	public string Back { get; set; } = string.Empty;
@@ -34,6 +37,7 @@ public sealed class DoorLabelsMessage : INetworkMessage {
 	/// <inheritdoc />
 	public void Serialize(RocketBinaryWriter writer) {
 		writer.WriteInt64(ThingId);
+		writer.WriteString(Front ?? string.Empty);
 		writer.WriteString(Back ?? string.Empty);
 		writer.WriteByte(FrontKind);
 		writer.WriteByte(BackKind);
@@ -44,6 +48,7 @@ public sealed class DoorLabelsMessage : INetworkMessage {
 	/// <inheritdoc />
 	public void Deserialize(RocketBinaryReader reader) {
 		ThingId = reader.ReadInt64();
+		Front = reader.ReadString() ?? string.Empty;
 		Back = reader.ReadString() ?? string.Empty;
 		FrontKind = reader.ReadByte();
 		BackKind = reader.ReadByte();
@@ -58,6 +63,7 @@ public sealed class DoorLabelsMessage : INetworkMessage {
 		}
 
 		DoorSideLabels.Set(door, new DoorLabelState {
+			Front = Front,
 			Back = Back,
 			FrontKind = (DoorLabelKind)FrontKind,
 			BackKind = (DoorLabelKind)BackKind,
@@ -73,6 +79,7 @@ public sealed class DoorLabelsMessage : INetworkMessage {
 	private bool MatchesAppliedState(DoorLabelState applied) =>
 		(byte)applied.FrontKind == FrontKind
 		&& (byte)applied.BackKind == BackKind
+		&& Same(applied.Front, Front)
 		&& Same(applied.Back, Back)
 		&& Same(applied.FrontIconKey, FrontIconKey)
 		&& Same(applied.BackIconKey, BackIconKey);

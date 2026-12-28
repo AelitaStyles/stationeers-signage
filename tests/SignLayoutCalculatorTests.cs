@@ -53,23 +53,25 @@ public sealed class SignLayoutCalculatorTests {
 	}
 
 	[Fact]
-	public void Compute_1x1_HeroWithLineBadge_PopulatesCentredBadgeText() {
+	public void Compute_1x1_HeroWithLineBadgeAndText_PopulatesStackedHeroAndText() {
 		SignFaceState face = SignFaceState.Blank;
 		face.BadgeColorIndex = 0;
 		face.BadgeCode = "M1";
-		face.Text = "IgnoredIn1x1";
+		face.Text = "MAIN";
 
-		SignFaceLayout layout = SignLayoutCalculator.Compute(256, 256, SignLayoutMode.Icon1x1, face);
+		SignFaceLayout layout = SignLayoutCalculator.Compute(256, 256, SignLayoutMode.Text1x1, face);
 
 		Assert.True(layout.HasHero);
-		Assert.False(layout.HasText);
+		Assert.True(layout.HasText);
 		Assert.True(layout.HasBadgeText);
 		Assert.Equal(TextAlignmentOptions.Center, layout.BadgeTextAlignment);
 		Assert.Equal(layout.HeroRect.width, layout.HeroRect.height);
 		AssertInsideBounds(layout.HeroRect, 256, 256);
+		AssertInsideBounds(layout.TextRect, 256, 256);
 		AssertInsideBounds(layout.BadgeTextRect, 256, 256);
 		Assert.True(layout.BadgeTextRect.xMin >= layout.HeroRect.xMin);
 		Assert.True(layout.BadgeTextRect.xMax <= layout.HeroRect.xMax);
+		Assert.True(layout.HeroRect.yMin >= layout.TextRect.yMax);
 	}
 
 	[Fact]

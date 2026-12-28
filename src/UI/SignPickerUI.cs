@@ -189,6 +189,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 			_draftBack.BorderStyle = _target.BackFace.BorderStyle;
 			_scaleBar.ApplyToTarget(_target);
 			_target.ApplyConfig(_draftFront, _draftBack, broadcast: true);
+			SignPickerScaleBar.SyncStrippedOwnerName(_target, _draftFront, _draftBack);
 		}
 		Close();
 	}
@@ -225,9 +226,9 @@ public sealed class SignPickerUI : ModalWindowBase {
 	}
 
 	private void SyncSectionVisibility(SignFaceState face) {
-		bool showIconGrid = face.Enabled && (_target.IsIconSign || _target.IsStripLabel || _target.IsIconArrowDecal || _target.IsIconDecal);
-		bool showArrow = face.Enabled && (_target.LayoutMode == SignLayoutMode.IconArrow2x1 || _target.IsStripLabel || _target.IsIconArrowDecal);
-		bool showText = face.Enabled && _target.LayoutMode != SignLayoutMode.Icon1x1 && !_target.IsIconDecal;
+		bool showIconGrid = face.Enabled && !_target.IsStationSign;
+		bool showArrow = face.Enabled && !_target.IsStationSign;
+		bool showText = face.Enabled;
 
 		_textArrowSection.SetVisibility(showText, showArrow);
 		_iconSection.SetVisible(showIconGrid);
@@ -306,6 +307,7 @@ internal sealed class SignPickerTextArrowSection {
 
 	private GameObject _textSection;
 	private TMP_InputField _textInput;
+	private MarkdownLiveInput _liveMarkdown;
 	private GameObject _arrowSection;
 	private TMP_Dropdown _arrowDropdown;
 
@@ -314,10 +316,12 @@ internal sealed class SignPickerTextArrowSection {
 		_setDraft = setDraft;
 	}
 
-	/// <summary>Builds the multi-line sign text input and direction arrow dropdown inside <paramref name="panel"/>.</summary>
+	/// <summary>Builds the multi-line Markdown sign text input and direction arrow dropdown inside <paramref name="panel"/>.</summary>
 	public void Build(Transform panel) {
 		_textSection = ModalBuilder.CreateSection(panel, "TextSection");
-		_textInput = InputFieldBuilder.Create(_textSection.transform, "Sign text", 128, height: 88f, multiLine: true);
+		_textInput = InputFieldBuilder.Create(_textSection.transform, "Sign text", SignSerialization.MaxTextLength, height: 88f, multiLine: true);
+		_liveMarkdown = _textInput.gameObject.AddComponent<MarkdownLiveInput>();
+		_liveMarkdown.IsEnabled = true;
 		_textInput.onValueChanged.AddListener(val => {
 			SignFaceState f = _getDraft();
 			f.Text = val ?? string.Empty;
@@ -343,53 +347,23 @@ internal sealed class SignPickerTextArrowSection {
 		InputFieldBuilder.SetPlaceholder(_textInput, isStation ? "Station name" : "Sign text");
 		_textInput.SetTextWithoutNotify(face.Text ?? string.Empty);
 		_textInput.ForceLabelUpdate();
+		_liveMarkdown?.ApplyFormatting();
 		_arrowDropdown.SetValueWithoutNotify((int)face.Arrow);
 		_arrowDropdown.RefreshShownValue();
 		DropdownBuilder.SyncCaptionIcon(_arrowDropdown);
 	}
 }
 
-/// <summary>Manages the decal aspect-ratio dropdown and scale slider rows inside <see cref="SignPickerUI"/>.</summary>
+/// <summary>Manages the decal scale slider row inside <see cref="SignPickerUI"/>.</summary>
 internal sealed class SignPickerScaleBar {
-	private static readonly (string label, Sprite icon)[] AspectOptions = {
-		("1x1", null),
-		("1x2", null),
-		("1x3", null)
-	};
-
-	private GameObject _ratioRow;
-	private TMP_Dropdown _ratioDropdown;
 	private GameObject _row;
 	private Slider _slider;
 	private TextMeshProUGUI _valueLabel;
 
 	public float SelectedScale { get; private set; } = 1f;
-	public SignDecalAspect SelectedAspect { get; private set; } = SignDecalAspect.Ratio1x2;
 
-	/// <summary>Builds the decal aspect-ratio dropdown and scale slider rows inside <paramref name="panel"/>.</summary>
-	public void Build(Transform panel) {
-		BuildRatioRow(panel);
-		BuildScaleRow(panel);
-	}
-
-	private void BuildRatioRow(Transform panel) {
-		_ratioRow = ModalBuilder.CreateRow(panel, "DecalRatioRow", 32f, 12f);
-		TextMeshProUGUI ratioLbl = ModalBuilder.CreateSectionHeader(_ratioRow.transform, "Ratio");
-		LayoutElement labelLe = ratioLbl.gameObject.GetComponent<LayoutElement>();
-		labelLe.preferredWidth = 64f;
-		labelLe.flexibleWidth = 0f;
-
-		_ratioDropdown = DropdownBuilder.Create(_ratioRow.transform, AspectOptions, idx => {
-			SelectedAspect = idx switch {
-				0 => SignDecalAspect.Ratio1x1,
-				2 => SignDecalAspect.Ratio1x3,
-				_ => SignDecalAspect.Ratio1x2
-			};
-		}, height: 30f);
-		LayoutElement ddLe = _ratioDropdown.gameObject.GetComponent<LayoutElement>() ?? _ratioDropdown.gameObject.AddComponent<LayoutElement>();
-		ddLe.flexibleWidth = 1f;
-		_ratioRow.SetActive(false);
-	}
+	/// <summary>Builds the decal scale slider row inside <paramref name="panel"/>.</summary>
+	public void Build(Transform panel) => BuildScaleRow(panel);
 
 	private void BuildScaleRow(Transform panel) {
 		_row = ModalBuilder.CreateRow(panel, "DecalScaleRow", 30f, 12f);
@@ -416,18 +390,10 @@ internal sealed class SignPickerScaleBar {
 		_row.SetActive(false);
 	}
 
-	/// <summary>Synchronises ratio dropdown and scale slider visibility and values from <paramref name="sign"/>.</summary>
+	/// <summary>Synchronises scale slider visibility and value from <paramref name="sign"/>.</summary>
 	public void SyncForTarget(SignController sign) {
 		bool isDecal = sign != null && sign.IsDecal;
-		bool showRatio = isDecal && !sign.IsIconDecal;
 		SelectedScale = isDecal ? SignSerialization.ClampDecalScale(sign.DecalScale) : 1f;
-		SelectedAspect = isDecal ? SignSerialization.SanitizeDecalAspect(sign, (int)sign.DecalAspect) : SignDecalAspect.Ratio1x2;
-
-		_ratioRow.SetActive(showRatio);
-		if (showRatio && _ratioDropdown != null) {
-			_ratioDropdown.SetValueWithoutNotify((int)SelectedAspect);
-			_ratioDropdown.RefreshShownValue();
-		}
 
 		_row.SetActive(isDecal);
 		if (isDecal && _slider != null) {
@@ -436,16 +402,26 @@ internal sealed class SignPickerScaleBar {
 		}
 	}
 
-	/// <summary>Applies the selected scale and aspect ratio to <paramref name="sign"/> when it is a decal.</summary>
+	/// <summary>Applies the selected scale to <paramref name="sign"/> when it is a decal.</summary>
 	public void ApplyToTarget(SignController sign) {
 		if (sign == null || !sign.IsDecal) return;
 		sign.DecalScale = SelectedScale;
-		sign.DecalAspect = sign.IsIconDecal ? SignDecalAspect.Ratio1x1 : SelectedAspect;
 	}
 
 	/// <summary>Returns <c>true</c> when <paramref name="sign"/> can be confirmed with <paramref name="frontFace"/>.</summary>
 	public static bool CanConfirm(SignController sign, SignFaceState frontFace) =>
 		!sign.IsDecal || SignSerialization.HasVisibleFaceContent(frontFace);
+
+	/// <summary>Updates the owning structure's <c>CustomName</c> to a stripped plain-text summary of its label.</summary>
+	public static void SyncStrippedOwnerName(SignController sign, SignFaceState front, SignFaceState back) {
+		string primaryText = front.Text;
+		if (string.IsNullOrWhiteSpace(primaryText) && sign.IsFlagSign) {
+			primaryText = back.Text;
+		}
+		if (!string.IsNullOrWhiteSpace(primaryText)) {
+			Patches.PlainSignTextPrompt.RenameThingStripped(sign.OwnerStructure, primaryText);
+		}
+	}
 
 	private static string FormatScale(float scale) => $"{Mathf.Round(scale * 20f) / 20f:0.00}x";
 }

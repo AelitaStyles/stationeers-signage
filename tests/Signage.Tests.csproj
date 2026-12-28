@@ -22,10 +22,16 @@
 		<Compile Include="../../stationeers-modkit/src/Core/ThingLifetime.Pure.cs" Link="Production/ModKit/ThingLifetime.Pure.cs" />
 		<Compile Include="../../stationeers-uikit/src/Screens/Core/ScreenAspectLayout.cs" Link="Production/UiKit/ScreenAspectLayout.cs" />
 		<Compile Include="../../stationeers-uikit/src/Screens/Core/PaintPaletteHelper.cs" Link="Production/UiKit/PaintPaletteHelper.cs" />
+		<Compile Include="../../stationeers-uikit/src/Core/UiTextFormatter.NoParse.cs" Link="Production/UiKit/UiTextFormatter.NoParse.cs" />
+		<Compile Include="../src/Compat/MonorailLineNaming.cs" Link="Production/Compat/MonorailLineNaming.cs" />
+		<Compile Include="../src/Compat/MonorailRailGraph.cs" Link="Production/Compat/MonorailRailGraph.cs" />
 		<Compile Include="../src/Config/CustomUploadMode.cs" Link="Production/Config/CustomUploadMode.cs" />
 		<Compile Include="../src/Config/UploadAccessList.cs" Link="Production/Config/UploadAccessList.cs" />
 		<Compile Include="../src/Circuitboards/Picture/PictureBoardState.cs" Link="Production/Circuitboards/Picture/PictureBoardState.cs" />
+		<Compile Include="../src/Circuitboards/TransitMap/TransitMapLabelPlacer.cs" Link="Production/Circuitboards/TransitMap/TransitMapLabelPlacer.cs" />
 		<Compile Include="../src/Signs/SignTypes.cs" Link="Production/Signs/SignTypes.cs" />
+		<Compile Include="../src/Signs/SignLegacyMigration.cs" Link="Production/Signs/SignLegacyMigration.cs" />
+		<Compile Include="../src/Signs/SignMarkdown.cs" Link="Production/Signs/SignMarkdown.cs" />
 		<Compile Include="../src/Signs/SignSaveData.cs" Link="Production/Signs/SignSaveData.cs" />
 		<Compile Include="../src/Signs/SignSerialization.cs" Link="Production/Signs/SignSerialization.cs" />
 		<Compile Include="../src/Signs/SignLayoutCalculator.cs" Link="Production/Signs/SignLayoutCalculator.cs" />
@@ -36,6 +42,7 @@
 		<Compile Include="../src/Paint/PhosphorPaint.cs" Link="Production/Paint/PhosphorPaint.cs" />
 		<Compile Include="../src/Paint/PhosphorPhysics.cs" Link="Production/Paint/PhosphorPhysics.cs" />
 		<Compile Include="../src/Doors/DoorHazardState.cs" Link="Production/Doors/DoorHazardState.cs" />
+		<Compile Include="../src/Doors/DoorLabelFormatter.cs" Link="Production/Doors/DoorLabelFormatter.cs" />
 		<Compile Include="../src/TankLabels/TankLabelGeometry.cs" Link="Production/TankLabels/TankLabelGeometry.cs" />
 	</ItemGroup>
 </Project>

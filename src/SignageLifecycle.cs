@@ -31,6 +31,7 @@ internal static class SignageLifecycle {
 		lifecycle.Clear();
 
 		lifecycle.OnPrefabsLoaded(PrefabRegistry.RegisterAllPrefabs);
+		lifecycle.OnPrefabsLoaded(() => MonorailTrainSignCompat.TryInstall(SignagePlugin.HarmonyInstance));
 		lifecycle.OnBeforePopulateInputPrefabs(PrefabRegistry.RegisterAllPrefabs);
 		lifecycle.OnInputPrefabsPopulated(PrefabThumbnailRenderer.SyncAllInputPrefabsThumbnails);
 		lifecycle.OnBeforeStationpediaInitialize(OnBeforeStationpediaInitialize);
@@ -46,6 +47,7 @@ internal static class SignageLifecycle {
 		lifecycle.OnClearWorld(PlacementPatches.ClearSessionState);
 
 		lifecycle.OnClearPrefabs(PrefabRegistry.Reset);
+		lifecycle.OnClearPrefabs(DoorLabelTmpOverlay.Shutdown);
 		lifecycle.OnClearPrefabs(DoorHazardMaterialBuilder.Reset);
 
 		// ModLifecycle.RunShutdown executes in reverse registration order.
@@ -67,6 +69,7 @@ internal static class SignageLifecycle {
 		lifecycle.OnShutdown(SignPickerUI.Shutdown);
 		lifecycle.OnShutdown(DoorLabelUI.Shutdown);
 		lifecycle.OnShutdown(DoorLabelIcon.Shutdown);
+		lifecycle.OnShutdown(DoorLabelTmpOverlay.Shutdown);
 		lifecycle.OnShutdown(DoorHazardMaterialBuilder.Reset);
 	}
 
@@ -105,6 +108,7 @@ internal static class SignageCompatLifecycle {
 	internal static void InstallCompatHooks(Harmony harmony) {
 		CableLabelsCompat.TryInstall(harmony);
 		ModularConsoleCompat.TryInstall(harmony);
+		MonorailTrainSignCompat.TryInstall(harmony);
 		SprayerMkIICompat.TryInitialize();
 		LabelSurfaceRegistry.InstallPendingPatches(harmony);
 	}
@@ -114,6 +118,7 @@ internal static class SignageCompatLifecycle {
 		lifecycle.OnShutdown(SignageUploadCommand.Unregister);
 		lifecycle.OnShutdown(CableLabelsCompat.Shutdown);
 		lifecycle.OnShutdown(ModularConsoleCompat.Shutdown);
+		lifecycle.OnShutdown(MonorailTrainSignCompat.Shutdown);
 		lifecycle.OnShutdown(MonorailTopologyReader.Shutdown);
 		lifecycle.OnShutdown(MonorailCompat.Shutdown);
 		lifecycle.OnShutdown(SprayerMkIICompat.Shutdown);

@@ -73,7 +73,8 @@ internal sealed class SignBoardLiveScreen {
 		_messageLabel.alignment = TextAlignmentOptions.Center;
 		_messageLabel.enableWordWrapping = true;
 		_messageLabel.enableAutoSizing = true;
-		_messageLabel.fontSizeMin = 18f;
+		_messageLabel.richText = true;
+		_messageLabel.fontSizeMin = 12f;
 		_messageLabel.fontSizeMax = 64f;
 		_messageLabel.raycastTarget = false;
 	}
@@ -99,12 +100,16 @@ internal sealed class SignBoardLiveScreen {
 		Texture2D arrowTex = ApplyArrowAppearance(arrow, fg);
 
 		if (_messageLabel != null) {
-			_messageLabel.text = text ?? string.Empty;
 			_messageLabel.color = fg;
 			_messageLabel.alignment = TextAlignmentOptions.Center;
 		}
 
 		ApplyContentLayout(mode, iconTex != null, !string.IsNullOrWhiteSpace(text), mode == 4 && arrowTex != null, hazardStripes, arrow);
+		if (_messageLabel != null) {
+			TextAlignmentOptions effectiveAlignment = SignBoardStaticAssets.ResolveAlignment(text, _messageLabel.alignment);
+			_messageLabel.alignment = effectiveAlignment;
+			_messageLabel.text = SignBoardStaticAssets.FormatMessage(text, effectiveAlignment);
+		}
 		_cycleTime = 0f;
 	}
 
@@ -380,6 +385,14 @@ internal sealed class SignBoardLiveScreen {
 internal static class SignBoardStaticAssets {
 	private static Texture2D _hazardStripeTexture;
 	private static Sprite _innerCardSprite;
+
+	/// <summary>Resolves smart Markdown alignment for sign board copy.</summary>
+	internal static TextAlignmentOptions ResolveAlignment(string text, TextAlignmentOptions baseAlignment) =>
+		SignMarkdown.ResolveDisplayAlignment(text, baseAlignment);
+
+	/// <summary>Formats Markdown-lite sign board copy into TMP rich text matching <paramref name="alignment"/>.</summary>
+	internal static string FormatMessage(string text, TextAlignmentOptions alignment) =>
+		SignMarkdown.FormatForDisplay(text, alignment);
 
 	/// <summary>Destroys cached hazard stripe and inner card GPU assets.</summary>
 	internal static void Clear() {

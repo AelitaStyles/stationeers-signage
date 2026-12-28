@@ -10,12 +10,11 @@ using UnityEngine;
 namespace Signage.Prefabs;
 
 /// <summary>
-/// Builds and registers flush-mounted Text Decal and Navigation Decal (icon + text + optional arrow)
-/// constructables on <c>ItemKitSign</c>.
+/// Builds and registers flush-mounted 1x1, 1x2, and 1x3 sign decal constructables on <c>ItemKitSign</c>.
 /// </summary>
 internal static class SignDecalPrefabBuilder {
 	/// <summary>
-	/// Creates Text Decal and Navigation Decal prefabs cloned from <c>StructureSign2x1</c>
+	/// Creates 1x1, 1x2, and 1x3 flush sign decal prefabs cloned from <c>StructureSign1x1</c>
 	/// and attaches them to <c>ItemKitSign</c>.
 	/// </summary>
 	public static void BuildAll() {
@@ -29,32 +28,32 @@ internal static class SignDecalPrefabBuilder {
 		AttachVariant(
 			baseKit,
 			baseSign1x1,
-			"StructureTextDecal",
-			"Text Decal",
-			"Frameless wall text decal with selectable 1x1, 1x2, or 1x3 ratio. Edit and scale with a Labeller, or spray paint to recolour.",
-			SignLayoutMode.TextDecal,
-			SignDecalAspect.Ratio1x2,
-			offset1x2X
-		);
-		AttachVariant(
-			baseKit,
-			baseSign1x1,
-			"StructureIconDecal",
-			"Icon Decal",
-			"Frameless wall icon decal. Pick an icon and scale with a Labeller, or spray paint to recolour.",
-			SignLayoutMode.IconDecal,
+			"StructureDecal1x1",
+			"Decal 1x1",
+			"Frameless 1x1 wall decal supporting text, icons, arrows, and line badges. Edit and scale with a Labeller, or spray paint to recolour.",
+			SignLayoutMode.IconArrowDecal,
 			SignDecalAspect.Ratio1x1,
 			0f
 		);
 		AttachVariant(
 			baseKit,
 			baseSign1x1,
-			"StructureIconArrowDecal",
-			"Navigation Decal",
-			"Frameless wall decal with icon, text, optional arrow, and selectable 1x1, 1x2, or 1x3 ratio. Edit and scale with a Labeller, or spray paint to recolour.",
+			"StructureDecal1x2",
+			"Decal 1x2",
+			"Frameless 1x2 wall decal supporting text, icons, arrows, and line badges. Edit and scale with a Labeller, or spray paint to recolour.",
 			SignLayoutMode.IconArrowDecal,
 			SignDecalAspect.Ratio1x2,
 			offset1x2X
+		);
+		AttachVariant(
+			baseKit,
+			baseSign1x1,
+			"StructureDecal1x3",
+			"Decal 1x3",
+			"Frameless 1x3 wall decal supporting text, icons, arrows, and line badges. Edit and scale with a Labeller, or spray paint to recolour.",
+			SignLayoutMode.IconArrowDecal,
+			SignDecalAspect.Ratio1x3,
+			0f
 		);
 	}
 
@@ -70,6 +69,7 @@ internal static class SignDecalPrefabBuilder {
 	) {
 		Sign sign = PrefabCloneHelper.CloneDormant(source, prefabName, clone => {
 			clone.CustomName = displayName;
+			clone.SmallCollisionType = SmallGridBlock.None; // Flush surface decal; does not block wall cables, pipes, or devices
 			clone.PaintableMaterial = null;
 			clone.CustomColor = new ColorSwatch();
 			clone.textTextureWidth = 1;
@@ -176,6 +176,7 @@ internal static class SignDecalQuadBuilder {
 		if (col != null) {
 			col.center = localCenter;
 			col.size = colSize;
+			col.isTrigger = true;
 		}
 		sign.Bounds = new Bounds(localCenter, colSize);
 	}

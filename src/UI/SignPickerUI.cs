@@ -4,6 +4,7 @@
 using Signage.Icons;
 using Signage.Signs;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -20,8 +21,9 @@ public sealed class SignPickerUI : ModalWindowBase {
 	/// <inheritdoc />
 	protected override void OnEscapePressed() => Close();
 
-	private static SignPickerUI _instance;
+	private static readonly SingletonModalHost<SignPickerUI> Host = new("Signage_SignPickerUI");
 
+	private readonly OwnedUnityResourceBag _resources = new();
 	private SignController _target;
 	private bool _editingBack;
 	private SignFaceState _draftFront;
@@ -41,44 +43,41 @@ public sealed class SignPickerUI : ModalWindowBase {
 	/// Opens the sign picker for the given sign or strip label.
 	/// </summary>
 	public static void Open(SignController sign, bool startOnBackFace = false) {
-		if (sign == null || UiPrimitives.IsHeadless) return;
-		EnsureInstance();
-		_instance._target = sign;
-		_instance._draftFront = sign.FrontFace;
-		_instance._draftBack = sign.BackFace;
-		_instance._editingBack = sign.IsFlagSign && startOnBackFace;
-		_instance._modalRoot.SetActive(true);
-		_instance._modalRoot.transform.SetAsLastSibling();
-		_instance._iconSection.EnsureUpToDate();
-		_instance._iconSection.ResetSearch();
-		_instance.SyncUiFromDraft();
-		_instance.AcquireModalInput();
+		if (sign == null) return;
+		SignPickerUI inst = EnsureInstance();
+		if (inst == null) return;
+		inst._target = sign;
+		inst._draftFront = sign.FrontFace;
+		inst._draftBack = sign.BackFace;
+		inst._editingBack = sign.IsFlagSign && startOnBackFace;
+		inst._modalRoot.SetActive(true);
+		inst._modalRoot.transform.SetAsLastSibling();
+		inst._iconSection.EnsureUpToDate();
+		inst._iconSection.ResetSearch();
+		inst.SyncUiFromDraft();
+		inst.AcquireModalInput();
 	}
 
 	/// <summary>
 	/// Closes the modal and releases input focus.
 	/// </summary>
-	public static void Close() {
-		if (_instance == null) return;
-		_instance._target = null;
-		if (_instance._modalRoot != null) {
-			_instance._modalRoot.SetActive(false);
+	public static void Close() => Host.Current?.CloseModal();
+
+	/// <inheritdoc />
+	public override void CloseModal() {
+		_target = null;
+		if (_modalRoot != null) {
+			_modalRoot.SetActive(false);
 		}
-		_instance.ReleaseModalInput();
+		ReleaseModalInput();
 	}
 
 	/// <summary>
 	/// Closes the modal, destroys cached arrow dropdown sprites, and destroys the persistent UI instance on plugin teardown.
 	/// </summary>
 	internal static void Shutdown() {
-		Close();
 		SignArrowDropdownCache.Shutdown();
-		if (_instance != null) {
-			SignPickerUI inst = _instance;
-			_instance = null;
-			if (inst._modalRoot != null) Destroy(inst._modalRoot);
-			Destroy(inst.gameObject);
-		}
+		Host.Reset();
 	}
 
 	/// <summary>
@@ -92,17 +91,24 @@ public sealed class SignPickerUI : ModalWindowBase {
 		base.Update();
 	}
 
-	private static void EnsureInstance() {
-		if (_instance != null) return;
-		GameObject go = new("Signage_SignPickerUI");
-		DontDestroyOnLoad(go);
-		_instance = go.AddComponent<SignPickerUI>();
-		_instance.BuildUi();
+	protected override void OnDestroy() {
+		base.OnDestroy();
+		_resources.DestroyAll();
+		Host.NotifyDestroyed(this);
+	}
+
+	private static SignPickerUI EnsureInstance() {
+		bool created = Host.Current == null;
+		SignPickerUI inst = Host.GetOrCreate();
+		if (inst != null && created) {
+			inst.BuildUi();
+		}
+		return inst;
 	}
 
 	private void BuildUi() {
 		var (root, panel) = ModalBuilder.Create("Signage_SignPickerModal", 560f, 520f, autoFitHeight: true);
-		_modalRoot = root;
+		_modalRoot = _resources.Track(root);
 		_panelRt = panel;
 
 		_titleLabel = ModalBuilder.CreateHeader(panel, "SIGN");

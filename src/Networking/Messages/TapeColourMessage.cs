@@ -14,7 +14,7 @@ namespace Signage.Networking.Messages;
 /// <summary>
 /// Server-to-client network message synchronising secondary stripe colour and phosphor channels on tape strips and rolls.
 /// </summary>
-public sealed class TapeColorMessage : INetworkMessage {
+public sealed class TapeColourMessage : INetworkMessage {
 	/// <summary>Reference ID of the target tape strip or roll.</summary>
 	public long ThingId { get; set; }
 
@@ -49,7 +49,7 @@ public sealed class TapeColorMessage : INetworkMessage {
 		if (NetworkManager.IsServer) return;
 
 		if (!ThingLifetime.TryFindAlive(ThingId, out Thing thing)
-			|| !thing.TryGetComponent(out ITapeColorChannels target)) {
+			|| !thing.TryGetComponent(out ITapeColourChannels target)) {
 			return;
 		}
 

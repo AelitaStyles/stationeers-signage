@@ -95,9 +95,6 @@ internal static class ModularLabelSidecarMigration {
 		}
 	}
 
-	private static string GetSidecarPath() {
-		XmlSaveLoad saveLoad = XmlSaveLoad.Instance;
-		string dir = saveLoad != null ? saveLoad.CurrentWorldSave?.World?.DirectoryName : null;
-		return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, SidecarFileName);
-	}
+	private static string GetSidecarPath() =>
+		Stationeers.ModKit.WorldSidecarStorage.ResolveDirectory(SidecarFileName);
 }

@@ -120,7 +120,7 @@ public static class PictureCache {
 	/// Checks loaded animations first, then peeks only the first 12 bytes on disk.
 	/// </summary>
 	public static bool IsCachedBlobGif(string sha256Hex) {
-		if (!PictureSanitizer.IsValidHash(sha256Hex)) return false;
+		if (!PictureSanitiser.IsValidHash(sha256Hex)) return false;
 		if (LoadedAnimations.ContainsKey(sha256Hex)) return true;
 		return PictureDiskStore.IsCachedBlobAnimatedContainer(sha256Hex);
 	}
@@ -129,7 +129,7 @@ public static class PictureCache {
 	/// Returns a previously decoded VRAM texture if cached and touches its LRU timestamp.
 	/// </summary>
 	public static Texture2D TryGetLoadedTexture(string sha256Hex) {
-		if (!PictureSanitizer.IsValidHash(sha256Hex)) return null;
+		if (!PictureSanitiser.IsValidHash(sha256Hex)) return null;
 		if (LoadedTextures.TryGetValue(sha256Hex, out CachedTextureEntry entry) && entry.Texture != null) {
 			entry.LastUsedTime = Time.unscaledTime;
 			return entry.Texture;
@@ -141,7 +141,7 @@ public static class PictureCache {
 	/// Returns a previously decoded animated GIF handle if cached and touches its LRU timestamp.
 	/// </summary>
 	public static AnimatedPicture TryGetLoadedAnimation(string sha256Hex) {
-		if (!PictureSanitizer.IsValidHash(sha256Hex)) return null;
+		if (!PictureSanitiser.IsValidHash(sha256Hex)) return null;
 		if (LoadedAnimations.TryGetValue(sha256Hex, out CachedAnimationEntry entry)
 			&& entry.Animation != null
 			&& entry.Animation.Texture != null) {
@@ -159,7 +159,7 @@ public static class PictureCache {
 		AnimatedPicture existing = TryGetLoadedAnimation(sha256Hex);
 		if (existing != null) return existing;
 
-		if (!PictureSanitizer.IsValidHash(sha256Hex) || decoded == null || decoded.FrameCount == 0) {
+		if (!PictureSanitiser.IsValidHash(sha256Hex) || decoded == null || decoded.FrameCount == 0) {
 			return null;
 		}
 
@@ -196,11 +196,11 @@ public static class PictureCache {
 	private static bool IsDecodableStaticBlob(byte[] bytes) =>
 		bytes != null
 		&& bytes.Length > 0
-		&& PictureSanitizer.TryReadHeaderDimensions(bytes, out DetectedImageFormat fmt, out int w, out int h)
+		&& PictureSanitiser.TryReadHeaderDimensions(bytes, out DetectedImageFormat fmt, out int w, out int h)
 		&& fmt != DetectedImageFormat.Gif
 		&& fmt != DetectedImageFormat.WebP
-		&& w <= PictureSanitizer.MaxProtocolTextureDimension
-		&& h <= PictureSanitizer.MaxProtocolTextureDimension;
+		&& w <= PictureSanitiser.MaxProtocolTextureDimension
+		&& h <= PictureSanitiser.MaxProtocolTextureDimension;
 
 	private static void FinalizeStaticTexture(Texture2D tex) {
 		tex.wrapMode = TextureWrapMode.Clamp;

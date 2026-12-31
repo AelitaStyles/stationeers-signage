@@ -382,7 +382,7 @@ public static class SignSerialization {
 	/// without being blocked by an existing custom blob on the untouched face.
 	/// </summary>
 	public static bool IsPictureFaceUnchanged(SignPictureFaceState current, byte rawSource, int builtinIndex, string rawHash) {
-		PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(rawSource);
+		PictureSourceKind kind = PictureSanitiser.SanitizeSourceKind(rawSource);
 		if (kind != current.Source) return false;
 		if (kind == PictureSourceKind.Builtin) {
 			return current.BuiltinIndex == Math.Max(0, builtinIndex);
@@ -473,10 +473,10 @@ public static class SignSerialization {
 	};
 
 	private static SignPictureFaceState SanitizePictureFace(int rawSource, int builtinIndex, string rawHash) {
-		PictureSourceKind source = PictureSanitizer.SanitizeSourceKind(rawSource);
+		PictureSourceKind source = PictureSanitiser.SanitizeSourceKind(rawSource);
 		int index = Math.Max(0, builtinIndex);
 		string hash = source switch {
-			PictureSourceKind.CustomBlob => PictureSanitizer.IsValidHash(rawHash) ? rawHash : string.Empty,
+			PictureSourceKind.CustomBlob => PictureSanitiser.IsValidHash(rawHash) ? rawHash : string.Empty,
 			PictureSourceKind.ModArtwork => IconRegistry.SanitizeKey(rawHash),
 			_ => string.Empty
 		};

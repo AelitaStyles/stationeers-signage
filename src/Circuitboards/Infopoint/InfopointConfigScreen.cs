@@ -6,6 +6,7 @@ using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Objects.Pipes;
 using Signage.Signs;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -84,7 +85,7 @@ internal sealed class InfopointConfigScreen {
 		}
 
 		if (_board.IsConfigScreenWide) {
-			ScreenListBuilder.PopulateTwoColumn(_pageListContent, indices, AddPageRow, rowHeight: 32f, spacing: 6f, rowPrefix: "PagePair");
+			ScreenListBuilder.CreateMultiColumnGrid(_pageListContent, indices, columns: 2, rowPrefix: "PagePair", rowHeight: 32f, spacing: 6f, renderCell: AddPageRow);
 		} else {
 			for (int i = 0; i < indices.Count; i++) {
 				AddPageRow(_pageListContent, indices[i]);

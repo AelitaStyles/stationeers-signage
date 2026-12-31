@@ -6,9 +6,10 @@ using System.IO;
 using Assets.Scripts.Objects;
 using Cysharp.Threading.Tasks;
 using Signage.Circuitboards;
-using Signage.Config;
+using Signage.Core;
 using Signage.Pictures;
 using Signage.Signs;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -33,8 +34,12 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		ImportUrl = 2
 	}
 
-	private static PicturePickerUI _instance;
+	private static readonly SingletonModalHost<PicturePickerUI> Host = new("Signage_PicturePickerUI");
 
+	/// <summary>Whether the picture picker modal is currently open.</summary>
+	public static bool IsOpen => Host.IsOpen;
+
+	private readonly OwnedUnityResourceBag _resources = new();
 	private IPicturePickerTarget _target;
 	private PickerTab _tab = PickerTab.Builtin;
 	private bool _busy;
@@ -70,54 +75,55 @@ public sealed class PicturePickerUI : ModalWindowBase {
 
 	/// <summary>Closes the modal and releases temporary picker thumbnails.</summary>
 	public static void Close(bool force = false) {
-		if (_instance == null || (!force && _instance._busy)) return;
-		_instance._urlPane?.CancelAndClear();
-		_instance._target = null;
-		if (_instance._modalRoot != null) _instance._modalRoot.SetActive(false);
-		_instance._grids?.Clear();
-		_instance.ReleaseModalInput();
+		PicturePickerUI inst = Host.Current;
+		if (inst == null || (!force && inst._busy)) return;
+		inst.CloseModal();
+	}
+
+	/// <inheritdoc />
+	public override void CloseModal() {
+		_urlPane?.CancelAndClear();
+		_target = null;
+		if (_modalRoot != null) _modalRoot.SetActive(false);
+		_grids?.Clear();
+		ReleaseModalInput();
 	}
 
 	/// <summary>Closes the modal, releases cached thumbnails, and destroys the persistent UI instance on plugin teardown.</summary>
-	internal static void Shutdown() {
-		Close(force: true);
-		if (_instance != null) {
-			PicturePickerUI inst = _instance;
-			_instance = null;
-			if (inst._modalRoot != null) Destroy(inst._modalRoot);
-			Destroy(inst.gameObject);
-		}
-	}
+	internal static void Shutdown() => Host.Reset();
 
 	private static void OpenTarget(IPicturePickerTarget target) {
-		if (target == null || !target.IsAlive || UiPrimitives.IsHeadless) return;
-		EnsureInstance();
-		_instance._target = target;
-		_instance._busy = false;
-		_instance._grids.ResetForTarget(target);
-		_instance._urlPane.ResetForOpen();
-		_instance._statusLabel.text = string.Empty;
-		_instance._titleLabel.text = target.WindowTitle;
+		if (target == null || !target.IsAlive) return;
+		PicturePickerUI inst = EnsureInstance();
+		if (inst == null) return;
+		inst._target = target;
+		inst._busy = false;
+		inst._grids.ResetForTarget(target);
+		inst._urlPane.ResetForOpen();
+		inst._statusLabel.text = string.Empty;
+		inst._titleLabel.text = target.WindowTitle;
 
-		_instance._faceTabBar.SetActive(target.HasMultipleFaces);
+		inst._faceTabBar.SetActive(target.HasMultipleFaces);
 		if (target.HasMultipleFaces) {
-			ButtonBuilder.SetTabActive(_instance._frontTabBtn, !target.EditingBackFace);
-			ButtonBuilder.SetTabActive(_instance._backTabBtn, target.EditingBackFace);
+			ButtonBuilder.SetTabActive(inst._frontTabBtn, !target.EditingBackFace);
+			ButtonBuilder.SetTabActive(inst._backTabBtn, target.EditingBackFace);
 		}
 
-		_instance._scaleBar.SyncForTarget(target);
-		_instance._modalRoot.SetActive(true);
-		_instance._modalRoot.transform.SetAsLastSibling();
-		_instance.SwitchTab(_instance._tab);
-		_instance.AcquireModalInput();
+		inst._scaleBar.SyncForTarget(target);
+		inst._modalRoot.SetActive(true);
+		inst._modalRoot.transform.SetAsLastSibling();
+		inst.SwitchTab(inst._tab);
+		inst.AcquireModalInput();
 	}
 
-	private static void EnsureInstance() {
-		if (_instance != null) return;
-		GameObject go = new("Signage_PicturePickerUI");
-		DontDestroyOnLoad(go);
-		_instance = go.AddComponent<PicturePickerUI>();
-		_instance.BuildUi();
+	private static PicturePickerUI EnsureInstance() {
+		bool created = Host.Current == null;
+		PicturePickerUI inst = Host.GetOrCreate();
+		if (inst != null && created) {
+			inst.BuildUi();
+			inst._resources.Track(inst._modalRoot);
+		}
+		return inst;
 	}
 
 	/// <inheritdoc />
@@ -136,6 +142,8 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	protected override void OnDestroy() {
 		_urlPane?.CancelAndClear();
 		PicturePickerThumbnails.ReleaseAll();
+		_resources.DestroyAll();
+		Host.NotifyDestroyed(this);
 		base.OnDestroy();
 	}
 
@@ -425,7 +433,7 @@ internal static class PicturePickerSubmission {
 			setStatus(readErr);
 			return false;
 		}
-		if (!PictureSanitizer.TrySanitizeForUpload(raw, target.IsDecal, out byte[] sanitized, out string hash, out string sanErr, allowGif: target.AllowAnimatedImages)) {
+		if (!PictureSanitiser.TrySanitizeForUpload(raw, target.IsDecal, out byte[] sanitized, out string hash, out string sanErr, allowGif: target.AllowAnimatedImages)) {
 			setStatus(sanErr);
 			return false;
 		}
@@ -484,8 +492,8 @@ internal static class PicturePickerSubmission {
 				if (!file.Exists) {
 					return (false, (byte[])null, "File no longer exists.");
 				}
-				if (file.Length > PictureSanitizer.MaxRawSourceBytes) {
-					return (false, (byte[])null, $"File too large (max {PictureSanitizer.MaxRawSourceBytes / (1024 * 1024)} MB).");
+				if (file.Length > PictureSanitiser.MaxRawSourceBytes) {
+					return (false, (byte[])null, $"File too large (max {PictureSanitiser.MaxRawSourceBytes / (1024 * 1024)} MB).");
 				}
 				return (true, File.ReadAllBytes(file.FullName), (string)null);
 			} catch (Exception) {

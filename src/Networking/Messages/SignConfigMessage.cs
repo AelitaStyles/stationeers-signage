@@ -4,7 +4,7 @@
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using LaunchPadBooster.Networking;
-using Signage.Config;
+using Signage.Core;
 using Signage.Icons;
 using Signage.Pictures;
 using Signage.Signs;
@@ -157,7 +157,7 @@ public sealed class SignConfigMessage : INetworkMessage {
 		int builtinIndex,
 		string hash
 	) {
-		PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(rawSource);
+		PictureSourceKind kind = PictureSanitiser.SanitizeSourceKind(rawSource);
 		if (kind == PictureSourceKind.ModArtwork) {
 			return !string.IsNullOrEmpty(IconRegistry.SanitizeKey(hash));
 		}
@@ -170,7 +170,7 @@ public sealed class SignConfigMessage : INetworkMessage {
 		if (!SignageConfig.IsConnectionAllowedToUpload(clientId)) {
 			return false;
 		}
-		return PictureSanitizer.IsValidHash(hash)
+		return PictureSanitiser.IsValidHash(hash)
 			&& PictureCache.HasCachedBlob(hash)
 			&& !PictureCache.IsCachedBlobGif(hash);
 	}

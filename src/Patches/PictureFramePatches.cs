@@ -59,7 +59,7 @@ public static class PictureFramePatches {
 		if (savedData is SignagePictureSaveData data) {
 			PictureFrameController controller = __instance.GetComponent<PictureFrameController>();
 			if (controller != null) {
-				PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(data.SourceKind);
+				PictureSourceKind kind = PictureSanitiser.SanitizeSourceKind(data.SourceKind);
 				controller.SourceKind = kind;
 				controller.ImageHash = PictureFrameController.SanitizeImageHash(kind, data.ImageHash);
 				controller.DecalScale = controller.IsDecal ? PictureDecalVisuals.ClampScale(data.DecalScale) : 1f;

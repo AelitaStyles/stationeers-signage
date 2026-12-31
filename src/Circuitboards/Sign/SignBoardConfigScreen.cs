@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Signage.Icons;
 using Signage.Signs;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -118,7 +119,7 @@ internal sealed class SignBoardIconPicker {
 
 		List<string> keys = SignBoardIconFilter.CollectKeysForCategory(_selectedCategoryIndex);
 		if (_board.IsConfigScreenWide) {
-			ScreenListBuilder.PopulateTwoColumn(_iconListContent, keys, AddIconButton, rowHeight: 32f, spacing: 6f, rowPrefix: "IconPair");
+			ScreenListBuilder.CreateMultiColumnGrid(_iconListContent, keys, columns: 2, rowPrefix: "IconPair", rowHeight: 32f, spacing: 6f, renderCell: AddIconButton);
 		} else {
 			for (int i = 0; i < keys.Count; i++) AddIconButton(_iconListContent, keys[i]);
 		}

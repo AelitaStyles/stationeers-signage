@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Signage.Signs;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -20,6 +21,7 @@ internal sealed class TransitMapConfigScreen {
 
 	private GameObject _mainConfigPage;
 	private TransitMapLineEditorPage _lineEditor;
+	private ScreenDialogOverlay _dialog;
 	private bool _showingStationsTab;
 	private Button _linesTabBtn;
 	private Button _stationsTabBtn;
@@ -35,12 +37,14 @@ internal sealed class TransitMapConfigScreen {
 		BuildMainPage(viewport);
 		_lineEditor = new TransitMapLineEditorPage(_board, () => ShowPage(editLine: false), RebuildList);
 		_lineEditor.Build(viewport);
+		_dialog = ScreenDialogOverlay.Create(viewport);
 		ShowPage(editLine: false);
 		SetTab(false);
 	}
 
 	/// <summary>Resets to the main config page and rebuilds the active tab list.</summary>
 	public void ResetToMain() {
+		_dialog?.Dismiss();
 		ShowPage(editLine: false);
 		RebuildList();
 	}
@@ -53,7 +57,7 @@ internal sealed class TransitMapConfigScreen {
 		if (!_showingStationsTab) {
 			BuildLinesList();
 		} else {
-			TransitMapStationListBuilder.Build(_configListContent, _board, RebuildList);
+			TransitMapStationListBuilder.Build(_configListContent, _board, _dialog, RebuildList);
 		}
 	}
 
@@ -135,17 +139,23 @@ internal sealed class TransitMapConfigScreen {
 /// <summary>Builds the interactive Stations tab rows and rename/merge prompts for <see cref="TransitMapConfigScreen"/>.</summary>
 internal static class TransitMapStationListBuilder {
 	/// <summary>Populates station rows inside <paramref name="listContent"/> for all discovered stops.</summary>
-	internal static void Build(RectTransform listContent, TransitMapCircuitboard board, System.Action onRebuild) {
+	internal static void Build(RectTransform listContent, TransitMapCircuitboard board, ScreenDialogOverlay dialog, System.Action onRebuild) {
 		if (board.Stations.Count == 0) {
 			UiPrimitives.CreateLabel(listContent, "No stations found.", 13f, ScreenTheme.TextMuted, FontStyles.Italic);
 			return;
 		}
 		foreach (TransitMapCircuitboard.StationConfig st in board.Stations) {
-			BuildStationRow(listContent, board, st, onRebuild);
+			BuildStationRow(listContent, board, dialog, st, onRebuild);
 		}
 	}
 
-	private static void BuildStationRow(RectTransform listContent, TransitMapCircuitboard board, TransitMapCircuitboard.StationConfig st, System.Action onRebuild) {
+	private static void BuildStationRow(
+		RectTransform listContent,
+		TransitMapCircuitboard board,
+		ScreenDialogOverlay dialog,
+		TransitMapCircuitboard.StationConfig st,
+		System.Action onRebuild
+	) {
 		GameObject row = ScreenBuilder.CreateRow(listContent, $"Stop_{st.ReferenceId}", height: 30f, spacing: 5f);
 		ScreenButtonBuilder.Create(row.transform, st.Enabled ? "ON" : "OFF", () => {
 			st.Enabled = !st.Enabled;
@@ -154,7 +164,7 @@ internal static class TransitMapStationListBuilder {
 		}, height: 28f, width: 46f, st.Enabled ? ScreenVariant.Success : ScreenVariant.Neutral);
 
 		string labelText = string.IsNullOrWhiteSpace(st.MergeGroup) ? st.DisplayName : $"{st.DisplayName} [{st.MergeGroup}]";
-		ScreenButtonBuilder.Create(row.transform, labelText, () => PromptRenameStation(board, st, onRebuild), height: 28f, width: -1f, ScreenVariant.Neutral);
+		ScreenButtonBuilder.Create(row.transform, labelText, () => PromptRenameStation(board, dialog, st, onRebuild), height: 28f, width: -1f, ScreenVariant.Neutral);
 
 		string nodeKey = TransitMapCircuitboard.GetNodeKey(st);
 		bool isHere = !string.IsNullOrEmpty(board.CurrentStationKey) && board.CurrentStationKey == nodeKey;
@@ -165,32 +175,55 @@ internal static class TransitMapStationListBuilder {
 		}, height: 28f, width: 52f, isHere ? ScreenVariant.Success : ScreenVariant.Neutral);
 
 		ScreenButtonBuilder.Create(
-			row.transform, "Merge", () => PromptMergeGroup(board, st, onRebuild), height: 28f, width: 64f,
+			row.transform, "Merge", () => PromptMergeGroup(board, dialog, st, onRebuild), height: 28f, width: 64f,
 			string.IsNullOrWhiteSpace(st.MergeGroup) ? ScreenVariant.Neutral : ScreenVariant.Light);
 	}
 
-	private static void PromptRenameStation(TransitMapCircuitboard board, TransitMapCircuitboard.StationConfig st, System.Action onRebuild) {
-		TextPromptModal.Show("Rename Station", st.DisplayName, submitted => {
-			if (string.IsNullOrWhiteSpace(submitted)) return;
-			st.DisplayName = submitted.Trim();
-			board.NotifyMapMutated();
-			onRebuild();
-		}, placeholder: "Enter station name...", owner: board.ConfigOwnerTransform);
+	private static void PromptRenameStation(
+		TransitMapCircuitboard board,
+		ScreenDialogOverlay dialog,
+		TransitMapCircuitboard.StationConfig st,
+		System.Action onRebuild
+	) {
+		dialog?.ShowPrompt(new ScreenDialogOverlay.PromptRequest {
+			Title = "Rename Station",
+			Placeholder = "Enter station name...",
+			InitialValue = st.DisplayName,
+			ConfirmLabel = "SAVE",
+			OnSubmit = submitted => {
+				if (string.IsNullOrWhiteSpace(submitted)) return;
+				st.DisplayName = submitted.Trim();
+				board.NotifyMapMutated();
+				onRebuild();
+			}
+		});
 	}
 
-	private static void PromptMergeGroup(TransitMapCircuitboard board, TransitMapCircuitboard.StationConfig st, System.Action onRebuild) {
-		TextPromptModal.Show("Merge Group", st.MergeGroup, submitted => {
-			string oldKey = TransitMapCircuitboard.GetNodeKey(st);
-			st.MergeGroup = (submitted ?? string.Empty).Trim();
-			string newKey = TransitMapCircuitboard.GetNodeKey(st);
-			if (!string.IsNullOrEmpty(board.CurrentStationKey)
-				&& board.CurrentStationKey == oldKey
-				&& !board.Stations.Any(other => TransitMapCircuitboard.GetNodeKey(other) == oldKey)) {
-				board.CurrentStationKey = newKey;
+	private static void PromptMergeGroup(
+		TransitMapCircuitboard board,
+		ScreenDialogOverlay dialog,
+		TransitMapCircuitboard.StationConfig st,
+		System.Action onRebuild
+	) {
+		dialog?.ShowPrompt(new ScreenDialogOverlay.PromptRequest {
+			Title = "Merge Group",
+			Placeholder = "Group name (blank to clear)",
+			InitialValue = st.MergeGroup,
+			ConfirmLabel = "APPLY",
+			AllowEmpty = true,
+			OnSubmit = submitted => {
+				string oldKey = TransitMapCircuitboard.GetNodeKey(st);
+				st.MergeGroup = (submitted ?? string.Empty).Trim();
+				string newKey = TransitMapCircuitboard.GetNodeKey(st);
+				if (!string.IsNullOrEmpty(board.CurrentStationKey)
+					&& board.CurrentStationKey == oldKey
+					&& !board.Stations.Any(other => TransitMapCircuitboard.GetNodeKey(other) == oldKey)) {
+					board.CurrentStationKey = newKey;
+				}
+				board.NotifyMapMutated();
+				onRebuild();
 			}
-			board.NotifyMapMutated();
-			onRebuild();
-		}, placeholder: "Group name (blank to clear)", owner: board.ConfigOwnerTransform);
+		});
 	}
 }
 

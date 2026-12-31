@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Assets.Scripts;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Paint;
@@ -51,7 +52,7 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 		public float SpotCosThreshold { readonly get; set; }
 	}
 
-	private static PhosphorSimulationManager _instance;
+	private static readonly SingletonHost<PhosphorSimulationManager> Host = new("Signage_PhosphorSimulation");
 	private static readonly List<IPhosphorSurface> ActiveSurfaces = new();
 	private static CachedLight[] _lights = System.Array.Empty<CachedLight>();
 	private static float _nextLightRefresh;
@@ -92,11 +93,7 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 	/// </summary>
 	internal static void Shutdown() {
 		ClearSessionState();
-		if (_instance != null) {
-			PhosphorSimulationManager runner = _instance;
-			_instance = null;
-			Destroy(runner.gameObject);
-		}
+		Host.Destroy();
 	}
 
 	/// <summary>
@@ -111,12 +108,7 @@ public sealed class PhosphorSimulationManager : MonoBehaviour {
 		return _lights;
 	}
 
-	private static void EnsureInstance() {
-		if (_instance != null) return;
-		GameObject go = new GameObject("Signage_PhosphorSimulation");
-		DontDestroyOnLoad(go);
-		_instance = go.AddComponent<PhosphorSimulationManager>();
-	}
+	private static void EnsureInstance() => Host.GetOrCreate();
 
 	private static void RefreshLights() {
 		Light[] sceneLights = FindObjectsOfType<Light>();

@@ -68,7 +68,7 @@ public class PictureFrameController : MonoBehaviour {
 	/// Sanitises a frame's image hash or mod artwork key according to <paramref name="kind"/>.
 	/// </summary>
 	internal static string SanitizeImageHash(PictureSourceKind kind, string rawHash) => kind switch {
-		PictureSourceKind.CustomBlob => PictureSanitizer.IsValidHash(rawHash) ? rawHash : string.Empty,
+		PictureSourceKind.CustomBlob => PictureSanitiser.IsValidHash(rawHash) ? rawHash : string.Empty,
 		PictureSourceKind.ModArtwork => IconRegistry.SanitizeKey(rawHash),
 		_ => string.Empty
 	};
@@ -117,7 +117,7 @@ public class PictureFrameController : MonoBehaviour {
 	/// Selects a content-addressed custom artwork blob and queues proximity streaming.
 	/// </summary>
 	public void SetCustomBlob(string sha256Hex, bool broadcast = true) {
-		if (!PictureSanitizer.IsValidHash(sha256Hex)) {
+		if (!PictureSanitiser.IsValidHash(sha256Hex)) {
 			return;
 		}
 		SourceKind = PictureSourceKind.CustomBlob;
@@ -159,7 +159,7 @@ public class PictureFrameController : MonoBehaviour {
 			ApplyModArtworkTexture();
 			return;
 		}
-		if (SourceKind != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(ImageHash)) {
+		if (SourceKind != PictureSourceKind.CustomBlob || !PictureSanitiser.IsValidHash(ImageHash)) {
 			ApplyBuiltinTexture();
 			return;
 		}

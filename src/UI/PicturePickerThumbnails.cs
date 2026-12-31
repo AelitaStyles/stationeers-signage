@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using Signage.Pictures;
 using Stationeers.PrefabKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -100,13 +101,13 @@ internal static class PictureLocalThumbnailReader {
 	/// <summary>Reads and validates a local image file on a worker thread, pre-decoding frame 0 for GIF/WebP files.</summary>
 	internal static PicturePickerThumbnails.LocalThumbnailPayload ReadOnThreadPool(FileInfo file) {
 		try {
-			if (file == null || !file.Exists || file.Length > PictureSanitizer.MaxRawSourceBytes) {
+			if (file == null || !file.Exists || file.Length > PictureSanitiser.MaxRawSourceBytes) {
 				return default;
 			}
 			byte[] data = File.ReadAllBytes(file.FullName);
-			if (!PictureSanitizer.TryReadHeaderDimensions(data, out DetectedImageFormat fmt, out int w, out int h)
-				|| w > PictureSanitizer.MaxRawSourceDimension
-				|| h > PictureSanitizer.MaxRawSourceDimension) {
+			if (!PictureSanitiser.TryReadHeaderDimensions(data, out DetectedImageFormat fmt, out int w, out int h)
+				|| w > PictureSanitiser.MaxRawSourceDimension
+				|| h > PictureSanitiser.MaxRawSourceDimension) {
 				return default;
 			}
 			return DecodeLocalPayload(data, fmt);
@@ -117,12 +118,12 @@ internal static class PictureLocalThumbnailReader {
 
 	private static PicturePickerThumbnails.LocalThumbnailPayload DecodeLocalPayload(byte[] data, DetectedImageFormat fmt) {
 		if (fmt == DetectedImageFormat.Gif) {
-			return GifDecoder.TryDecodeFirstFrame(data, PictureSanitizer.MaxGifDimension, out int gw, out int gh, out byte[] rgba)
+			return GifDecoder.TryDecodeFirstFrame(data, PictureSanitiser.MaxGifDimension, out int gw, out int gh, out byte[] rgba)
 				? new PicturePickerThumbnails.LocalThumbnailPayload { Width = gw, Height = gh, RawRgba = rgba }
 				: default;
 		}
 		if (fmt == DetectedImageFormat.WebP) {
-			return WebPDecoder.TryDecodeFirstFrame(data, PictureSanitizer.MaxRawSourceDimension, out int ww, out int wh, out byte[] rgba)
+			return WebPDecoder.TryDecodeFirstFrame(data, PictureSanitiser.MaxRawSourceDimension, out int ww, out int wh, out byte[] rgba)
 				? new PicturePickerThumbnails.LocalThumbnailPayload { Width = ww, Height = wh, RawRgba = rgba }
 				: default;
 		}

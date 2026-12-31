@@ -23,31 +23,38 @@ internal static class SprayerMkIICompat {
 
 	private delegate bool TryGetSprayCansDelegate(DynamicThing sourceItem, out SprayCan primaryCan, out SprayCan secondaryCan);
 
-	private static readonly AssemblyProbe Probe = new();
-	private static bool _available;
+	private sealed class ApiHandles {
+		public TryGetSprayCansDelegate GetSprayCans;
+		public Func<SprayGun, SprayCan, Thing, bool> ConsumeSprayCan;
+		public Func<bool> SinglePaintModifierHeld;
+		public Func<string, Func<SprayCan, Thing, string>, bool> RegisterCanValidator;
+		public Func<string, bool> UnregisterCanValidator;
+	}
+
+	private static readonly SoftApiBridge<ApiHandles> Bridge = new(
+		ApiTypeName,
+		BindHandles,
+		msg => SignagePlugin.Log?.LogWarning(msg)
+	);
 	private static bool _validatorRegistered;
-	private static TryGetSprayCansDelegate _tryGetSprayCans;
-	private static Func<SprayGun, SprayCan, Thing, bool> _tryConsumeSprayCan;
-	private static Func<bool> _isSinglePaintModifierHeld;
-	private static Func<string, Func<SprayCan, Thing, string>, bool> _registerCanValidator;
-	private static Func<string, bool> _unregisterCanValidator;
 
 	/// <summary>
 	/// Resolves <c>SprayerMkIIApi</c> if present and registers Signage's phosphor can validator
 	/// so network spraying respects phosphor target restrictions regardless of Harmony patch order.
 	/// </summary>
 	internal static void TryInitialize() {
-		EnsureResolved();
-		RegisterValidatorIfNeeded();
+		if (Bridge.TryGet(out ApiHandles api)) {
+			RegisterValidatorIfNeeded(api);
+		}
 	}
 
-	private static void RegisterValidatorIfNeeded() {
-		if (!_available || _validatorRegistered || _registerCanValidator == null) {
+	private static void RegisterValidatorIfNeeded(ApiHandles api) {
+		if (_validatorRegistered || api?.RegisterCanValidator == null) {
 			return;
 		}
 
 		try {
-			_validatorRegistered = _registerCanValidator(PhosphorValidatorId, ValidatePhosphorCan);
+			_validatorRegistered = api.RegisterCanValidator(PhosphorValidatorId, ValidatePhosphorCan);
 			if (_validatorRegistered) {
 				SignagePlugin.Log?.LogInfo("Registered phosphor can validator with SprayerMkIIApi.");
 			}
@@ -60,22 +67,16 @@ internal static class SprayerMkIICompat {
 	/// Unregisters Signage's can validator from <c>SprayerMkIIApi</c> on plugin shutdown.
 	/// </summary>
 	internal static void Shutdown() {
-		if (_validatorRegistered && _unregisterCanValidator != null) {
+		if (_validatorRegistered && Bridge.TryGet(out ApiHandles api) && api.UnregisterCanValidator != null) {
 			try {
-				_unregisterCanValidator(PhosphorValidatorId);
+				api.UnregisterCanValidator(PhosphorValidatorId);
 			} catch (Exception ex) {
 				SignagePlugin.Log?.LogWarning($"Failed to unregister phosphor can validator from SprayerMkIIApi: {ex.Message}");
 			}
 		}
 
 		_validatorRegistered = false;
-		_available = false;
-		_tryGetSprayCans = null;
-		_tryConsumeSprayCan = null;
-		_isSinglePaintModifierHeld = null;
-		_registerCanValidator = null;
-		_unregisterCanValidator = null;
-		Probe.Dispose();
+		Bridge.Dispose();
 	}
 
 	/// <summary>
@@ -83,9 +84,11 @@ internal static class SprayerMkIICompat {
 	/// or hand-held spray can, delegating to <c>SprayerMkIIApi</c> when installed.
 	/// </summary>
 	internal static bool TryGetSprayCans(DynamicThing sourceItem, out SprayCan primaryCan, out SprayCan secondaryCan) {
-		EnsureResolved();
-		if (_available && _tryGetSprayCans != null) {
-			return _tryGetSprayCans(sourceItem, out primaryCan, out secondaryCan);
+		if (Bridge.TryGet(out ApiHandles api)) {
+			RegisterValidatorIfNeeded(api);
+			if (api.GetSprayCans != null) {
+				return api.GetSprayCans(sourceItem, out primaryCan, out secondaryCan);
+			}
 		}
 
 		primaryCan = null;
@@ -120,9 +123,11 @@ internal static class SprayerMkIICompat {
 			return false;
 		}
 
-		EnsureResolved();
-		if (_available && _tryConsumeSprayCan != null) {
-			return _tryConsumeSprayCan(gun, can, target);
+		if (Bridge.TryGet(out ApiHandles api)) {
+			RegisterValidatorIfNeeded(api);
+			if (api.ConsumeSprayCan != null) {
+				return api.ConsumeSprayCan(gun, can, target);
+			}
 		}
 
 		float efficiency = gun != null ? Mathf.Max(1f, gun.Efficiency) : 1f;
@@ -135,9 +140,11 @@ internal static class SprayerMkIICompat {
 	/// for local attacks when Sprayer MkII is not installed.
 	/// </summary>
 	internal static bool IsSinglePaintModifierHeld(bool isLocalAttacker) {
-		EnsureResolved();
-		if (_available && _isSinglePaintModifierHeld != null) {
-			return _isSinglePaintModifierHeld();
+		if (Bridge.TryGet(out ApiHandles api)) {
+			RegisterValidatorIfNeeded(api);
+			if (api.SinglePaintModifierHeld != null) {
+				return api.SinglePaintModifierHeld();
+			}
 		}
 		// Without Sprayer MkII's AttackWithMessage sync, a remote client's Shift state cannot reach the server,
 		// and the host's local Shift key must not bleed onto remote players' attacks.
@@ -161,27 +168,15 @@ internal static class SprayerMkIICompat {
 			: PhosphorPaintPatches.PhosphorUnsupportedMessage;
 	}
 
-	private static void EnsureResolved() {
-		if (_available || !Probe.ShouldProbe()) {
-			return;
-		}
-
-		if (!SoftModCompat.TryFindType(ApiTypeName, out Type apiType)) {
-			return;
-		}
-
-		try {
-			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "TryGetSprayCans", out _tryGetSprayCans);
-			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "TryConsumeSprayCan", out _tryConsumeSprayCan);
-			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "IsSinglePaintModifierHeld", out _isSinglePaintModifierHeld);
-			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "RegisterCanValidator", out _registerCanValidator);
-			LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "UnregisterCanValidator", out _unregisterCanValidator);
-
-			_available = _tryGetSprayCans != null || _tryConsumeSprayCan != null || _registerCanValidator != null;
-			RegisterValidatorIfNeeded();
-		} catch (Exception ex) {
-			SignagePlugin.Log?.LogWarning($"Failed to bind {ApiTypeName}: {ex.Message}");
-			_available = false;
-		}
+	private static ApiHandles BindHandles(Type apiType) {
+		ApiHandles handles = new();
+		LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "TryGetSprayCans", out handles.GetSprayCans);
+		LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "TryConsumeSprayCan", out handles.ConsumeSprayCan);
+		LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "IsSinglePaintModifierHeld", out handles.SinglePaintModifierHeld);
+		LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "RegisterCanValidator", out handles.RegisterCanValidator);
+		LaunchPadBooster.Utils.CompatUtils.TryMakeDelegate(apiType, "UnregisterCanValidator", out handles.UnregisterCanValidator);
+		return handles.GetSprayCans != null || handles.ConsumeSprayCan != null || handles.RegisterCanValidator != null
+			? handles
+			: null;
 	}
 }

@@ -10,7 +10,7 @@ using Cysharp.Threading.Tasks;
 using LaunchPadBooster;
 using LaunchPadBooster.Networking;
 using Signage.Circuitboards;
-using Signage.Config;
+using Signage.Core;
 using Signage.Doors;
 using Signage.Networking.Messages;
 using Signage.Paint;
@@ -189,7 +189,7 @@ internal static class SignageNetworkSenders {
 		PhosphorColorId secondaryPhosphor
 	) {
 		if (tapeThing == null || !NetworkManager.IsServer) return;
-		new TapeColorMessage {
+		new TapeColourMessage {
 			ThingId = tapeThing.ReferenceId,
 			SecondaryColorIndex = secondaryColorIndex,
 			PrimaryPhosphor = (byte)primaryPhosphor,
@@ -226,7 +226,7 @@ internal static class SignageNetworkRegistration {
 		mod.Networking.RegisterMessage<DoorHazardMessage>();
 		mod.Networking.RegisterMessage<PictureSetMessage>();
 		mod.Networking.RegisterMessage<PicturePolicyMessage>();
-		mod.Networking.RegisterMessage<TapeColorMessage>();
+		mod.Networking.RegisterMessage<TapeColourMessage>();
 		mod.Networking.RegisterMessage<CircuitboardConfigMessage>();
 
 		mod.Networking.RegisterRPC<PictureBlobUploadRpc>();

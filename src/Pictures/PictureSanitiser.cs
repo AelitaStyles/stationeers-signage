@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using System;
-using System.Net;
-using System.Security.Cryptography;
-using Signage.Config;
+using Signage.Core;
+using Stationeers.MediaKit;
 using Stationeers.ModKit;
 using Stationeers.PrefabKit;
 using UnityEngine;
@@ -26,7 +25,7 @@ public enum DetectedImageFormat {
 /// Validates and sanitises custom artwork (both local files and client-imported URLs) before upload or caching.
 /// Guards against non-image payloads, PNG/JPEG decompression bombs, metadata/polyglot smuggling, and SSRF.
 /// </summary>
-public static class PictureSanitizer {
+public static class PictureSanitiser {
 	public const int MaxRawSourceDimension = 4096;
 	public const long MaxRawSourcePixels = 16_777_216L; // 4096 * 4096
 	public const int MaxRawSourceBytes = 4 * 1024 * 1024; // 4 MB
@@ -47,32 +46,12 @@ public static class PictureSanitizer {
 	/// <summary>
 	/// Returns true when <paramref name="hash"/> is a 64-character lowercase hexadecimal SHA-256 digest.
 	/// </summary>
-	public static bool IsValidHash(string hash) {
-		if (string.IsNullOrEmpty(hash) || hash.Length != 64) {
-			return false;
-		}
-		for (int i = 0; i < 64; i++) {
-			char c = hash[i];
-			bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-			if (!hex) return false;
-		}
-		return true;
-	}
+	public static bool IsValidHash(string hash) => ContentAddressedDiskCache.IsValidSha256Hex(hash);
 
 	/// <summary>
 	/// Computes the lowercase hexadecimal SHA-256 digest of <paramref name="data"/>.
 	/// </summary>
-	public static string ComputeSha256Hex(byte[] data) {
-		using SHA256 sha = SHA256.Create();
-		byte[] hash = sha.ComputeHash(data);
-		char[] chars = new char[64];
-		const string hex = "0123456789abcdef";
-		for (int i = 0; i < 32; i++) {
-			chars[i * 2] = hex[hash[i] >> 4];
-			chars[i * 2 + 1] = hex[hash[i] & 0xF];
-		}
-		return new string(chars);
-	}
+	public static string ComputeSha256Hex(byte[] data) => ContentAddressedDiskCache.ComputeSha256Hex(data);
 
 	/// <summary>
 	/// Sniffs PNG, JPEG, GIF, or WebP magic headers from the first bytes of <paramref name="data"/>.
@@ -455,41 +434,8 @@ public static class PictureSanitizer {
 	/// Validates that an import URL uses http/https and does not point to loopback, private,
 	/// link-local, CGNAT, multicast, or internal host addresses.
 	/// </summary>
-	public static bool TryValidateImportUrl(string url, out Uri uri, out string error) {
-		uri = null;
-		error = null;
-
-		if (string.IsNullOrWhiteSpace(url)) {
-			error = "Enter a URL.";
-			return false;
-		}
-		if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out uri)) {
-			error = "Invalid URL.";
-			return false;
-		}
-		if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) {
-			error = "HTTP/HTTPS URLs only.";
-			return false;
-		}
-		if (uri.IsLoopback || PublicUrlValidator.IsPrivateOrLocalHost(uri.DnsSafeHost)) {
-			error = "Local or private network URLs are not allowed.";
-			return false;
-		}
-
-		try {
-			IPAddress[] addrs = Dns.GetHostAddresses(uri.DnsSafeHost);
-			for (int i = 0; i < addrs.Length; i++) {
-				if (PublicUrlValidator.IsPrivateOrLocalHost(addrs[i].ToString())) {
-					error = "Private network addresses not allowed.";
-					return false;
-				}
-			}
-		} catch {
-			// DNS resolution failures will be caught cleanly by UnityWebRequest
-		}
-
-		return true;
-	}
+	public static bool TryValidateImportUrl(string url, out Uri uri, out string error) =>
+		PublicUrlValidator.TryValidateImportUrl(url, out uri, out error, resolveDns: true);
 
 	private static bool HasAnyTransparency(Texture2D tex) {
 		Color32[] pixels = tex.GetPixels32();

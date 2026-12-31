@@ -23,7 +23,7 @@ internal static class SignPictureTextureResolver {
 
 	/// <summary>True when the face shows a valid user-uploaded picture that may need streaming.</summary>
 	internal static bool IsCustomBlobPicture(SignPictureFaceState face) =>
-		face.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(face.ImageHash);
+		face.Source == PictureSourceKind.CustomBlob && PictureSanitiser.IsValidHash(face.ImageHash);
 
 	/// <summary>Texture shown while a picture is loading or missing.</summary>
 	internal static Texture2D GetPlaceholderTexture() => PictureCache.GetPlaceholderTexture();

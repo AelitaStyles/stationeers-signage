@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Text;
 using Signage.Pictures;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 
 namespace Signage.Circuitboards;
@@ -231,7 +232,7 @@ public static class PictureBoardState {
 	}
 
 	private static bool IsValidSlideKey(PictureSourceKind source, string key) {
-		if (source == PictureSourceKind.CustomBlob) return PictureSanitizer.IsValidHash(key);
+		if (source == PictureSourceKind.CustomBlob) return PictureSanitiser.IsValidHash(key);
 		if (source == PictureSourceKind.ModArtwork) return !string.IsNullOrEmpty(key);
 		return true;
 	}

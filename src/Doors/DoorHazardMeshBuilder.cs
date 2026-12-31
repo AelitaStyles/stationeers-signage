@@ -27,16 +27,16 @@ internal static class DoorHazardMeshBuilder {
 	internal static Mesh ResolveReadableLeafMesh(Door door, Transform leaf) {
 		MeshFilter mf = leaf != null ? leaf.GetComponent<MeshFilter>() : null;
 		if (mf == null || mf.sharedMesh == null) return null;
-		if (mf.sharedMesh.isReadable) return mf.sharedMesh;
 
-		GameObject fallbackRoot = SignageAssets.LoadModel("Doors/" + door.PrefabName);
-		if (fallbackRoot == null) return null;
-
-		Transform fallbackLeaf = PrefabRegistryHelper.FindChildByNames(fallbackRoot.transform, leaf.name);
-		MeshFilter fallbackMf = fallbackLeaf != null ? fallbackLeaf.GetComponent<MeshFilter>() : null;
-		return fallbackMf != null && fallbackMf.sharedMesh != null && fallbackMf.sharedMesh.isReadable
-			? fallbackMf.sharedMesh
-			: null;
+		return ReadableMeshResolver.TryResolveReadableMesh(
+			mf.sharedMesh,
+			() => {
+				GameObject fallbackRoot = SignageAssets.LoadModel("Doors/" + door.PrefabName);
+				Transform fallbackLeaf = fallbackRoot != null ? PrefabRegistryHelper.FindChildByNames(fallbackRoot.transform, leaf.name) : null;
+				return fallbackLeaf?.GetComponent<MeshFilter>()?.sharedMesh;
+			},
+			out Mesh readable
+		) ? readable : null;
 	}
 
 	/// <summary>

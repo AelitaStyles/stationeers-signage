@@ -4,7 +4,7 @@
 using Assets.Scripts;
 using Assets.Scripts.Networking;
 using LaunchPadBooster.Networking;
-using Signage.Config;
+using Signage.Core;
 
 namespace Signage.Networking;
 

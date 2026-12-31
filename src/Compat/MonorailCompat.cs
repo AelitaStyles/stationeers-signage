@@ -17,24 +17,12 @@ namespace Signage.Compat;
 /// without rescanning loaded assemblies on every check.
 /// </summary>
 public static class MonorailCompat {
-	private static readonly AssemblyProbe Probe = new();
-	private static bool _confirmedInstalled;
+	private static readonly SoftTypeProbe TrainDockProbe = new("TrainMod.TrainDock");
 
 	/// <summary>
 	/// Returns true once Mon-O-Rail's assembly or AssetBundle is detected in the current session.
 	/// </summary>
-	public static bool IsInstalled {
-		get {
-			if (_confirmedInstalled) {
-				return true;
-			}
-			if (Probe.ShouldProbe() && DetectMonorail()) {
-				_confirmedInstalled = true;
-				return true;
-			}
-			return false;
-		}
-	}
+	public static bool IsInstalled => TrainDockProbe.IsPresent || FindBundle() != null;
 
 	/// <summary>
 	/// Returns the loaded <c>monorail.assets</c> AssetBundle if present, or null.
@@ -46,23 +34,7 @@ public static class MonorailCompat {
 	/// <summary>
 	/// Unsubscribes from assembly load notifications and clears cached state on plugin teardown.
 	/// </summary>
-	internal static void Shutdown() {
-		Probe.Dispose();
-		_confirmedInstalled = false;
-	}
-
-	private static bool DetectMonorail() {
-		if (FindBundle() != null) {
-			return true;
-		}
-		foreach (Assembly asm in AppDomain.CurrentDomain.GetAssemblies()) {
-			string name = asm.GetName().Name;
-			if (string.Equals(name, "TrainMod", StringComparison.OrdinalIgnoreCase)) {
-				return true;
-			}
-		}
-		return false;
-	}
+	internal static void Shutdown() => TrainDockProbe.Dispose();
 }
 
 /// <summary>

@@ -160,7 +160,12 @@ public static class SignModelLoader {
 		bool updated = false;
 		Material mat = mats[slot];
 		if (casingAtlasTex != null && mat.mainTexture == null) {
-			mat = PrefabRegistry.TrackGeneratedAsset(new Material(mat) { name = mat.name, mainTexture = casingAtlasTex, hideFlags = HideFlags.HideAndDontSave });
+			mat = PrefabRegistry.TrackGeneratedAsset(new Material(mat) {
+				name = mat.name,
+				mainTexture = casingAtlasTex,
+				enableInstancing = true,
+				hideFlags = HideFlags.HideAndDontSave
+			});
 			mats[slot] = mat;
 			updated = true;
 		}
@@ -228,6 +233,7 @@ internal static class SignLabelMaterialHelper {
 		}
 
 		mat.color = Color.white;
+		mat.enableInstancing = true;
 		Stationeers.PrefabKit.PrefabMaterialHelper.ConfigureMatteMaterial(mat, glossiness: 0.22f, metallic: 0f, clearMapsAndKeywords: true);
 	}
 

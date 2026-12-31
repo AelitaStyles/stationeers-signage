@@ -4,6 +4,7 @@
 using System;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
+using Stationeers.PrefabKit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -22,9 +23,9 @@ internal static class TankLabelMaterials {
 	/// Destroys cached Tank Label materials and preview texture on <see cref="Prefab.Clear"/>.
 	/// </summary>
 	public static void Reset() {
-		DestroyAndClear(ref _casingMaterial);
-		DestroyAndClear(ref _kitLabelMaterial);
-		DestroyAndClear(ref _kitPreviewTexture);
+		PrefabCacheCleanup.DestroyAndNull(ref _casingMaterial);
+		PrefabCacheCleanup.DestroyAndNull(ref _kitLabelMaterial);
+		PrefabCacheCleanup.DestroyAndNull(ref _kitPreviewTexture);
 	}
 
 	/// <summary>
@@ -62,13 +63,6 @@ internal static class TankLabelMaterials {
 		}
 
 		return new[] { _casingMaterial, _kitLabelMaterial };
-	}
-
-	private static void DestroyAndClear<T>(ref T asset) where T : Object {
-		if (asset != null) {
-			Object.Destroy(asset);
-			asset = null;
-		}
 	}
 
 	/// <summary>

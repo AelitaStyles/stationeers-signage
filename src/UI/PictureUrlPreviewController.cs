@@ -4,6 +4,7 @@
 using System;
 using Cysharp.Threading.Tasks;
 using Signage.Pictures;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -177,7 +178,7 @@ internal sealed class PictureUrlPreviewController {
 	}
 
 	private async UniTask<(Texture2D texture, string error)> DecodePreviewTextureAsync(int gen, byte[] bytes) {
-		DetectedImageFormat fmt = PictureSanitizer.DetectFormat(bytes);
+		DetectedImageFormat fmt = PictureSanitiser.DetectFormat(bytes);
 		if (fmt == DetectedImageFormat.Gif || fmt == DetectedImageFormat.WebP) {
 			DecodedGif decoded = await UniTask.RunOnThreadPool(() => PictureBlobDecoder.DecodeAnimation(bytes, fmt));
 			await UniTask.SwitchToMainThread();

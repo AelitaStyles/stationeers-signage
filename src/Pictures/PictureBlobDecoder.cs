@@ -19,7 +19,7 @@ internal static class PictureBlobDecoder {
 			return (null, null);
 		}
 
-		DetectedImageFormat fmt = PictureSanitizer.DetectFormat(data);
+		DetectedImageFormat fmt = PictureSanitiser.DetectFormat(data);
 		if (fmt == DetectedImageFormat.Gif || fmt == DetectedImageFormat.WebP) {
 			return (null, DecodeAnimation(data, fmt));
 		}
@@ -34,9 +34,9 @@ internal static class PictureBlobDecoder {
 		if (fmt == DetectedImageFormat.Gif) {
 			bool ok = GifDecoder.TryDecode(
 				data,
-				PictureSanitizer.MaxGifDimension,
-				PictureSanitizer.MaxGifFrames,
-				PictureSanitizer.MaxGifTotalPixels,
+				PictureSanitiser.MaxGifDimension,
+				PictureSanitiser.MaxGifFrames,
+				PictureSanitiser.MaxGifTotalPixels,
 				out DecodedGif gif,
 				out _
 			);
@@ -46,9 +46,9 @@ internal static class PictureBlobDecoder {
 		if (fmt == DetectedImageFormat.WebP) {
 			bool ok = WebPDecoder.TryDecodeAnimation(
 				data,
-				PictureSanitizer.MaxGifDimension,
-				PictureSanitizer.MaxGifFrames,
-				PictureSanitizer.MaxGifTotalPixels,
+				PictureSanitiser.MaxGifDimension,
+				PictureSanitiser.MaxGifFrames,
+				PictureSanitiser.MaxGifTotalPixels,
 				out DecodedGif webp,
 				out _
 			);

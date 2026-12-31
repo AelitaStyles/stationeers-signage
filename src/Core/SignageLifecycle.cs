@@ -4,7 +4,7 @@
 using HarmonyLib;
 using Signage.Circuitboards;
 using Signage.Compat;
-using Signage.Config;
+using Signage.Core;
 using Signage.Doors;
 using Signage.Icons;
 using Signage.Networking;
@@ -16,6 +16,7 @@ using Signage.Signs;
 using Signage.UI;
 using Stationeers.ModKit;
 using Stationeers.PrefabKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 
 namespace Signage;
@@ -35,6 +36,7 @@ internal static class SignageLifecycle {
 		lifecycle.OnBeforePopulateInputPrefabs(PrefabRegistry.RegisterAllPrefabs);
 		lifecycle.OnInputPrefabsPopulated(PrefabThumbnailRenderer.SyncAllInputPrefabsThumbnails);
 		lifecycle.OnBeforeStationpediaInitialize(OnBeforeStationpediaInitialize);
+		SignageKitLifecycle.RegisterHooks(lifecycle);
 		lifecycle.OnClearWorld(() => SignPickerUI.Close());
 		lifecycle.OnClearWorld(DoorLabelUI.Close);
 		lifecycle.OnClearWorld(() => PicturePickerUI.Close(force: true));
@@ -89,12 +91,17 @@ internal static class SignageLifecycle {
 /// Registers shared PrefabKit and UiKit shutdown hooks for Signage.
 /// </summary>
 internal static class SignageKitLifecycle {
+	/// <summary>Registers shared recipe and paint-refresh hooks on <paramref name="lifecycle"/>.</summary>
+	internal static void RegisterHooks(ModLifecycle lifecycle) {
+		lifecycle.OnGenerateRecipeList(RecipeInjector.InjectRecipes);
+		lifecycle.OnCustomColorChanged(SignSaveAndColorPatches.RefreshOnColorChange);
+		lifecycle.OnCustomColorChanged(TapePatches.RefreshTapeColors);
+	}
+
 	/// <summary>Registers kit teardown callbacks on <paramref name="lifecycle"/>.</summary>
 	internal static void RegisterShutdown(ModLifecycle lifecycle) {
-		lifecycle.OnShutdown(ModalWindowBase.ShutdownStaticHooks);
-		lifecycle.OnShutdown(UiAssets.Reset);
-		lifecycle.OnShutdown(ScreenAssets.Reset);
-		lifecycle.OnShutdown(ScreenLodBridge.Reset);
+		lifecycle.OnShutdown(ScreenKit.Shutdown);
+		lifecycle.OnShutdown(UiKit.Shutdown);
 		lifecycle.OnShutdown(StandaloneCircuitboardHelper.Shutdown);
 		lifecycle.OnShutdown(PrefabLocalization.Reset);
 	}
@@ -115,7 +122,6 @@ internal static class SignageCompatLifecycle {
 
 	/// <summary>Registers compatibility and command teardown callbacks on <paramref name="lifecycle"/>.</summary>
 	internal static void RegisterShutdown(ModLifecycle lifecycle) {
-		lifecycle.OnShutdown(SignageUploadCommand.Unregister);
 		lifecycle.OnShutdown(CableLabelsCompat.Shutdown);
 		lifecycle.OnShutdown(ModularConsoleCompat.Shutdown);
 		lifecycle.OnShutdown(MonorailTrainSignCompat.Shutdown);

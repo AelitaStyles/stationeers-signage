@@ -5,8 +5,9 @@ using System.Collections.Generic;
 using System.Threading;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Motherboards;
-using Signage.Config;
+using Signage.Core;
 using Signage.Pictures;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using UnityEngine;
 
@@ -51,7 +52,7 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	internal bool HasCustomBlobSlides {
 		get {
 			for (int i = 0; i < Slides.Count; i++) {
-				if (Slides[i].Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(Slides[i].Key)) {
+				if (Slides[i].Source == PictureSourceKind.CustomBlob && PictureSanitiser.IsValidHash(Slides[i].Key)) {
 					return true;
 				}
 			}
@@ -352,11 +353,11 @@ public sealed class PictureCircuitboard : CircuitboardBase {
 	// --- IC10 direct Console logic ---
 
 	/// <inheritdoc />
-	public override bool CanLogicRead(LogicType logicType) =>
+	public override bool CanReadLogic(LogicType logicType) =>
 		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode or LogicType.Setting;
 
 	/// <inheritdoc />
-	public override bool CanLogicWrite(LogicType logicType) =>
+	public override bool CanWriteLogic(LogicType logicType) =>
 		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode or LogicType.Setting;
 
 	/// <inheritdoc />

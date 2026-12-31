@@ -15,7 +15,7 @@ namespace Signage.Tape;
 /// Uses shared cached materials and a per-instance MaterialPropertyBlock for phosphor glow
 /// so large bases with hundreds of tape strips remain GPU-batchable.
 /// </summary>
-public class TapeStrip : MonoBehaviour, ITapeColorChannels, IPhosphorSurface {
+public class TapeStrip : MonoBehaviour, ITapeColourChannels, IPhosphorSurface {
 	public TapeShape Shape = TapeShape.Straight;
 	public TapeStyle Style = TapeStyle.Solid;
 	public MeshRenderer TapeRenderer;

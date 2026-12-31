@@ -10,6 +10,7 @@ using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
 using Assets.Scripts.Serialization;
 using HarmonyLib;
+using LaunchPadBooster.Utils;
 using Signage.Compat;
 using Signage.Signs;
 using Signage.Tape;
@@ -252,19 +253,7 @@ internal static class SignRenameSyncHelper {
 /// </summary>
 [HarmonyPatch]
 internal static class SignSaveAndColorPatches {
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(int), typeof(bool))]
-	private static void SetCustomColorIntPostfix(Thing __instance) => RefreshOnColorChange(__instance);
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(bool))]
-	private static void SetCustomColorBoolPostfix(Thing __instance) => RefreshOnColorChange(__instance);
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(ColorSwatch))]
-	private static void SetCustomColorSwatchPostfix(Thing __instance) => RefreshOnColorChange(__instance);
-
-	private static void RefreshOnColorChange(Thing thing) {
+	internal static void RefreshOnColorChange(Thing thing) {
 		if (thing is Structure && thing.TryGetComponent(out SignController controller)) {
 			controller.RefreshVisuals();
 		}
@@ -303,18 +292,8 @@ internal static class SignSaveAndColorPatches {
 [HarmonyPatch]
 internal static class SignSaveMigrationPatches {
 	[HarmonyTargetMethod]
-	private static MethodBase TargetMethod() {
-		foreach (MethodInfo method in typeof(XmlSaveLoad).GetMethods(BindingFlags.Public | BindingFlags.Static)) {
-			if (method.Name != nameof(XmlSaveLoad.Load) || method.IsGenericMethod) continue;
-			ParameterInfo[] parameters = method.GetParameters();
-			if (parameters.Length == 2
-				&& parameters[0].ParameterType == typeof(ThingSaveData)
-				&& parameters[1].ParameterType == typeof(bool)) {
-				return method;
-			}
-		}
-		return null;
-	}
+	private static MethodBase TargetMethod() =>
+		ReflectionUtils.Method(() => XmlSaveLoad.Load((ThingSaveData)null, false));
 
 	[HarmonyPrefix]
 	private static void LoadPrefix(ThingSaveData thingData) {

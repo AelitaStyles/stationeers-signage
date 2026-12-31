@@ -12,9 +12,11 @@ using BepInEx;
 using BepInEx.Configuration;
 using HarmonyLib;
 using Signage.Pictures;
+using Stationeers.MediaKit;
+using Stationeers.ModKit;
 using UnityEngine;
 
-namespace Signage.Config;
+namespace Signage.Core;
 
 /// <summary>
 /// BepInEx configuration entries and XML-backed access lists for custom picture uploads,
@@ -43,10 +45,10 @@ public static class SignageConfig {
 	/// <summary>Configured local directory scanned for user artwork files.</summary>
 	public static ConfigEntry<string> CustomPicturesFolder { get; private set; }
 
-	/// <summary>XML-backed whitelist used when <see cref="CustomUploadMode"/> is <see cref="Config.CustomUploadMode.Whitelist"/>.</summary>
-	public static UploadAccessList Whitelist { get; } = new();
-	/// <summary>XML-backed blacklist used when <see cref="CustomUploadMode"/> is <see cref="Config.CustomUploadMode.Blacklist"/>.</summary>
-	public static UploadAccessList Blacklist { get; } = new();
+	/// <summary>XML-backed whitelist used when <see cref="CustomUploadMode"/> is <see cref="Core.CustomUploadMode.Whitelist"/>.</summary>
+	public static ClientAccessList Whitelist { get; } = new();
+	/// <summary>XML-backed blacklist used when <see cref="CustomUploadMode"/> is <see cref="Core.CustomUploadMode.Blacklist"/>.</summary>
+	public static ClientAccessList Blacklist { get; } = new();
 
 	/// <summary>Full path to the whitelist XML file on disk.</summary>
 	public static string WhitelistFilePath { get; private set; } = string.Empty;
@@ -62,7 +64,7 @@ public static class SignageConfig {
 	public static bool EffectiveAllowCustomUploads =>
 		IsRemoteClient && _serverAllowCustomUploads.HasValue
 			? _serverAllowCustomUploads.Value
-			: CustomUploadMode.Value != Config.CustomUploadMode.Disabled;
+			: CustomUploadMode.Value != Core.CustomUploadMode.Disabled;
 
 	/// <summary>Effective maximum upload size in bytes (server-authoritative on remote clients).</summary>
 	public static int EffectiveMaxUploadBytes =>
@@ -76,7 +78,7 @@ public static class SignageConfig {
 			? _serverMaxTextureDimension.Value
 			: MaxTextureDimension.Value;
 
-	private static bool IsRemoteClient => NetworkManager.IsClient && !NetworkManager.IsServer;
+	private static bool IsRemoteClient => NetworkRoles.IsRemoteClient;
 
 	/// <summary>
 	/// Evaluates whether a connected client (by connection/host ID) is allowed to upload and assign custom images.
@@ -84,7 +86,7 @@ public static class SignageConfig {
 	/// </summary>
 	public static bool IsConnectionAllowedToUpload(long connectionId) {
 		CustomUploadMode mode = CustomUploadMode.Value;
-		if (mode == Config.CustomUploadMode.Disabled) {
+		if (mode == Core.CustomUploadMode.Disabled) {
 			return false;
 		}
 
@@ -105,7 +107,7 @@ public static class SignageConfig {
 	/// </summary>
 	public static bool IsClientAllowedToUpload(Client client) {
 		CustomUploadMode mode = CustomUploadMode.Value;
-		if (mode == Config.CustomUploadMode.Disabled) {
+		if (mode == Core.CustomUploadMode.Disabled) {
 			return false;
 		}
 
@@ -119,8 +121,8 @@ public static class SignageConfig {
 
 		TryGetClientIp(client, out IPAddress ip);
 		return mode switch {
-			Config.CustomUploadMode.Whitelist => Whitelist.Matches(client.ClientId, ip),
-			Config.CustomUploadMode.Blacklist => !Blacklist.Matches(client.ClientId, ip),
+			Core.CustomUploadMode.Whitelist => Whitelist.Matches(client.ClientId, ip),
+			Core.CustomUploadMode.Blacklist => !Blacklist.Matches(client.ClientId, ip),
 			_ => false
 		};
 	}
@@ -130,15 +132,15 @@ public static class SignageConfig {
 	/// (falling back to <see cref="Client.address"/> if populated). Steam P2P peers do not expose a raw IP.
 	/// </summary>
 	public static bool TryGetClientIp(Client client, out IPAddress ip) =>
-		ClientIpResolver.TryGetClientIp(client, out ip);
+		ClientIpResolver.TryGetClientIp(client, out ip, static msg => SignagePlugin.Log?.LogDebug(msg));
 
 	/// <summary>
 	/// Applies server-replicated custom picture upload limits received on join or via live policy update.
 	/// </summary>
 	internal static void ApplyServerPicturePolicy(bool allowCustomUploads, int maxUploadBytes, int maxTextureDimension) {
 		_serverAllowCustomUploads = allowCustomUploads;
-		_serverMaxUploadBytes = Mathf.Clamp(maxUploadBytes, MinUploadBytes, PictureSanitizer.MaxProtocolUploadBytes);
-		_serverMaxTextureDimension = Mathf.Clamp(maxTextureDimension, MinTextureDimension, PictureSanitizer.MaxProtocolTextureDimension);
+		_serverMaxUploadBytes = Mathf.Clamp(maxUploadBytes, MinUploadBytes, PictureSanitiser.MaxProtocolUploadBytes);
+		_serverMaxTextureDimension = Mathf.Clamp(maxTextureDimension, MinTextureDimension, PictureSanitiser.MaxProtocolTextureDimension);
 	}
 
 	/// <summary>
@@ -161,7 +163,7 @@ public static class SignageConfig {
 		CustomUploadMode = config.Bind(
 			PicturesSection,
 			CustomUploadModeKey,
-			Config.CustomUploadMode.Blacklist,
+			Core.CustomUploadMode.Blacklist,
 			"Custom image upload policy: Disabled, Whitelist, or Blacklist."
 		);
 
@@ -229,15 +231,9 @@ public static class SignageConfig {
 			"Local folder scanned for custom PNG, JPEG, WebP, and GIF images."
 		);
 
-		string configDir = !string.IsNullOrWhiteSpace(config.ConfigFilePath)
-			? Path.GetDirectoryName(config.ConfigFilePath)
-			: Paths.ConfigPath;
-		if (string.IsNullOrWhiteSpace(configDir)) {
-			configDir = Paths.ConfigPath;
-		}
-
-		WhitelistFilePath = Path.Combine(configDir, $"{SignagePlugin.PluginGuid}-whitelist.xml");
-		BlacklistFilePath = Path.Combine(configDir, $"{SignagePlugin.PluginGuid}-blacklist.xml");
+		ServerPolicyConfig.ResolveAccessListPaths(config, SignagePlugin.PluginGuid, suffix: null, out string whitePath, out string blackPath);
+		WhitelistFilePath = whitePath;
+		BlacklistFilePath = blackPath;
 		LoadAccessLists(createIfMissing: true);
 	}
 
@@ -289,7 +285,7 @@ public static class SignageConfig {
 		out CustomUploadMode migratedMode,
 		out bool hadNewKey
 	) {
-		migratedMode = Config.CustomUploadMode.Blacklist;
+		migratedMode = Core.CustomUploadMode.Blacklist;
 		hadNewKey = false;
 		if (config == null) return false;
 
@@ -307,7 +303,7 @@ public static class SignageConfig {
 		}
 
 		orphaned.Remove(legacyDef);
-		UploadAccessList.TryMigrateLegacyAllowCustomUploads(rawLegacy, out migratedMode);
+		CustomUploadModeMigration.TryMigrateLegacyAllowCustomUploads(rawLegacy, out migratedMode);
 		return true;
 	}
 }

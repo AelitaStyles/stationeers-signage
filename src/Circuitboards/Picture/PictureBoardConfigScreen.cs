@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using Signage.Pictures;
 using Signage.UI;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -82,7 +83,7 @@ internal sealed class PictureBoardConfigScreen {
 		}
 
 		if (_board.IsConfigScreenWide) {
-			ScreenListBuilder.PopulateTwoColumn(_slideListContent, indices, AddSlideButton, rowHeight: 34f, spacing: 6f, rowPrefix: "SlidePair");
+			ScreenListBuilder.CreateMultiColumnGrid(_slideListContent, indices, columns: 2, rowPrefix: "SlidePair", rowHeight: 34f, spacing: 6f, renderCell: AddSlideButton);
 		} else {
 			for (int i = 0; i < indices.Count; i++) {
 				AddSlideButton(_slideListContent, indices[i]);

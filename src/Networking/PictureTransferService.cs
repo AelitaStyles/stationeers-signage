@@ -8,7 +8,7 @@ using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Cysharp.Threading.Tasks;
 using LaunchPadBooster.Networking;
-using Signage.Config;
+using Signage.Core;
 using Signage.Networking.Messages;
 using Signage.Pictures;
 using Signage.Signs;
@@ -25,7 +25,7 @@ internal static class PictureTransferService {
 	/// then stores it in the local cache once accepted.
 	/// </summary>
 	internal static async UniTask<(bool ok, string error)> StoreAndUploadBlobAsync(string sha256Hex, byte[] sanitizedBytes) {
-		if (!PictureSanitizer.IsValidHash(sha256Hex) || sanitizedBytes == null) {
+		if (!PictureSanitiser.IsValidHash(sha256Hex) || sanitizedBytes == null) {
 			return (false, "Invalid image data.");
 		}
 
@@ -88,7 +88,7 @@ internal static class PictureTransferService {
 
 	/// <summary>Requests a missing custom picture blob from the host via RPC.</summary>
 	internal static void RequestPictureBlob(string sha256Hex) {
-		if (!PictureSanitizer.IsValidHash(sha256Hex)) return;
+		if (!PictureSanitiser.IsValidHash(sha256Hex)) return;
 		if (!NetworkManager.IsClient || NetworkManager.IsServer) return;
 		if (!PictureCache.MarkRequestInFlight(sha256Hex)) return;
 
@@ -104,7 +104,7 @@ internal static class PictureTransferService {
 				return;
 			}
 
-			if (!PictureSanitizer.ValidateUploadedBlob(rpc.Bytes, sha256Hex, out string err, useProtocolCaps: true)) {
+			if (!PictureSanitiser.ValidateUploadedBlob(rpc.Bytes, sha256Hex, out string err, useProtocolCaps: true)) {
 				SignagePlugin.Log?.LogWarning($"Ignored invalid relayed picture blob: {err}");
 				return;
 			}
@@ -125,19 +125,19 @@ internal static class PicturePolicySync {
 	private const int MaxFetchesPerMinute = 60;
 	private const int PruneThreshold = 32;
 
-	private static readonly Dictionary<long, Queue<DateTime>> UploadTimestampsByHost = new();
-	private static readonly Dictionary<long, Queue<DateTime>> FetchTimestampsByHost = new();
-	private static volatile int _sessionGeneration;
+	private static readonly RpcSessionScope SessionScope = new();
+	private static readonly SlidingWindowRateLimiter<long> FetchLimiter = new(MaxFetchesPerMinute, 60.0, PruneThreshold);
+	private static SlidingWindowRateLimiter<long> _uploadLimiter;
 
 	/// <summary>Monotonically increasing counter incremented on each world unload or session reset.</summary>
-	internal static int SessionGeneration => _sessionGeneration;
+	internal static int SessionGeneration => SessionScope.CurrentGeneration;
 
 	/// <summary>Clears server picture policy overrides and per-host upload/fetch rate-limit windows on world unload.</summary>
 	internal static void ClearSessionState() {
-		_sessionGeneration++;
+		SessionScope.Invalidate();
 		SignageConfig.ClearServerPicturePolicy();
-		UploadTimestampsByHost.Clear();
-		FetchTimestampsByHost.Clear();
+		_uploadLimiter?.Clear();
+		FetchLimiter.Clear();
 	}
 
 	/// <summary>Sends each connected remote client its current effective upload policy.</summary>
@@ -160,50 +160,14 @@ internal static class PicturePolicySync {
 	}
 
 	/// <summary>Checks and records a per-client custom picture upload against the rolling 1-minute rate limit.</summary>
-	internal static bool CheckUploadRateLimit(long clientId) =>
-		CheckRateLimit(UploadTimestampsByHost, clientId, SignageConfig.MaxUploadsPerMinute.Value);
+	internal static bool CheckUploadRateLimit(long clientId) {
+		int maxPerMinute = Math.Max(1, SignageConfig.MaxUploadsPerMinute.Value);
+		if (_uploadLimiter == null || _uploadLimiter.MaxEventsPerWindow != maxPerMinute) {
+			_uploadLimiter = new SlidingWindowRateLimiter<long>(maxPerMinute, 60.0, PruneThreshold);
+		}
+		return _uploadLimiter.TryAcquire(clientId);
+	}
 
 	/// <summary>Checks and records a per-client picture blob fetch against the rolling 1-minute rate limit.</summary>
-	internal static bool CheckFetchRateLimit(long clientId) =>
-		CheckRateLimit(FetchTimestampsByHost, clientId, MaxFetchesPerMinute);
-
-	private static bool CheckRateLimit(Dictionary<long, Queue<DateTime>> buckets, long clientId, int maxPerMinute) {
-		DateTime now = DateTime.UtcNow;
-		if (!buckets.TryGetValue(clientId, out Queue<DateTime> queue)) {
-			if (buckets.Count >= PruneThreshold) {
-				PruneExpiredBuckets(buckets, now);
-			}
-			queue = new Queue<DateTime>();
-			buckets[clientId] = queue;
-		}
-
-		DrainExpired(queue, now);
-		if (queue.Count >= maxPerMinute) {
-			return false;
-		}
-
-		queue.Enqueue(now);
-		return true;
-	}
-
-	private static void DrainExpired(Queue<DateTime> queue, DateTime now) {
-		while (queue.Count > 0 && (now - queue.Peek()).TotalSeconds > 60.0) {
-			queue.Dequeue();
-		}
-	}
-
-	private static void PruneExpiredBuckets(Dictionary<long, Queue<DateTime>> buckets, DateTime now) {
-		List<long> stale = null;
-		foreach (var kv in buckets) {
-			DrainExpired(kv.Value, now);
-			if (kv.Value.Count == 0) {
-				stale ??= new List<long>();
-				stale.Add(kv.Key);
-			}
-		}
-		if (stale == null) return;
-		for (int i = 0; i < stale.Count; i++) {
-			buckets.Remove(stale[i]);
-		}
-	}
+	internal static bool CheckFetchRateLimit(long clientId) => FetchLimiter.TryAcquire(clientId);
 }

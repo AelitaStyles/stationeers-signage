@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Signage.Compat;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using UnityEngine;
 using UnityEngine.UI;

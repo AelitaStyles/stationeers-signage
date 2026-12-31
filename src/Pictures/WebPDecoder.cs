@@ -6,8 +6,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using Signage.Config;
-using Stationeers.ModKit;
+using Signage.Core;
+using Stationeers.MediaKit;
 
 namespace Signage.Pictures;
 
@@ -23,10 +23,14 @@ public static class WebPDecoder {
 	private const float MinValidDelaySeconds = 0.02f;
 	private const float DefaultFrameDelaySeconds = 0.10f;
 
-	private static readonly string[] NativeDllLoadOrder = { "webp.dll", "webpdemux.dll" };
-	private static readonly object LoadLock = new();
-	private static volatile bool _loadAttempted;
-	private static volatile bool _nativeLoaded;
+	private static readonly NativeCodecLoader CodecLoader = new(
+		Assembly.GetExecutingAssembly(),
+		ResourcePrefix,
+		static () => Path.Combine(SignageConfig.GetCacheDirectory(), "native", NativeFolderTag),
+		new[] { "webp.dll", "webpdemux.dll" },
+		gzipCompressed: false,
+		onWarning: static msg => SignagePlugin.Log?.LogWarning(msg)
+	);
 
 	/// <summary>Unmanaged libwebp byte buffer descriptor passed to native P/Invoke calls.</summary>
 	[StructLayout(LayoutKind.Sequential)]
@@ -275,25 +279,5 @@ public static class WebPDecoder {
 		return (int)webpLoopCount - 1;
 	}
 
-	private static bool EnsureNativeLoaded() {
-		if (_loadAttempted) return _nativeLoaded;
-		lock (LoadLock) {
-			if (_loadAttempted) return _nativeLoaded;
-			_nativeLoaded = TryLoadNativeLibraries();
-			_loadAttempted = true;
-			return _nativeLoaded;
-		}
-	}
-
-	private static bool TryLoadNativeLibraries() {
-		string nativeDir = Path.Combine(SignageConfig.GetCacheDirectory(), "native", NativeFolderTag);
-		return NativeDllLoader.TryLoadEmbedded(
-			Assembly.GetExecutingAssembly(),
-			ResourcePrefix,
-			nativeDir,
-			NativeDllLoadOrder,
-			gzipCompressed: false,
-			logWarning: static msg => SignagePlugin.Log?.LogWarning(msg)
-		);
-	}
+	private static bool EnsureNativeLoaded() => CodecLoader.EnsureLoaded();
 }

@@ -182,9 +182,9 @@ public sealed class WebPContainerTests {
 		byte[] oob = BuildAnimatedWebP(16, 16, frameCount: 2, overrideFrameW: 32);
 		Assert.False(WebPContainer.TrySanitizeAndValidate(oob, 1024, maxFrames: 10, maxTotalPixels: 10000, out _, out _, out _));
 
-		// Validated by PictureSanitizer.ValidateUploadedBlob
-		string hash = PictureSanitizer.ComputeSha256Hex(threeFrames);
-		Assert.True(PictureSanitizer.ValidateUploadedBlob(threeFrames, hash, out string valErr, useProtocolCaps: true));
+		// Validated by PictureSanitiser.ValidateUploadedBlob
+		string hash = PictureSanitiser.ComputeSha256Hex(threeFrames);
+		Assert.True(PictureSanitiser.ValidateUploadedBlob(threeFrames, hash, out string valErr, useProtocolCaps: true));
 		Assert.Null(valErr);
 	}
 }

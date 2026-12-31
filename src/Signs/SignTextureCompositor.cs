@@ -5,6 +5,7 @@ using System;
 using Signage.Icons;
 using Signage.Paint;
 using Stationeers.PrefabKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using UnityEngine;
 

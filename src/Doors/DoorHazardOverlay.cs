@@ -196,9 +196,7 @@ internal static class DoorHazardMaterialBuilder {
 			Color glow = side.PrimaryPhosphor != PhosphorColorId.None
 				? PhosphorPalette.GetGlowColor(side.PrimaryPhosphor)
 				: PhosphorPalette.GetGlowColor(side.SecondaryPhosphor);
-			mat.EnableKeyword("_EMISSION");
-			mat.SetTexture("_EmissionMap", tex);
-			mat.SetColor("_EmissionColor", glow * 0.28f);
+			PrefabTextureHelper.SetEmission(mat, glow * 0.28f, tex);
 		}
 
 		return mat;

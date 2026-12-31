@@ -16,7 +16,7 @@ namespace Signage.Tape;
 /// Attached to tape roll kit items (ItemKitTape, ItemKitHazardTape, ItemKitChevronTape) so the roll
 /// can be spray-painted and pass its colour and phosphor channels to every strip placed from it.
 /// </summary>
-public class TapeRoll : MonoBehaviour, ITapeColorChannels {
+public class TapeRoll : MonoBehaviour, ITapeColourChannels {
 	public TapeStyle RollStyle = TapeStyle.Solid;
 	public int SecondaryColorIndex { get; set; } = -1;
 	public PhosphorColorId PrimaryPhosphor { get; set; } = PhosphorColorId.None;

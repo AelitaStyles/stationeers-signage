@@ -14,7 +14,6 @@ namespace Signage.Prefabs;
 /// Builds and registers Standard and Backlit Sign kits and all flat/flag layout variants.
 /// </summary>
 internal static class SignPrefabBuilder {
-	/// <summary>Descriptor pairing a sign layout and mount style with its source prefab and Stationpedia copy.</summary>
 	private struct LayoutSpec {
 		public SignLayoutMode Layout;
 		public SignMountMode Mount;
@@ -97,13 +96,13 @@ internal static class SignPrefabBuilder {
 		new LayoutSpec {
 			Layout = SignLayoutMode.Picture1x1, Mount = SignMountMode.Flag, Source = baseSign1x1,
 			NameKey = "StructureSign1x1PictureFlag", Display = "Picture Flag Sign 1x1",
-			StandardDescription = "Double-sided projecting graphic plate visible from either end of a corridor.",
+			StandardDescription = "Double-sided 1x1 projecting graphic plate visible from either end of a corridor.",
 			BacklitDescription = "Double-sided backlit 1x1 graphic sign for corridors (5 W, backup cell)."
 		},
 		new LayoutSpec {
 			Layout = SignLayoutMode.Picture2x1, Mount = SignMountMode.Flag, Source = baseSign2x1,
 			NameKey = "StructureSign2x1PictureFlag", Display = "Picture Flag Sign 1x2",
-			StandardDescription = "Double-sided projecting graphic plate visible from either end of a corridor.",
+			StandardDescription = "Double-sided 1x2 projecting graphic plate visible from either end of a corridor.",
 			BacklitDescription = "Double-sided backlit 1x2 graphic sign for corridors (5 W, backup cell)."
 		},
 		new LayoutSpec {

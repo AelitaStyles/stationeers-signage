@@ -6,7 +6,7 @@ using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Cysharp.Threading.Tasks;
 using LaunchPadBooster.Networking;
-using Signage.Config;
+using Signage.Core;
 using Signage.Icons;
 using Signage.Pictures;
 using Stationeers.ModKit;
@@ -49,7 +49,7 @@ public sealed class PictureSetMessage : INetworkMessage {
 			return;
 		}
 
-		PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(SourceKind);
+		PictureSourceKind kind = PictureSanitiser.SanitizeSourceKind(SourceKind);
 		byte origSourceKind = SourceKind;
 		int origBuiltinIndex = BuiltinIndex;
 		string origImageHash = ImageHash ?? string.Empty;
@@ -96,7 +96,7 @@ public sealed class PictureSetMessage : INetworkMessage {
 
 	private bool ValidateIncomingSelection(PictureFrame frame, PictureFrameController controller, PictureSourceKind kind, long clientId) {
 		if (kind != PictureSourceKind.CustomBlob) return true;
-		if (!PictureSanitizer.IsValidHash(ImageHash)) {
+		if (!PictureSanitiser.IsValidHash(ImageHash)) {
 			if (NetworkManager.IsServer) SendAuthoritativeRollback(frame, controller, clientId);
 			return false;
 		}
@@ -158,7 +158,7 @@ public sealed class PictureBlobUploadRpc : INetworkRPC {
 	/// <inheritdoc />
 	public void DeserializeCall(RocketBinaryReader reader) {
 		ImageHash = reader.ReadString() ?? string.Empty;
-		Bytes = BinaryIoHelper.ReadByteArray(reader, PictureSanitizer.MaxProtocolUploadBytes);
+		Bytes = BinaryIoHelper.ReadByteArray(reader, PictureSanitiser.MaxProtocolUploadBytes);
 	}
 
 	/// <inheritdoc />
@@ -199,7 +199,7 @@ public sealed class PictureBlobUploadRpc : INetworkRPC {
 			return false;
 		}
 
-		if (!PictureSanitizer.ValidateUploadedBlob(Bytes, ImageHash, out string err)) {
+		if (!PictureSanitiser.ValidateUploadedBlob(Bytes, ImageHash, out string err)) {
 			SignagePlugin.Log?.LogWarning($"Rejected invalid upload from {clientId}: {err}");
 			error = string.IsNullOrEmpty(err) ? "Upload rejected by server." : err;
 			return false;
@@ -242,7 +242,7 @@ public sealed class PictureBlobFetchRpc : INetworkRPC {
 
 	/// <inheritdoc />
 	public async UniTask ProcessCall(long clientId) {
-		if (!NetworkManager.IsServer || !PictureSanitizer.IsValidHash(ImageHash)) {
+		if (!NetworkManager.IsServer || !PictureSanitiser.IsValidHash(ImageHash)) {
 			Found = false;
 			Bytes = null;
 			return;
@@ -284,7 +284,7 @@ public sealed class PictureBlobFetchRpc : INetworkRPC {
 	/// <inheritdoc />
 	public void DeserializeResult(RocketBinaryReader reader) {
 		Found = reader.ReadBoolean();
-		Bytes = Found ? BinaryIoHelper.ReadByteArray(reader, PictureSanitizer.MaxProtocolUploadBytes) : null;
+		Bytes = Found ? BinaryIoHelper.ReadByteArray(reader, PictureSanitiser.MaxProtocolUploadBytes) : null;
 	}
 }
 

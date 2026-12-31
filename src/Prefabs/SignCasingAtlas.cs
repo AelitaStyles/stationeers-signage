@@ -152,6 +152,7 @@ public static class SignCasingAtlas {
 		if (playerStandard != null && (mat.shader == null || mat.shader.name == "Standard")) {
 			mat.shader = playerStandard;
 		}
+		mat.enableInstancing = true;
 
 		bool emitLed = ledState is BatteryLedState.Red or BatteryLedState.Yellow or BatteryLedState.Green or BatteryLedState.Blue;
 		if (emitLed) {

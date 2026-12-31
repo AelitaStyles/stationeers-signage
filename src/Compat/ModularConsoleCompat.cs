@@ -225,10 +225,8 @@ internal static class ModularLabelAspectHelper {
 	}
 
 	private static string NormaliseMeshName(string name) {
-		if (string.IsNullOrEmpty(name)) return string.Empty;
-		int dot = name.IndexOf('.');
-		if (dot >= 0) name = name.Substring(0, dot);
-		int space = name.IndexOf(' ');
-		return space >= 0 ? name.Substring(0, space) : name;
+		string cleaned = Stationeers.PrefabKit.PrefabSurfaceHelper.StripBlenderSuffix(name);
+		int space = cleaned.IndexOf(' ');
+		return space >= 0 ? cleaned.Substring(0, space) : cleaned;
 	}
 }

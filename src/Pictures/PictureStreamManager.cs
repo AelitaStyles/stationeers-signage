@@ -9,6 +9,7 @@ using Cysharp.Threading.Tasks;
 using Signage.Circuitboards;
 using Signage.Networking;
 using Signage.Signs;
+using Stationeers.ModKit;
 using UnityEngine;
 
 namespace Signage.Pictures;
@@ -24,7 +25,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	private const float ScanIntervalSeconds = 0.25f;
 	private const int FramesBetweenDecodes = 2;
 
-	private static PictureStreamManager _instance;
+	private static readonly SingletonHost<PictureStreamManager> Host = new("Signage_PictureStreamManager");
 	private static readonly List<PictureFrameController> ActiveFrames = new();
 	private static readonly List<SignController> ActivePictureSigns = new();
 	private static readonly List<PictureCircuitboard> ActivePictureBoards = new();
@@ -84,7 +85,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	/// Triggers an immediate async disk read if <paramref name="sha256Hex"/> is currently needed by a nearby target.
 	/// </summary>
 	public static void NotifyBlobReady(string sha256Hex) {
-		if (GameManager.IsBatchMode || !PictureSanitizer.IsValidHash(sha256Hex)) return;
+		if (GameManager.IsBatchMode || !PictureSanitiser.IsValidHash(sha256Hex)) return;
 		if (NearbyHashes.Contains(sha256Hex)) {
 			StartAsyncDiskRead(sha256Hex);
 		}
@@ -94,8 +95,8 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	/// Schedules a proximity scan on the next Update frame.
 	/// </summary>
 	public static void RequestImmediateCheck() {
-		if (_instance != null) {
-			_instance._nextScanTime = 0f;
+		if (Host.Instance != null) {
+			Host.Instance._nextScanTime = 0f;
 		}
 	}
 
@@ -109,8 +110,8 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		PictureDecodeQueue.Clear();
 		NearbyHashes.Clear();
 		PictureCache.ClearSessionState();
-		if (_instance != null) {
-			_instance._nextScanTime = 0f;
+		if (Host.Instance != null) {
+			Host.Instance._nextScanTime = 0f;
 		}
 	}
 
@@ -121,18 +122,12 @@ public sealed class PictureStreamManager : MonoBehaviour {
 		PictureCache.OnBlobAvailable -= NotifyBlobReady;
 		ClearSessionState();
 		PictureCache.Shutdown();
-		if (_instance != null) {
-			PictureStreamManager runner = _instance;
-			_instance = null;
-			Destroy(runner.gameObject);
-		}
+		Host.Destroy();
 	}
 
 	private static void EnsureInstance() {
-		if (_instance != null) return;
-		GameObject go = new GameObject("Signage_PictureStreamManager");
-		DontDestroyOnLoad(go);
-		_instance = go.AddComponent<PictureStreamManager>();
+		if (Host.IsAlive) return;
+		Host.GetOrCreate();
 		PictureCache.OnBlobAvailable -= NotifyBlobReady;
 		PictureCache.OnBlobAvailable += NotifyBlobReady;
 	}
@@ -172,7 +167,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 				ActiveFrames.RemoveAt(i);
 				continue;
 			}
-			if (frame.SourceKind != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(frame.ImageHash)) {
+			if (frame.SourceKind != PictureSourceKind.CustomBlob || !PictureSanitiser.IsValidHash(frame.ImageHash)) {
 				frame.IsStreamedIn = false;
 				continue;
 			}
@@ -220,7 +215,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	}
 
 	private static bool IsCustomBlobPicture(SignPictureFaceState face) =>
-		face.Source == PictureSourceKind.CustomBlob && PictureSanitizer.IsValidHash(face.ImageHash);
+		face.Source == PictureSourceKind.CustomBlob && PictureSanitiser.IsValidHash(face.ImageHash);
 
 	private static void ScanPictureBoards(Vector3 camPos) {
 		for (int i = ActivePictureBoards.Count - 1; i >= 0; i--) {
@@ -242,7 +237,7 @@ public sealed class PictureStreamManager : MonoBehaviour {
 	private static void EnsureBoardSlidesLoaded(PictureCircuitboard board) {
 		for (int s = 0; s < board.Slides.Count; s++) {
 			PictureSlide slide = board.Slides[s];
-			if (slide.Source != PictureSourceKind.CustomBlob || !PictureSanitizer.IsValidHash(slide.Key)) continue;
+			if (slide.Source != PictureSourceKind.CustomBlob || !PictureSanitiser.IsValidHash(slide.Key)) continue;
 			string h = slide.Key;
 			EnsureHashLoaded(h, tex => board.OnStreamedTextureAvailable(h, tex), allowAnimated: true);
 		}

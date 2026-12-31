@@ -5,6 +5,7 @@ using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Structures;
 using Signage.Doors;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using TMPro;
 using UnityEngine;
@@ -31,8 +32,9 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		ApplyAndClose();
 	}
 
-	private static DoorLabelUI _instance;
+	private static readonly SingletonModalHost<DoorLabelUI> Host = new("Signage_DoorLabelUI");
 
+	private readonly OwnedUnityResourceBag _resources = new();
 	private Door _target;
 	private Labeller _labeller;
 	private string _front = string.Empty;
@@ -58,50 +60,46 @@ public sealed class DoorLabelUI : ModalWindowBase {
 	/// <summary>Opens the editor, starting on the side of the door the player is looking at.</summary>
 	public static void Open(Door door, Labeller labeller) {
 		if (door == null || UiPrimitives.IsHeadless) return;
-		EnsureInstance();
+		DoorLabelUI inst = EnsureInstance();
+		if (inst == null) return;
 
 		DoorLabelState state = DoorSideLabels.Get(door);
 		string front = DoorLabelCommitter.ResolveInitialFront(door, state);
 		string back = state.Back ?? string.Empty;
-		_instance._target = door;
-		_instance._labeller = labeller;
-		_instance._front = front;
-		_instance._back = back.Length > 0 ? back : front;
-		_instance._linked = back.Length == 0 && state.FrontKind == DoorLabelKind.Text && state.BackKind == DoorLabelKind.Text;
-		_instance._frontKind = state.FrontKind;
-		_instance._backKind = state.BackKind;
-		_instance._frontIconKey = state.FrontIconKey ?? string.Empty;
-		_instance._backIconKey = state.BackIconKey ?? string.Empty;
-		_instance._editingBack = DoorLabelCommitter.IsViewingBackLabel(door);
-		_instance._modalRoot.SetActive(true);
-		_instance._modalRoot.transform.SetAsLastSibling();
-		_instance._iconPicker.EnsureUpToDate();
-		_instance._iconPicker.ResetSearch();
-		_instance.SyncUi();
-		_instance.AcquireModalInput();
-		_instance.FocusTextInput();
+		inst._target = door;
+		inst._labeller = labeller;
+		inst._front = front;
+		inst._back = back.Length > 0 ? back : front;
+		inst._linked = back.Length == 0 && state.FrontKind == DoorLabelKind.Text && state.BackKind == DoorLabelKind.Text;
+		inst._frontKind = state.FrontKind;
+		inst._backKind = state.BackKind;
+		inst._frontIconKey = state.FrontIconKey ?? string.Empty;
+		inst._backIconKey = state.BackIconKey ?? string.Empty;
+		inst._editingBack = DoorLabelCommitter.IsViewingBackLabel(door);
+		inst._modalRoot.SetActive(true);
+		inst._modalRoot.transform.SetAsLastSibling();
+		inst._iconPicker.EnsureUpToDate();
+		inst._iconPicker.ResetSearch();
+		inst.SyncUi();
+		inst.AcquireModalInput();
+		inst.FocusTextInput();
 	}
 
 	/// <summary>Closes the editor without applying changes.</summary>
-	public static void Close() {
-		if (_instance == null) return;
-		_instance._target = null;
-		_instance._labeller = null;
-		if (_instance._modalRoot != null) {
-			_instance._modalRoot.SetActive(false);
+	public static void Close() => Host.Current?.CloseModal();
+
+	/// <inheritdoc />
+	public override void CloseModal() {
+		_target = null;
+		_labeller = null;
+		if (_modalRoot != null) {
+			_modalRoot.SetActive(false);
 		}
-		_instance.ReleaseModalInput();
+		ReleaseModalInput();
 	}
 
 	/// <summary>Closes the editor and destroys it on plugin teardown.</summary>
-	internal static void Shutdown() {
-		Close();
-		if (_instance == null) return;
-		DoorLabelUI inst = _instance;
-		_instance = null;
-		if (inst._modalRoot != null) Destroy(inst._modalRoot);
-		Destroy(inst.gameObject);
-	}
+	internal static void Shutdown() => Host.Reset();
 
 	/// <summary>Closes the editor if the door is removed while it is open.</summary>
 	protected override void Update() {
@@ -112,17 +110,24 @@ public sealed class DoorLabelUI : ModalWindowBase {
 		base.Update();
 	}
 
-	private static void EnsureInstance() {
-		if (_instance != null) return;
-		GameObject go = new("Signage_DoorLabelUI");
-		DontDestroyOnLoad(go);
-		_instance = go.AddComponent<DoorLabelUI>();
-		_instance.BuildUi();
+	protected override void OnDestroy() {
+		base.OnDestroy();
+		_resources.DestroyAll();
+		Host.NotifyDestroyed(this);
+	}
+
+	private static DoorLabelUI EnsureInstance() {
+		bool created = Host.Current == null;
+		DoorLabelUI inst = Host.GetOrCreate();
+		if (inst != null && created) {
+			inst.BuildUi();
+		}
+		return inst;
 	}
 
 	private void BuildUi() {
 		var (root, panel) = ModalBuilder.Create("Signage_DoorLabelModal", 560f, 360f, autoFitHeight: true);
-		_modalRoot = root;
+		_modalRoot = _resources.Track(root);
 		_panelRt = panel;
 
 		_titleLabel = ModalBuilder.CreateHeader(panel, "DOOR");

@@ -26,7 +26,7 @@ internal sealed class JoinStateSnapshot {
 	internal readonly List<(long id, SignController controller)> Signs = new();
 
 	/// <summary>Active tape strips and tape rolls with custom colour channels.</summary>
-	internal readonly List<(long id, ITapeColorChannels tape)> Tapes = new();
+	internal readonly List<(long id, ITapeColourChannels tape)> Tapes = new();
 
 	/// <summary>Active picture frames and decals.</summary>
 	internal readonly List<(long id, PictureFrameController frame)> Frames = new();
@@ -54,7 +54,7 @@ internal sealed class JoinStateSnapshot {
 		if (thing.TryGetComponent(out SignController signCtrl)) {
 			Signs.Add((thing.ReferenceId, signCtrl));
 		}
-		if (thing.TryGetComponent(out ITapeColorChannels tapeChannels)) {
+		if (thing.TryGetComponent(out ITapeColourChannels tapeChannels)) {
 			Tapes.Add((thing.ReferenceId, tapeChannels));
 		}
 		if (thing is PictureFrame && thing.TryGetComponent(out PictureFrameController frameCtrl)) {
@@ -83,7 +83,7 @@ internal static class JoinStateBlocks {
 	private const int MaxBoardPayloadLength = 128 * 1024;
 
 	/// <summary>Writes all active tape strip and tape roll colour/phosphor channels to the join stream.</summary>
-	internal static void WriteTapes(RocketBinaryWriter writer, List<(long id, ITapeColorChannels tape)> tapes) {
+	internal static void WriteTapes(RocketBinaryWriter writer, List<(long id, ITapeColourChannels tape)> tapes) {
 		writer.WriteInt32(tapes.Count);
 		for (int i = 0; i < tapes.Count; i++) {
 			writer.WriteInt64(tapes[i].id);
@@ -102,7 +102,7 @@ internal static class JoinStateBlocks {
 			int secondaryColor = reader.ReadInt32();
 			byte p1 = reader.ReadByte();
 			byte p2 = reader.ReadByte();
-			if (ThingLifetime.TryFindAlive(id, out Thing thing) && thing.TryGetComponent(out ITapeColorChannels target)) {
+			if (ThingLifetime.TryFindAlive(id, out Thing thing) && thing.TryGetComponent(out ITapeColourChannels target)) {
 				TapePatches.ApplySavedChannels(target, secondaryColor, p1, p2);
 			}
 		}
@@ -126,7 +126,7 @@ internal static class JoinStateBlocks {
 		if (count < 0 || count > SignageJoinStateSerializer.MaxJoinEntries) return false;
 		for (int i = 0; i < count; i++) {
 			long id = reader.ReadInt64();
-			PictureSourceKind kind = PictureSanitizer.SanitizeSourceKind(reader.ReadByte());
+			PictureSourceKind kind = PictureSanitiser.SanitizeSourceKind(reader.ReadByte());
 			string hash = PictureFrameController.SanitizeImageHash(kind, reader.ReadString());
 			float decalScale = reader.ReadSingle();
 			if (ThingLifetime.TryFindAlive(id, out PictureFrame pf) && pf.TryGetComponent(out PictureFrameController controller)) {
@@ -142,31 +142,12 @@ internal static class JoinStateBlocks {
 	}
 
 	/// <summary>Writes all active Signage circuitboard payloads to the join stream.</summary>
-	internal static void WriteBoards(RocketBinaryWriter writer, List<(long id, CircuitboardBase board)> boards) {
-		writer.WriteInt32(boards.Count);
-		for (int i = 0; i < boards.Count; i++) {
-			writer.WriteInt64(boards[i].id);
-			writer.WriteString(boards[i].board.SerializePayload() ?? string.Empty);
-		}
-	}
+	internal static void WriteBoards(RocketBinaryWriter writer, List<(long id, CircuitboardBase board)> boards) =>
+		BoardJoinStateBlock.Write(writer, boards);
 
 	/// <summary>Reads and applies Signage circuitboard payloads from the join stream.</summary>
-	internal static bool ReadBoards(RocketBinaryReader reader) {
-		int count = reader.ReadInt32();
-		if (count < 0 || count > SignageJoinStateSerializer.MaxJoinEntries) return false;
-		for (int i = 0; i < count; i++) {
-			long id = reader.ReadInt64();
-			string payload = reader.ReadString() ?? string.Empty;
-			if (payload.Length > MaxBoardPayloadLength) continue;
-			if (ThingLifetime.TryFindAlive(id, out Circuitboard cb) && cb.TryGetComponent(out CircuitboardBase board)) {
-				board.DeserializePayload(payload);
-				if (!GameManager.IsBatchMode) {
-					board.RefreshAfterExternalUpdate();
-				}
-			}
-		}
-		return true;
-	}
+	internal static bool ReadBoards(RocketBinaryReader reader) =>
+		BoardJoinStateBlock.Read(reader, MaxBoardPayloadLength);
 
 	/// <summary>Writes all two-sided door label states to the join stream.</summary>
 	internal static void WriteDoors(RocketBinaryWriter writer, List<(long id, DoorLabelState state)> doors) {
@@ -220,6 +201,28 @@ internal static class JoinStateBlocks {
 				&& DoorHazardOverlay.IsSupported(door)
 				&& DoorHazardState.TryDecode(encoded, out DoorHazardState state)) {
 				DoorHazardOverlay.Set(door, state, broadcast: false);
+			}
+		});
+	}
+}
+
+/// <summary>Serialises and restores Signage circuitboard join-state blocks.</summary>
+internal static class BoardJoinStateBlock {
+	internal static void Write(RocketBinaryWriter writer, List<(long id, CircuitboardBase board)> boards) {
+		BinaryIoHelper.WriteBoundedList(writer, boards, SignageJoinStateSerializer.MaxJoinEntries, static (w, entry) => {
+			w.WriteInt64(entry.id);
+			w.WriteString(entry.board.SerializePayload() ?? string.Empty);
+		});
+	}
+
+	internal static bool Read(RocketBinaryReader reader, int maxPayloadLength) {
+		return BinaryIoHelper.ReadIdStringPairs(reader, SignageJoinStateSerializer.MaxJoinEntries, (id, payload) => {
+			if (payload.Length > maxPayloadLength) return;
+			if (ThingLifetime.TryFindAlive(id, out Circuitboard cb) && cb.TryGetComponent(out CircuitboardBase board)) {
+				board.DeserializePayload(payload);
+				if (!GameManager.IsBatchMode) {
+					board.RefreshAfterExternalUpdate();
+				}
 			}
 		});
 	}

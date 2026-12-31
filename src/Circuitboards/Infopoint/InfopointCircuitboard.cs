@@ -10,6 +10,7 @@ using Assets.Scripts.Objects.Motherboards;
 using Assets.Scripts.Objects.Pipes;
 using Signage.Signs;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using UnityEngine;
 
@@ -322,11 +323,11 @@ public sealed class InfopointCircuitboard : CircuitboardBase {
 	// --- IC10 direct Console logic ---
 
 	/// <inheritdoc />
-	public override bool CanLogicRead(LogicType logicType) =>
+	public override bool CanReadLogic(LogicType logicType) =>
 		logicType is LogicType.Setting or LogicType.Open or LogicType.Mode;
 
 	/// <inheritdoc />
-	public override bool CanLogicWrite(LogicType logicType) =>
+	public override bool CanWriteLogic(LogicType logicType) =>
 		logicType is LogicType.Open or LogicType.Activate or LogicType.Mode;
 
 	/// <inheritdoc />

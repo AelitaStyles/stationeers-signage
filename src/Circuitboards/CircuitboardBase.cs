@@ -1,21 +1,24 @@
 // Copyright (c) 2026 Aelita Styles
 // SPDX-License-Identifier: MIT
 
+using Assets.Scripts;
+using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Electrical;
 using Assets.Scripts.Objects.Items;
 using Assets.Scripts.Objects.Motherboards;
 using Signage.Networking;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 
 namespace Signage.Circuitboards;
 
 /// <summary>
 /// Shared base MonoBehaviour for Signage Console circuitboards, extending
-/// <see cref="CircuitboardScreenHost"/> with Signage payload serialisation, multiplayer broadcast,
-/// and IC10/sensor hooks.
+/// <see cref="ManagedCircuitboardHost"/> with Signage payload serialisation, multiplayer broadcast,
+/// and linked sensor hooks.
 /// </summary>
-public abstract class CircuitboardBase : CircuitboardScreenHost {
+public abstract class CircuitboardBase : ManagedCircuitboardHost {
 	/// <summary>
 	/// Thread-safe lookup for background logic, sensor, and thread-update callbacks that must not call GetComponent.
 	/// </summary>
@@ -23,6 +26,26 @@ public abstract class CircuitboardBase : CircuitboardScreenHost {
 		TryGetForMotherboard<CircuitboardBase>(motherboard, out board);
 
 	internal bool IsConfigScreenWide => IsConfigWide;
+
+	/// <inheritdoc />
+	public override ThingSaveData CreateSaveData() => new SignageCircuitboardSaveData();
+
+	/// <inheritdoc />
+	public override void WriteSavePayload(ThingSaveData savedData) {
+		if (savedData is SignageCircuitboardSaveData data) {
+			data.SignagePayload = SerializePayload() ?? string.Empty;
+		}
+	}
+
+	/// <inheritdoc />
+	public override void ReadSavePayload(ThingSaveData saveData) {
+		if (saveData is SignageCircuitboardSaveData data) {
+			DeserializePayload(data.SignagePayload);
+			if (!GameManager.IsBatchMode) {
+				RefreshAfterExternalUpdate();
+			}
+		}
+	}
 
 	/// <summary>Broadcasts this circuitboard's serialised configuration to connected multiplayer peers.</summary>
 	protected void BroadcastConfig() {
@@ -51,26 +74,6 @@ public abstract class CircuitboardBase : CircuitboardScreenHost {
 	/// Refreshes live and config UI after state changes from save loading or multiplayer sync.
 	/// </summary>
 	public virtual void RefreshAfterExternalUpdate() { }
-
-	/// <summary>
-	/// Optional IC10 logic read capability override for the hosting Console.
-	/// </summary>
-	public virtual bool CanLogicRead(LogicType logicType) => false;
-
-	/// <summary>
-	/// Optional IC10 logic write capability override for the hosting Console.
-	/// </summary>
-	public virtual bool CanLogicWrite(LogicType logicType) => false;
-
-	/// <summary>
-	/// Reads a custom IC10 logic value from this circuitboard when <see cref="CanLogicRead"/> returns true.
-	/// </summary>
-	public virtual double GetLogicValue(LogicType logicType) => 0.0;
-
-	/// <summary>
-	/// Writes a custom IC10 logic value to this circuitboard, returning true if handled.
-	/// </summary>
-	public virtual bool SetLogicValue(LogicType logicType, double value) => false;
 
 	/// <summary>
 	/// Invoked when an <see cref="OccupancySensor"/> on the same data network changes trigger state.

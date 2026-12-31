@@ -8,6 +8,7 @@ using Assets.Scripts.Objects.Motherboards;
 using Signage.Icons;
 using Signage.Signs;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using UnityEngine;
 
@@ -145,11 +146,11 @@ public sealed class SignCircuitboard : CircuitboardBase {
 	// --- IC10 direct Console logic ---
 
 	/// <inheritdoc />
-	public override bool CanLogicRead(LogicType logicType) =>
+	public override bool CanReadLogic(LogicType logicType) =>
 		logicType is LogicType.Mode or LogicType.Setting or LogicType.Color;
 
 	/// <inheritdoc />
-	public override bool CanLogicWrite(LogicType logicType) =>
+	public override bool CanWriteLogic(LogicType logicType) =>
 		logicType is LogicType.Mode or LogicType.Setting or LogicType.Color;
 
 	/// <inheritdoc />

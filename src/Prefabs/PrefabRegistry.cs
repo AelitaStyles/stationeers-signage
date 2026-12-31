@@ -75,12 +75,8 @@ public static class PrefabRegistry {
 		TapeRoll.ResetThumbnailCache();
 		TankLabelMeshBuilder.ResetCache();
 		TankLabelPrefabBuilder.Reset();
+		CircuitboardPrefabBuilder.Reset();
 		BuiltinPictureRegistry.ClearDecodedTextures();
-		for (int i = 0; i < GeneratedAssets.Count; i++) {
-			if (GeneratedAssets[i] != null) {
-				Object.Destroy(GeneratedAssets[i]);
-			}
-		}
-		GeneratedAssets.Clear();
+		PrefabCacheCleanup.DestroyAndClear(GeneratedAssets);
 	}
 }

@@ -38,7 +38,7 @@ public static class PhosphorPaintPatches {
 	/// <summary>Snapshot of current and desired paint/phosphor channels for a single spray-paint attack.</summary>
 	private readonly struct PaintRequest {
 		public readonly SignController Sign;
-		public readonly ITapeColorChannels Tape;
+		public readonly ITapeColourChannels Tape;
 		public readonly bool SupportsSecondary;
 		public readonly SprayCan SecondaryCan;
 		public readonly PhosphorColorId DesiredP1;
@@ -53,7 +53,7 @@ public static class PhosphorPaintPatches {
 		public PaintRequest(
 			Thing target,
 			SignController sign,
-			ITapeColorChannels tape,
+			ITapeColourChannels tape,
 			bool supportsSecondary,
 			SprayCan primaryCan,
 			SprayCan secondaryCan,
@@ -105,7 +105,7 @@ public static class PhosphorPaintPatches {
 		PhosphorSprayCan secondaryPhosphorCan = GetPhosphorComponent(secondaryCan);
 		bool usesAnyPhosphorCan = primaryPhosphorCan != null || secondaryPhosphorCan != null;
 
-		ResolvePaintTarget(__instance, out SignController sign, out ITapeColorChannels tape, out bool supportsPhosphor, out bool supportsSecondary);
+		ResolvePaintTarget(__instance, out SignController sign, out ITapeColourChannels tape, out bool supportsPhosphor, out bool supportsSecondary);
 
 		if (usesAnyPhosphorCan && !supportsPhosphor) {
 			__result = CreateBlockedPhosphorAction(sprayer);
@@ -212,7 +212,7 @@ public static class PhosphorPaintPatches {
 	) {
 		if (!ShouldRunPaintPostfix(__state, doAction, __result)) return;
 
-		ResolvePaintTarget(__instance, out SignController sign, out ITapeColorChannels tape, out _, out bool supportsSecondary);
+		ResolvePaintTarget(__instance, out SignController sign, out ITapeColourChannels tape, out _, out bool supportsSecondary);
 		if (sign == null && tape == null) return;
 
 #pragma warning disable Harmony003
@@ -231,7 +231,7 @@ public static class PhosphorPaintPatches {
 		Thing target,
 		SprayGun gun,
 		SignController sign,
-		ITapeColorChannels tape,
+		ITapeColourChannels tape,
 		bool supportsSecondary
 	) {
 		SprayerMkIICompat.TryGetSprayCans(gun, out SprayCan primary, out SprayCan secondary);
@@ -253,12 +253,12 @@ public static class PhosphorPaintPatches {
 	private static void ResolvePaintTarget(
 		Thing thing,
 		out SignController sign,
-		out ITapeColorChannels tape,
+		out ITapeColourChannels tape,
 		out bool supportsPhosphor,
 		out bool supportsSecondary
 	) {
 		sign = thing is Structure ? thing.GetComponent<SignController>() : null;
-		tape = sign == null ? thing.GetComponent<ITapeColorChannels>() : null;
+		tape = sign == null ? thing.GetComponent<ITapeColourChannels>() : null;
 		supportsPhosphor = (sign != null && !sign.IsBacklit && !sign.IsPictureSign) || tape != null;
 		supportsSecondary = (sign != null && !sign.IsPictureSign && !sign.IsDecal) || (tape != null && tape.SupportsSecondary);
 	}
@@ -309,7 +309,7 @@ public static class PhosphorPaintPatches {
 	private static void ApplyPaintChannels(
 		Thing owner,
 		SignController sign,
-		ITapeColorChannels tape,
+		ITapeColourChannels tape,
 		int secondaryColorIndex,
 		PhosphorColorId primaryPhosphor,
 		PhosphorColorId secondaryPhosphor
@@ -340,7 +340,7 @@ public static class PhosphorPaintPatches {
 
 	private static void ApplyTapePaintChannels(
 		Thing owner,
-		ITapeColorChannels tape,
+		ITapeColourChannels tape,
 		int secondaryColorIndex,
 		PhosphorColorId primaryPhosphor,
 		PhosphorColorId secondaryPhosphor

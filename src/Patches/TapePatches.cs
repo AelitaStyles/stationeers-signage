@@ -39,20 +39,8 @@ public static class TapePatches {
 		return true;
 	}
 
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(int), typeof(bool))]
-	private static void TapeSetCustomColorIntPostfix(Thing __instance) => RefreshTapeColors(__instance);
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(bool))]
-	private static void TapeSetCustomColorBoolPostfix(Thing __instance) => RefreshTapeColors(__instance);
-
-	[HarmonyPostfix]
-	[HarmonyPatch(typeof(Thing), nameof(Thing.SetCustomColor), typeof(ColorSwatch))]
-	private static void TapeSetCustomColorSwatchPostfix(Thing __instance) => RefreshTapeColors(__instance);
-
-	private static void RefreshTapeColors(Thing thing) {
-		if (thing != null && thing.TryGetComponent(out ITapeColorChannels target)) {
+	internal static void RefreshTapeColors(Thing thing) {
+		if (thing != null && thing.TryGetComponent(out ITapeColourChannels target)) {
 			target.RefreshColors();
 		}
 	}
@@ -201,7 +189,7 @@ public static class TapePatches {
 	}
 
 	/// <summary>Applies saved secondary colour and phosphor channels onto a tape strip or roll.</summary>
-	internal static void ApplySavedChannels(ITapeColorChannels target, int secondaryColorIndex, int rawPrimary, int rawSecondary) {
+	internal static void ApplySavedChannels(ITapeColourChannels target, int secondaryColorIndex, int rawPrimary, int rawSecondary) {
 		if (target == null) return;
 		target.SecondaryColorIndex = target.SupportsSecondary
 			? DoorHazardSideState.SanitiseColorIndex(secondaryColorIndex)

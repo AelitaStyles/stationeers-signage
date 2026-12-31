@@ -8,12 +8,13 @@ using BepInEx.Logging;
 using HarmonyLib;
 using LaunchPadBooster;
 using Signage.Circuitboards;
-using Signage.Config;
+using Signage.Core;
 using Signage.Icons;
 using Signage.Networking;
 using Signage.Pictures;
 using Signage.Signs;
 using Signage.Tape;
+using Stationeers.MediaKit;
 using Stationeers.ModKit;
 using StationeersMods.Interface;
 
@@ -51,7 +52,7 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 			);
 
 			SignageConfig.Bind(Config);
-			SignageUploadCommand.Register();
+			Lifecycle.RegisterConsoleCommand("signage", CreateUploadAccessCommand());
 			PictureCache.EnsureFoldersExist();
 			IconRegistry.Initialize();
 			BuiltinPictureRegistry.EnsureEmbeddedBuiltinsLoaded();
@@ -81,4 +82,31 @@ public sealed class SignagePlugin : BaseUnityPlugin {
 		HarmonyInstance?.UnpatchSelf();
 		HarmonyInstance = null;
 	}
+
+	private static MediaAccessListCommand CreateUploadAccessCommand() => new(new MediaAccessCommandDescriptor {
+		CommandKey = "signage",
+		DisplayName = "Signage",
+		ModeLabel = "CustomUploadMode",
+		Summary = "Manage custom image upload permissions.",
+		ModeNames = new[] { "disabled", "whitelist", "blacklist" },
+		GetModeName = () => SignageConfig.CustomUploadMode.Value.ToString(),
+		TrySetMode = raw => {
+			if (!Enum.TryParse(raw, ignoreCase: true, out CustomUploadMode parsed)) {
+				return null;
+			}
+			SignageConfig.CustomUploadMode.Value = parsed;
+			SignageConfig.SaveConfig();
+			return parsed.ToString();
+		},
+		IsListActive = isWhitelist => isWhitelist
+			? SignageConfig.CustomUploadMode.Value == CustomUploadMode.Whitelist
+			: SignageConfig.CustomUploadMode.Value == CustomUploadMode.Blacklist,
+		Whitelist = SignageConfig.Whitelist,
+		Blacklist = SignageConfig.Blacklist,
+		SaveWhitelist = SignageConfig.SaveWhitelist,
+		SaveBlacklist = SignageConfig.SaveBlacklist,
+		ReloadLists = () => SignageConfig.LoadAccessLists(createIfMissing: false),
+		OnPolicyChanged = SignageNetwork.BroadcastClientPolicies,
+		LogDebug = static msg => Log?.LogDebug(msg)
+	});
 }

@@ -1,32 +1,33 @@
 <?xml version="1.0" encoding="utf-8" ?>
+<!--
+  Copyright (c) 2026 Aelita Styles
+  SPDX-License-Identifier: MIT
+-->
 <Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
-		<RollForward>Major</RollForward>
-		<IsPackable>false</IsPackable>
-		<LangVersion>latest</LangVersion>
-		<Nullable>disable</Nullable>
+		<TestKitUnityUi>true</TestKitUnityUi>
+		<TestKitStationeersNetworking>true</TestKitStationeersNetworking>
 		<GenerateAssemblyInfo>true</GenerateAssemblyInfo>
 	</PropertyGroup>
 
-	<ItemGroup>
-		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.13.0" />
-		<PackageReference Include="xunit" Version="2.9.3" />
-		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-	</ItemGroup>
+	<Import Project="../../stationeers-testkit/StationeersTestKit.props" />
 
 	<ItemGroup>
+		<Compile Include="../../stationeers-modkit/src/Storage/AtomicFileHelper.cs" Link="Production/ModKit/AtomicFileHelper.cs" />
 		<Compile Include="../../stationeers-modkit/src/Storage/PayloadEncoding.cs" Link="Production/ModKit/PayloadEncoding.cs" />
-		<Compile Include="../../stationeers-modkit/src/Security/PublicUrlValidator.cs" Link="Production/ModKit/PublicUrlValidator.cs" />
+		<Compile Include="../../stationeers-mediakit/src/Security/IpAddressHelper.cs" Link="Production/MediaKit/IpAddressHelper.cs" />
+		<Compile Include="../../stationeers-mediakit/src/Security/PublicUrlValidator.cs" Link="Production/MediaKit/PublicUrlValidator.cs" />
+		<Compile Include="../../stationeers-mediakit/src/Security/ClientAccessList.cs" Link="Production/MediaKit/ClientAccessList.cs" />
+		<Compile Include="../../stationeers-mediakit/src/Storage/ContentAddressedDiskCache.cs" Link="Production/MediaKit/ContentAddressedDiskCache.cs" />
 		<Compile Include="../../stationeers-modkit/src/Core/ThingLifetime.cs" Link="Production/ModKit/ThingLifetime.cs" />
 		<Compile Include="../../stationeers-modkit/src/Core/ThingLifetime.Pure.cs" Link="Production/ModKit/ThingLifetime.Pure.cs" />
-		<Compile Include="../../stationeers-uikit/src/Screens/Core/ScreenAspectLayout.cs" Link="Production/UiKit/ScreenAspectLayout.cs" />
-		<Compile Include="../../stationeers-uikit/src/Screens/Core/PaintPaletteHelper.cs" Link="Production/UiKit/PaintPaletteHelper.cs" />
+		<Compile Include="../../stationeers-uikit/src/Core/UiMediaLayout.cs" Link="Production/UiKit/UiMediaLayout.cs" />
+		<Compile Include="../../stationeers-screenkit/src/Core/ScreenAspectLayout.cs" Link="Production/UiKit/ScreenAspectLayout.cs" />
+		<Compile Include="../../stationeers-uikit/src/Core/PaintPaletteHelper.cs" Link="Production/UiKit/PaintPaletteHelper.cs" />
 		<Compile Include="../../stationeers-uikit/src/Core/UiTextFormatter.NoParse.cs" Link="Production/UiKit/UiTextFormatter.NoParse.cs" />
 		<Compile Include="../src/Compat/MonorailLineNaming.cs" Link="Production/Compat/MonorailLineNaming.cs" />
 		<Compile Include="../src/Compat/MonorailRailGraph.cs" Link="Production/Compat/MonorailRailGraph.cs" />
-		<Compile Include="../src/Config/CustomUploadMode.cs" Link="Production/Config/CustomUploadMode.cs" />
-		<Compile Include="../src/Config/UploadAccessList.cs" Link="Production/Config/UploadAccessList.cs" />
+		<Compile Include="../src/Core/CustomUploadMode.cs" Link="Production/Core/CustomUploadMode.cs" />
 		<Compile Include="../src/Circuitboards/Picture/PictureBoardState.cs" Link="Production/Circuitboards/Picture/PictureBoardState.cs" />
 		<Compile Include="../src/Circuitboards/TransitMap/TransitMapLabelPlacer.cs" Link="Production/Circuitboards/TransitMap/TransitMapLabelPlacer.cs" />
 		<Compile Include="../src/Signs/SignTypes.cs" Link="Production/Signs/SignTypes.cs" />
@@ -38,7 +39,7 @@
 		<Compile Include="../src/Pictures/SignagePictureSaveData.cs" Link="Production/Pictures/SignagePictureSaveData.cs" />
 		<Compile Include="../src/Pictures/GifDecoder.cs" Link="Production/Pictures/GifDecoder.cs" />
 		<Compile Include="../src/Pictures/WebPContainer.cs" Link="Production/Pictures/WebPContainer.cs" />
-		<Compile Include="../src/Pictures/PictureSanitizer.cs" Link="Production/Pictures/PictureSanitizer.cs" />
+		<Compile Include="../src/Pictures/PictureSanitiser.cs" Link="Production/Pictures/PictureSanitiser.cs" />
 		<Compile Include="../src/Paint/PhosphorPaint.cs" Link="Production/Paint/PhosphorPaint.cs" />
 		<Compile Include="../src/Paint/PhosphorPhysics.cs" Link="Production/Paint/PhosphorPhysics.cs" />
 		<Compile Include="../src/Doors/DoorHazardState.cs" Link="Production/Doors/DoorHazardState.cs" />

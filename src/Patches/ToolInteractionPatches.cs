@@ -12,6 +12,7 @@ using Signage.Doors;
 using Signage.Signs;
 using Signage.UI;
 using Stationeers.ModKit;
+using Stationeers.ScreenKit;
 using Stationeers.UiKit;
 using UnityEngine;
 

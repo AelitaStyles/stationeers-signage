@@ -50,7 +50,7 @@ public static class HazardBorderPatches {
 	}
 
 	private static bool CanAcceptTapeBorder(SignController sign) =>
-		sign != null && !sign.IsPictureSign && !sign.IsDecal;
+		sign != null && !sign.HasActivePicture && !sign.IsDecal;
 
 	private static SignBorderStyle ResolveRequestedStyle(DynamicThing sourceItem) {
 		TapeRoll roll = sourceItem.GetComponent<TapeRoll>();

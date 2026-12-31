@@ -8,11 +8,26 @@ using UnityEngine;
 
 namespace Signage.Tape;
 
+/// <summary>Cached repeating textures and metallic finish mode for a patterned tape variant.</summary>
+internal readonly struct TapePatternAssets {
+	public readonly Texture2D Albedo;
+	public readonly Texture2D EmissionMask;
+	public readonly Texture2D MetallicMap;
+	public readonly MetallicFinishMode MetallicMode;
+
+	public TapePatternAssets(Texture2D albedo, Texture2D emissionMask, Texture2D metallicMap, MetallicFinishMode metallicMode) {
+		Albedo = albedo;
+		EmissionMask = emissionMask;
+		MetallicMap = metallicMap;
+		MetallicMode = metallicMode;
+	}
+}
+
 /// <summary>
 /// Shared GPU-instanced material and procedural pattern texture cache for Marking, Hazard, and Chevron tape.
 /// </summary>
 internal static class TapeMaterialCache {
-	private static readonly Dictionary<(TapeStyle style, int colorIdx, int secondaryIdx, PhosphorColorId p1, PhosphorColorId p2, int variant), (Texture2D albedo, Texture2D emissionMask)> PatternCache = new();
+	private static readonly Dictionary<(TapeStyle style, int colorIdx, int secondaryIdx, PhosphorColorId p1, PhosphorColorId p2, int variant), TapePatternAssets> PatternCache = new();
 	private static readonly MaterialVariantCache<(TapeStyle style, int colorIdx, int secondaryIdx, PhosphorColorId p1, PhosphorColorId p2, int variant)> SharedMaterialCache = new();
 	private static Material _baseTapeMaterial;
 
@@ -45,7 +60,7 @@ internal static class TapeMaterialCache {
 		string variantName = $"SignageTapeShared_{style}_c{colorIdx}_s{secondaryIdx}_p{(int)primaryPhosphor}_{(int)secondaryPhosphor}_v{variant}";
 		return SharedMaterialCache.GetOrCreate(baseMat, key, variantName, mat => {
 			if (style == TapeStyle.Solid) {
-				ConfigureSolidMaterial(mat, painted, primaryPhosphor);
+				ConfigureSolidMaterial(mat, colorIdx, painted, primaryPhosphor);
 			} else {
 				ConfigurePatternMaterial(mat, style, colorIdx, painted, secondaryIdx, secondary, primaryPhosphor, secondaryPhosphor, variant);
 			}
@@ -67,14 +82,20 @@ internal static class TapeMaterialCache {
 		return mat;
 	}
 
-	private static void ConfigureSolidMaterial(Material mat, Color? painted, PhosphorColorId primaryPhosphor) {
+	private static void ConfigureSolidMaterial(Material mat, int colorIdx, Color? painted, PhosphorColorId primaryPhosphor) {
 		mat.mainTexture = null;
 		if (primaryPhosphor != PhosphorColorId.None) {
 			mat.color = PhosphorPalette.GetDaylightColor(primaryPhosphor);
 			PrefabTextureHelper.SetEmission(mat, PhosphorPalette.GetGlowColor(primaryPhosphor) * 0.28f);
+			MetallicPaintHelper.ApplyMatteFinish(mat, MetallicPaintMath.TapeBaseSmoothness);
 		} else {
 			mat.color = painted ?? TapeStrip.DefaultDaylight;
 			PrefabTextureHelper.ClearEmission(mat);
+			if (MetallicPaintHelper.IsMetallicSwatch(colorIdx)) {
+				MetallicPaintHelper.ApplyUniformMetallicFinish(mat);
+			} else {
+				MetallicPaintHelper.ApplyMatteFinish(mat, MetallicPaintMath.TapeBaseSmoothness);
+			}
 		}
 	}
 
@@ -90,13 +111,28 @@ internal static class TapeMaterialCache {
 		int variant
 	) {
 		bool isGlow = primaryPhosphor != PhosphorColorId.None || secondaryPhosphor != PhosphorColorId.None;
-		var (albedo, mask) = GetOrCreatePatternTextures(style, colorIdx, painted, secondaryIdx, secondary, primaryPhosphor, secondaryPhosphor, variant);
+		TapePatternAssets assets = GetOrCreatePatternAssets(style, colorIdx, painted, secondaryIdx, secondary, primaryPhosphor, secondaryPhosphor, variant);
 		mat.color = Color.white;
-		mat.mainTexture = albedo;
-		if (isGlow && mask != null) {
-			PrefabTextureHelper.SetEmission(mat, Color.white * 0.28f, mask);
+		mat.mainTexture = assets.Albedo;
+		if (isGlow && assets.EmissionMask != null) {
+			PrefabTextureHelper.SetEmission(mat, Color.white * 0.28f, assets.EmissionMask);
 		} else {
-			PrefabTextureHelper.ClearEmission(mat);
+			MetallicPaintHelper.ClearEmission(mat);
+		}
+		ApplyTapeMetallicFinish(mat, assets.MetallicMode, assets.MetallicMap, MetallicPaintMath.TapeBaseSmoothness);
+	}
+
+	/// <summary>Clears emission on a tape material while preserving metallic shader keywords.</summary>
+	internal static void ClearEmission(Material mat) => MetallicPaintHelper.ClearEmission(mat);
+
+	/// <summary>Applies matte, uniform metallic, or per-pixel metallic-gloss finish onto a tape material.</summary>
+	internal static void ApplyTapeMetallicFinish(Material mat, MetallicFinishMode mode, Texture2D metallicMap, float baseSmoothness) {
+		if (mode == MetallicFinishMode.Mapped && metallicMap != null) {
+			MetallicPaintHelper.ApplyMappedMetallicFinish(mat, metallicMap, baseSmoothness);
+		} else if (mode == MetallicFinishMode.UniformMetallic) {
+			MetallicPaintHelper.ApplyUniformMetallicFinish(mat);
+		} else {
+			MetallicPaintHelper.ApplyMatteFinish(mat, baseSmoothness);
 		}
 	}
 
@@ -111,19 +147,37 @@ internal static class TapeMaterialCache {
 		PhosphorColorId secondaryPhosphor,
 		int patternVariant = 0
 	) {
+		TapePatternAssets assets = GetOrCreatePatternAssets(style, colorIdx, painted, secondaryIdx, secondary, primaryPhosphor, secondaryPhosphor, patternVariant);
+		return (assets.Albedo, assets.EmissionMask);
+	}
+
+	/// <summary>Returns cached repeating albedo, optional phosphor emission mask, and metallic map for a tape pattern.</summary>
+	internal static TapePatternAssets GetOrCreatePatternAssets(
+		TapeStyle style,
+		int colorIdx,
+		Color? painted,
+		int secondaryIdx,
+		Color? secondary,
+		PhosphorColorId primaryPhosphor,
+		PhosphorColorId secondaryPhosphor,
+		int patternVariant = 0
+	) {
 		int variant = style == TapeStyle.HazardStripe ? (patternVariant & 3) : 0;
 		var key = (style, colorIdx, secondaryIdx, primaryPhosphor, secondaryPhosphor, variant);
-		if (PatternCache.TryGetValue(key, out var cached) && cached.albedo != null) {
+		if (PatternCache.TryGetValue(key, out TapePatternAssets cached) && cached.Albedo != null) {
 			return cached;
 		}
 
 		bool isGlow = primaryPhosphor != PhosphorColorId.None || secondaryPhosphor != PhosphorColorId.None;
 		ResolvePatternColors(painted, secondary, primaryPhosphor, secondaryPhosphor,
 			out Color baseColor, out Color stripeColor, out Color baseGlow, out Color stripeGlow);
+		ResolvePatternMetallics(colorIdx, painted, secondaryIdx, secondary, primaryPhosphor, secondaryPhosphor,
+			out bool baseMetallic, out bool stripeMetallic);
+		MetallicFinishMode metallicMode = MetallicPaintMath.ResolveTwoChannelFinishMode(baseMetallic, stripeMetallic);
 
 		const int size = 128;
-		BuildPatternPixels(style, variant, isGlow, baseColor, stripeColor, baseGlow, stripeGlow, size,
-			out Color32[] albedoPixels, out Color32[] maskPixels);
+		BuildPatternPixels(style, variant, isGlow, metallicMode == MetallicFinishMode.Mapped, baseColor, stripeColor, baseGlow, stripeGlow, baseMetallic, stripeMetallic, size,
+			out Color32[] albedoPixels, out Color32[] maskPixels, out Color32[] metallicPixels);
 
 		Texture2D albedoTex = SharedMaterialCache.TrackOwnedTexture(
 			CreateRepeatingTexture($"SignageTape_{style}_c{colorIdx}_s{secondaryIdx}_p{(int)primaryPhosphor}_{(int)secondaryPhosphor}", size, albedoPixels)
@@ -133,10 +187,54 @@ internal static class TapeMaterialCache {
 				CreateRepeatingTexture($"SignageTapeMask_{style}_p{(int)primaryPhosphor}_{(int)secondaryPhosphor}", size, maskPixels)
 			)
 			: null;
+		Texture2D metallicTex = metallicPixels != null
+			? SharedMaterialCache.TrackOwnedTexture(
+				CreateRepeatingMetallicTexture($"SignageTapeMetal_{style}_c{colorIdx}_s{secondaryIdx}", size, metallicPixels)
+			)
+			: null;
 
-		var result = (albedoTex, maskTex);
+		TapePatternAssets result = new(albedoTex, maskTex, metallicTex, metallicMode);
 		PatternCache[key] = result;
 		return result;
+	}
+
+	private static void ResolvePatternMetallics(
+		int colorIdx,
+		Color? painted,
+		int secondaryIdx,
+		Color? secondary,
+		PhosphorColorId primaryPhosphor,
+		PhosphorColorId secondaryPhosphor,
+		out bool baseMetallic,
+		out bool stripeMetallic
+	) {
+		bool primaryIsMetal = MetallicPaintHelper.IsMetallicSwatch(colorIdx, primaryPhosphor);
+		bool secondaryIsMetal = MetallicPaintHelper.IsMetallicSwatch(secondaryIdx, secondaryPhosphor);
+
+		if (primaryPhosphor != PhosphorColorId.None || secondaryPhosphor != PhosphorColorId.None) {
+			if (!secondary.HasValue && secondaryPhosphor == PhosphorColorId.None) {
+				baseMetallic = false;
+				stripeMetallic = false;
+				return;
+			}
+			baseMetallic = primaryIsMetal;
+			stripeMetallic = secondaryIsMetal;
+			return;
+		}
+		if (secondary.HasValue) {
+			baseMetallic = primaryIsMetal;
+			stripeMetallic = secondaryIsMetal;
+			return;
+		}
+		if (painted.HasValue) {
+			bool isLight = PrefabTextureHelper.GetLuminance(painted.Value) > 0.52f;
+			baseMetallic = isLight && primaryIsMetal;
+			stripeMetallic = !isLight && primaryIsMetal;
+			return;
+		}
+
+		baseMetallic = false;
+		stripeMetallic = false;
 	}
 
 	private static void ResolvePatternColors(
@@ -199,24 +297,50 @@ internal static class TapeMaterialCache {
 			: secondary.Value;
 	}
 
+	private readonly struct PatternPalette {
+		public readonly Color32 BaseColor;
+		public readonly Color32 StripeColor;
+		public readonly Color32 BaseGlow;
+		public readonly Color32 StripeGlow;
+		public readonly Color32 BaseMetal;
+		public readonly Color32 StripeMetal;
+
+		public PatternPalette(Color baseColor, Color stripeColor, Color baseGlow, Color stripeGlow, bool baseMetallic, bool stripeMetallic) {
+			BaseColor = Opaque(baseColor);
+			StripeColor = Opaque(stripeColor);
+			BaseGlow = Opaque(baseGlow);
+			StripeGlow = Opaque(stripeGlow);
+			BaseMetal = MetallicPaintMath.EncodeMapPixel(baseMetallic, MetallicPaintMath.TapeBaseSmoothness);
+			StripeMetal = MetallicPaintMath.EncodeMapPixel(stripeMetallic, MetallicPaintMath.TapeBaseSmoothness);
+		}
+
+		private static Color32 Opaque(Color c) {
+			Color32 c32 = c;
+			c32.a = 255;
+			return c32;
+		}
+	}
+
 	private static void BuildPatternPixels(
 		TapeStyle style,
 		int variant,
 		bool isGlow,
+		bool buildMetallicMap,
 		Color baseColor,
 		Color stripeColor,
 		Color baseGlow,
 		Color stripeGlow,
+		bool baseMetallic,
+		bool stripeMetallic,
 		int size,
 		out Color32[] albedoPixels,
-		out Color32[] maskPixels
+		out Color32[] maskPixels,
+		out Color32[] metallicPixels
 	) {
 		albedoPixels = new Color32[size * size];
 		maskPixels = isGlow ? new Color32[size * size] : null;
-		Color32 cBase = Opaque(baseColor);
-		Color32 cStripe = Opaque(stripeColor);
-		Color32 cBaseGlow = Opaque(baseGlow);
-		Color32 cStripeGlow = Opaque(stripeGlow);
+		metallicPixels = buildMetallicMap ? new Color32[size * size] : null;
+		PatternPalette palette = new(baseColor, stripeColor, baseGlow, stripeGlow, baseMetallic, stripeMetallic);
 
 		int half = size / 2;
 		int phase = (variant & 1) != 0 ? half : 0;
@@ -227,11 +351,25 @@ internal static class TapeMaterialCache {
 			int dy = Mathf.Abs(y - half);
 			for (int x = 0; x < size; x++) {
 				bool isStripe = IsStripePixel(style, x, y, dy, size, half, phase, invertDiag);
-				albedoPixels[row + x] = isStripe ? cStripe : cBase;
-				if (maskPixels != null) {
-					maskPixels[row + x] = isStripe ? cStripeGlow : cBaseGlow;
-				}
+				WritePatternPixel(row + x, isStripe, palette, albedoPixels, maskPixels, metallicPixels);
 			}
+		}
+	}
+
+	private static void WritePatternPixel(
+		int index,
+		bool isStripe,
+		in PatternPalette palette,
+		Color32[] albedoPixels,
+		Color32[] maskPixels,
+		Color32[] metallicPixels
+	) {
+		albedoPixels[index] = isStripe ? palette.StripeColor : palette.BaseColor;
+		if (maskPixels != null) {
+			maskPixels[index] = isStripe ? palette.StripeGlow : palette.BaseGlow;
+		}
+		if (metallicPixels != null) {
+			metallicPixels[index] = isStripe ? palette.StripeMetal : palette.BaseMetal;
 		}
 	}
 
@@ -243,12 +381,6 @@ internal static class TapeMaterialCache {
 		return ((diag + phase) % size) < half;
 	}
 
-	private static Color32 Opaque(Color c) {
-		Color32 c32 = c;
-		c32.a = 255;
-		return c32;
-	}
-
 	private static Texture2D CreateRepeatingTexture(string name, int size, Color32[] pixels) {
 		Texture2D tex = new(size, size, TextureFormat.RGBA32, mipChain: true) {
 			name = name,
@@ -257,6 +389,21 @@ internal static class TapeMaterialCache {
 			anisoLevel = 4,
 			hideFlags = HideFlags.HideAndDontSave
 		};
+		tex.SetPixels32(pixels);
+		tex.Apply(updateMipmaps: true, makeNoLongerReadable: true);
+		return tex;
+	}
+
+	private static Texture2D CreateRepeatingMetallicTexture(string name, int size, Color32[] pixels) {
+		Texture2D tex = MetallicPaintHelper.CreateLinearMetallicMap(
+			size,
+			size,
+			name,
+			mipChain: true,
+			wrapMode: TextureWrapMode.Repeat,
+			filterMode: FilterMode.Trilinear,
+			anisoLevel: 4
+		);
 		tex.SetPixels32(pixels);
 		tex.Apply(updateMipmaps: true, makeNoLongerReadable: true);
 		return tex;

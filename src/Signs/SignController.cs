@@ -112,6 +112,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		or SignLayoutMode.TextDecal
 		or SignLayoutMode.IconArrowDecal;
 	public bool IsStripLabel => LayoutMode == SignLayoutMode.StripLabel;
+	public bool IsBanner => LayoutMode == SignLayoutMode.Banner;
 	public bool IsModularLabel => SignRuntime.IsModularLabel(OwnerStructure);
 	public bool IsIconSign => LayoutMode is SignLayoutMode.Icon1x1 or SignLayoutMode.IconArrow2x1;
 	public bool IsTextDecal => LayoutMode == SignLayoutMode.TextDecal;
@@ -119,10 +120,12 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	public bool IsIconDecal => LayoutMode == SignLayoutMode.IconDecal;
 	public bool IsDecal => LayoutMode is SignLayoutMode.TextDecal or SignLayoutMode.IconArrowDecal or SignLayoutMode.IconDecal;
 	public bool IsPictureSign => LayoutMode is SignLayoutMode.Picture1x1 or SignLayoutMode.Picture2x1;
+	public bool HasActivePicture => IsPictureSign || (IsBanner && IsPictureFaceSelected(FrontPicture));
 	public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
+	public bool AllowsArrows => SignRuntime.AllowsArrows(this);
 	public bool IsFlagSign => MountMode == SignMountMode.Flag;
 	public bool IsBacklit => LightingMode == SignLightingMode.Backlit;
-	public bool IsPhotoluminescent => !IsBacklit && !IsPictureSign && HasAnyPhosphor;
+	public bool IsPhotoluminescent => !IsBacklit && !HasActivePicture && HasAnyPhosphor;
 	public bool HasFrontPhosphor => PrimaryPhosphor != PhosphorColorId.None || SecondaryPhosphor != PhosphorColorId.None;
 	public bool HasBackPhosphor => IsFlagSign && (ResolveBackPrimaryPhosphor() != PhosphorColorId.None || ResolveBackSecondaryPhosphor() != PhosphorColorId.None);
 	public bool HasAnyPhosphor => HasFrontPhosphor || HasBackPhosphor;
@@ -197,7 +200,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		}
 
 		_phosphor.SyncRegistration(this);
-		if (IsPictureSign) {
+		if (HasActivePicture) {
 			_visuals.RenderPictureFaces(this);
 			return;
 		}
@@ -292,6 +295,7 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 		FrontFace = front;
 		BackFace = back;
 		if (!IsFlagSign) FrontFace.Enabled = true;
+		SignRuntime.SanitizeArrowsIfDisallowed(this);
 		if (secondaryColorIndex.HasValue) SecondaryColorIndex = secondaryColorIndex.Value;
 		if (broadcast) ApplyAndSyncConfig();
 		else RefreshVisuals();
@@ -301,17 +305,41 @@ public class SignController : MonoBehaviour, IPhosphorSurface {
 	public void ApplyAndSyncConfig() {
 		RefreshVisuals();
 		SignRuntime.BroadcastConfig(this);
+		SignRuntime.NotifyDesignChanged(this);
 	}
 
-	/// <summary>Updates the picture source for the front or back face of a Picture Sign and optionally syncs over the network.</summary>
+	/// <summary>Updates the picture source for the front or back face of a Picture Sign or Banner and optionally syncs over the network.</summary>
 	public void SetPictureFace(bool backFace, PictureSourceKind source, int builtinIndex, string imageHash, bool broadcast = true) {
-		if (!IsPictureSign) return;
+		if (!IsPictureSign && !IsBanner) return;
 		SignPictureFaceState updated = new() { Source = source, BuiltinIndex = builtinIndex, ImageHash = imageHash ?? string.Empty };
 		if (backFace && IsFlagSign) BackPicture = updated;
 		else FrontPicture = updated;
+		if (IsBanner && !GameManager.IsBatchMode) SignRuntime.RegisterPictureIfNeeded(this);
 		if (broadcast) ApplyAndSyncConfig();
 		else RefreshVisuals();
 	}
+
+	/// <summary>Clears any active picture on a Banner so it returns to solid-colour / icon / text mode.</summary>
+	public void ClearPictureFace(bool broadcast = true) {
+		if (!IsBanner) return;
+		FrontPicture = NoPictureState;
+		if (broadcast) ApplyAndSyncConfig();
+		else RefreshVisuals();
+	}
+
+	/// <summary>Sentinel picture state indicating no picture is selected on a hybrid Banner.</summary>
+	internal static readonly SignPictureFaceState NoPictureState = new() {
+		Source = PictureSourceKind.Builtin,
+		BuiltinIndex = -1,
+		ImageHash = string.Empty
+	};
+
+	/// <summary>Returns <c>true</c> when <paramref name="face"/> selects an active picture rather than <see cref="NoPictureState"/>.</summary>
+	internal static bool IsPictureFaceSelected(SignPictureFaceState face) => face.Source switch {
+		PictureSourceKind.CustomBlob => !string.IsNullOrEmpty(face.ImageHash),
+		PictureSourceKind.ModArtwork => !string.IsNullOrEmpty(face.ImageHash),
+		_ => face.BuiltinIndex >= 0
+	};
 
 	/// <summary>Binds a newly streamed custom artwork texture to matching faces on this Picture Sign.</summary>
 	internal void BindStreamedPicture(string hash, Texture2D tex) => _visuals.BindStreamedPicture(this, hash, tex);

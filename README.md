@@ -44,6 +44,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). AI tools are used for C# coding assistan
 ## Credits & Icon Licences
 
 - Started from aproposmath's Stationeers example mod template.
-- ISO 7010 / 7001 / 3864 pictograms and arrows: adapted from Public Domain / CC0 Wikimedia Commons SVGs.
-- Facility and utility icons: adapted from [Pictogrammers Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache License 2.0).
+- ISO 7010 / 7001 / 3864 pictograms, arrows, and heraldic charges (watchtower, anchor cross): adapted from Public Domain / CC0 Wikimedia Commons SVGs.
+- Facility, utility, and geometric faction emblem icons: adapted from [Pictogrammers Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache License 2.0).
+- Faction crest icons: adapted from [Game-Icons.net](https://game-icons.net): icons by Lorc and Delapouite (CC BY 3.0), and Holosphere by Lord Berandas (CC0 1.0).
 - Vehicles, blast door, monorail, and chemical/alloy icons: original artwork (MIT License).

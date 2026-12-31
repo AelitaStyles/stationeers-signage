@@ -188,8 +188,14 @@ internal static class DoorHazardMaterialBuilder {
 		};
 
 		PrefabMaterialHelper.ConfigureStandardBlendMode(mat, StandardBlendMode.Fade);
-		mat.SetFloat("_Metallic", 0.06f);
-		mat.SetFloat("_Glossiness", 0.24f);
+		bool isMetallic = MetallicPaintHelper.IsMetallicSwatch(side.PrimaryColor, side.PrimaryPhosphor)
+			|| MetallicPaintHelper.IsMetallicSwatch(side.SecondaryColor, side.SecondaryPhosphor);
+		if (isMetallic) {
+			MetallicPaintHelper.ApplyUniformMetallicFinish(mat);
+		} else {
+			mat.SetFloat("_Metallic", 0.06f);
+			mat.SetFloat("_Glossiness", 0.24f);
+		}
 		mat.renderQueue = HazardRenderQueue;
 
 		if (side.PrimaryPhosphor != PhosphorColorId.None || side.SecondaryPhosphor != PhosphorColorId.None) {

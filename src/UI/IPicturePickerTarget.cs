@@ -26,6 +26,7 @@ internal interface IPicturePickerTarget {
 	bool AllowAnimatedImages { get; }
 	float DecalScale { get; }
 	string BuiltinGroupKey { get; }
+	SignController BannerSign { get; }
 
 	/// <summary>Returns the built-in picture list for this target.</summary>
 	IReadOnlyList<byte[]> GetBuiltinPictures();
@@ -63,6 +64,7 @@ internal sealed class PictureFramePickerTarget : IPicturePickerTarget {
 	public bool AllowAnimatedImages => false;
 	public float DecalScale => _controller.DecalScale > 0f ? _controller.DecalScale : 1f;
 	public string BuiltinGroupKey => _frame.Orientation.ToString();
+	public SignController BannerSign => null;
 
 	/// <inheritdoc />
 	public IReadOnlyList<byte[]> GetBuiltinPictures() => BuiltinPictureRegistry.GetAllBuiltinPictures(_frame);
@@ -121,13 +123,19 @@ internal sealed class PictureSignPickerTarget : IPicturePickerTarget {
 	}
 
 	public bool IsAlive => _sign != null && _sign.OwnerStructure.IsAlive();
-	public string WindowTitle => _sign.IsFlagSign ? "PICTURE FLAG SIGN" : "PICTURE SIGN";
+	public string WindowTitle {
+		get {
+			if (_sign.IsBanner) return "BANNER PICTURE";
+			return _sign.IsFlagSign ? "PICTURE FLAG SIGN" : "PICTURE SIGN";
+		}
+	}
 	public bool HasMultipleFaces => _sign.IsFlagSign;
 	public bool EditingBackFace { get; set; }
 	public bool IsDecal => false;
 	public bool AllowAnimatedImages => false;
 	public float DecalScale => 1f;
 	public string BuiltinGroupKey => "Sign";
+	public SignController BannerSign => _sign != null && _sign.IsBanner ? _sign : null;
 
 	/// <inheritdoc />
 	public IReadOnlyList<byte[]> GetBuiltinPictures() => BuiltinPictureRegistry.GetAllBuiltinPictures();
@@ -185,6 +193,7 @@ internal sealed class PictureSlidePickerTarget : IPicturePickerTarget {
 	public bool AllowAnimatedImages => true;
 	public float DecalScale => 1f;
 	public string BuiltinGroupKey => "PictureBoard";
+	public SignController BannerSign => null;
 
 	/// <inheritdoc />
 	public IReadOnlyList<byte[]> GetBuiltinPictures() => BuiltinPictureRegistry.GetAllBuiltinPictures();

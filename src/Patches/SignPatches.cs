@@ -12,6 +12,7 @@ using Assets.Scripts.Serialization;
 using HarmonyLib;
 using LaunchPadBooster.Utils;
 using Signage.Compat;
+using Signage.Prefabs;
 using Signage.Signs;
 using Signage.Tape;
 using UnityEngine;
@@ -123,24 +124,30 @@ public static class SignPatches {
 	// --- Shared Sign / Pipe Label / Cable Label / Modular Label helpers ---
 
 	/// <summary>
-	/// Attaches and initialises a strip-label <see cref="SignController"/> on a Pipe Label,
-	/// Cable Label, or Modular Consoles label plate, releasing any vanilla/modded RenderTexture safely.
+	/// Attaches and initialises a strip-label or banner <see cref="SignController"/> on a Pipe Label,
+	/// Cable Label, Modular Consoles label plate, or third-party banner structure, releasing any
+	/// vanilla/modded RenderTexture safely.
 	/// </summary>
-	internal static SignController AttachStripLabel(Structure structure, FieldInfo textTextureField = null, bool force = false) {
+	internal static SignController AttachStripLabel(
+		Structure structure,
+		FieldInfo textTextureField = null,
+		bool force = false,
+		SignLayoutMode layoutMode = SignLayoutMode.StripLabel
+	) {
 		if (structure == null) return null;
 		if (!force && WorldSetting.Current == null && GameManager.GameState == GameState.None) return null;
 
-		SignController controller = GetOrCreateStripController(structure);
+		SignController controller = GetOrCreateStripController(structure, layoutMode);
 		ReleaseExistingRenderTexture(structure, textTextureField);
 		controller.OnSignAwake(structure);
 		return controller;
 	}
 
-	private static SignController GetOrCreateStripController(Structure structure) {
+	private static SignController GetOrCreateStripController(Structure structure, SignLayoutMode layoutMode) {
 		SignController controller = structure.GetComponent<SignController>();
 		if (controller == null) {
 			controller = structure.gameObject.AddComponent<SignController>();
-			controller.LayoutMode = SignLayoutMode.StripLabel;
+			controller.LayoutMode = layoutMode;
 			controller.MountMode = SignMountMode.Flat;
 			controller.LightingMode = SignLightingMode.Standard;
 		}
@@ -245,6 +252,53 @@ internal static class SignRenameSyncHelper {
 	private static bool IsPrefabFallbackName(Structure owner, string candidate) {
 		string fallback = owner.SourcePrefab != null ? owner.SourcePrefab.DisplayName : owner.PrefabName;
 		return string.Equals(fallback ?? string.Empty, candidate ?? string.Empty, System.StringComparison.Ordinal);
+	}
+}
+
+/// <summary>
+/// Lifecycle and embedded <c>world.xml</c> persistence hooks for Signage's freestanding banner flags
+/// (<see cref="BannerFlagSurface"/>).
+/// </summary>
+[HarmonyPatch]
+internal static class BannerFlagPatches {
+	[HarmonyPostfix]
+	[HarmonyPatch(typeof(SmallGrid), nameof(SmallGrid.Awake))]
+	private static void AwakePostfix(SmallGrid __instance) {
+		if (__instance != null
+			&& __instance.TryGetComponent(out BannerFlagSurface _)
+			&& __instance.TryGetComponent(out SignController controller)) {
+			controller.OnSignAwake(__instance);
+		}
+	}
+
+	[HarmonyPostfix]
+	[HarmonyPatch(typeof(Structure), nameof(Structure.SerializeSave))]
+	private static void SerializeSavePostfix(Structure __instance, ref ThingSaveData __result) {
+		if (__instance == null
+			|| __result == null
+			|| __instance.IsCursor
+			|| __instance.GetComponent<BannerFlagSurface>() == null) {
+			return;
+		}
+		EmbeddedLabelPersistence.WriteSaveState(__result, __instance.GetComponent<SignController>(), "banner flag");
+	}
+
+	[HarmonyPostfix]
+	[HarmonyPatch(typeof(Structure), nameof(Structure.DeserializeSave))]
+	private static void DeserializeSavePostfix(Structure __instance, ThingSaveData savedData) {
+		if (__instance == null || __instance.GetComponent<BannerFlagSurface>() == null) {
+			return;
+		}
+		SignController controller = __instance.GetComponent<SignController>();
+		if (controller == null) {
+			return;
+		}
+		if (EmbeddedLabelPersistence.TryReadSaveState(savedData, out SignSaveData embedded, "banner flag")) {
+			SignSerialization.ReadFromSaveData(controller, embedded);
+		} else {
+			controller.FrontPicture = SignController.NoPictureState;
+		}
+		controller.RefreshVisuals();
 	}
 }
 

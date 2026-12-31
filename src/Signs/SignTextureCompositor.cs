@@ -12,10 +12,40 @@ using UnityEngine;
 namespace Signage.Signs;
 
 /// <summary>
+/// Optional metallic-gloss compositing target and per-channel metallic flags for a sign face.
+/// </summary>
+public readonly struct SignFaceMetallicOptions {
+	public readonly Texture2D Target;
+	public readonly bool BackgroundMetallic;
+	public readonly bool ForegroundMetallic;
+	public readonly bool BadgeMetallic;
+	public readonly float BaseSmoothness;
+
+	public SignFaceMetallicOptions(
+		Texture2D target,
+		bool backgroundMetallic,
+		bool foregroundMetallic,
+		bool badgeMetallic,
+		float baseSmoothness
+	) {
+		Target = target;
+		BackgroundMetallic = backgroundMetallic;
+		ForegroundMetallic = foregroundMetallic;
+		BadgeMetallic = badgeMetallic;
+		BaseSmoothness = baseSmoothness;
+	}
+}
+
+/// <summary>
 /// Composites sign faces (icons, arrows, text, line badges, and station nameplates) onto RGBA32
-/// textures, plus optional photoluminescent emission masks.
+/// textures, plus optional photoluminescent emission masks and metallic-gloss maps.
 /// </summary>
 public static class SignTextureCompositor {
+	private enum CompositePass : byte {
+		Albedo = 0,
+		EmissionMask = 1,
+		MetallicMap = 2
+	}
 	/// <summary>
 	/// Picks dark charcoal or off-white ink based on perceived background luminance unless overridden.
 	/// </summary>
@@ -42,6 +72,9 @@ public static class SignTextureCompositor {
 		public readonly bool Rotate90Cw;
 		public readonly PhosphorColorId PrimaryPhosphor;
 		public readonly PhosphorColorId SecondaryPhosphor;
+		public readonly bool BadgeMetallic;
+		public readonly Color MatteSample;
+		public readonly Color MetalSample;
 
 		public CompositeContext(
 			int width,
@@ -55,7 +88,10 @@ public static class SignTextureCompositor {
 			Texture2D arrow,
 			bool rotate90Cw,
 			PhosphorColorId primaryPhosphor,
-			PhosphorColorId secondaryPhosphor
+			PhosphorColorId secondaryPhosphor,
+			bool badgeMetallic,
+			Color matteSample,
+			Color metalSample
 		) {
 			Width = width;
 			Height = height;
@@ -69,12 +105,15 @@ public static class SignTextureCompositor {
 			Rotate90Cw = rotate90Cw;
 			PrimaryPhosphor = primaryPhosphor;
 			SecondaryPhosphor = secondaryPhosphor;
+			BadgeMetallic = badgeMetallic;
+			MatteSample = matteSample;
+			MetalSample = metalSample;
 		}
 	}
 
 	/// <summary>
 	/// Composites a sign face into target using precomputed <see cref="SignFaceLayout"/> rects,
-	/// and optionally writes the matching phosphor emission mask to emissionMaskTarget.
+	/// and optionally writes the matching phosphor emission mask and metallic-gloss map.
 	/// </summary>
 	public static void RenderFace(
 		Texture2D target,
@@ -90,7 +129,8 @@ public static class SignTextureCompositor {
 		PhosphorColorId primaryPhosphor = PhosphorColorId.None,
 		PhosphorColorId secondaryPhosphor = PhosphorColorId.None,
 		bool rotate90CW = false,
-		bool transparentBackground = false
+		bool transparentBackground = false,
+		SignFaceMetallicOptions metallic = default
 	) {
 		if (target == null) return;
 
@@ -104,17 +144,34 @@ public static class SignTextureCompositor {
 			rasterizedStationCircleMask,
 			rotate90CW,
 			primaryPhosphor,
-			secondaryPhosphor
+			secondaryPhosphor,
+			metallic
 		);
 
 		Color fg = GetForegroundColor(backgroundColor, overrideForeground);
-		CompositePixels(target, ctx, backgroundColor, fg, isEmissionMask: false, transparentBackground);
+		CompositePixels(target, ctx, backgroundColor, fg, CompositePass.Albedo, transparentBackground);
 
 		if (emissionMaskTarget != null && isPhotoluminescent) {
 			Color maskBg = primaryPhosphor != PhosphorColorId.None ? PhosphorPalette.GetGlowColor(primaryPhosphor) : Color.black;
 			Color maskFg = secondaryPhosphor != PhosphorColorId.None ? PhosphorPalette.GetGlowColor(secondaryPhosphor) : Color.black;
-			CompositePixels(emissionMaskTarget, ctx, maskBg, maskFg, isEmissionMask: true, transparentBackground: false);
+			CompositePixels(emissionMaskTarget, ctx, maskBg, maskFg, CompositePass.EmissionMask, transparentBackground: false);
 		}
+
+		if (metallic.Target != null) {
+			CompositeMetallicMap(ctx, metallic, transparentBackground);
+		}
+	}
+
+	private static void CompositeMetallicMap(
+		in CompositeContext ctx,
+		in SignFaceMetallicOptions metallic,
+		bool transparentBackground
+	) {
+		// Seed alpha-cutout backgrounds with foreground finish so cutout edges never pick up matte fringe.
+		bool bgUsesMetal = transparentBackground ? metallic.ForegroundMetallic : metallic.BackgroundMetallic;
+		Color mapBg = bgUsesMetal ? ctx.MetalSample : ctx.MatteSample;
+		Color mapFg = metallic.ForegroundMetallic ? ctx.MetalSample : ctx.MatteSample;
+		CompositePixels(metallic.Target, ctx, mapBg, mapFg, CompositePass.MetallicMap, transparentBackground: false);
 	}
 
 	private static CompositeContext BuildContext(
@@ -127,10 +184,13 @@ public static class SignTextureCompositor {
 		Texture2D rasterizedStationCircleMask,
 		bool rotate90Cw,
 		PhosphorColorId primaryPhosphor,
-		PhosphorColorId secondaryPhosphor
+		PhosphorColorId secondaryPhosphor,
+		in SignFaceMetallicOptions metallic
 	) {
 		Texture2D icon = layout.HasHero && !face.HasLineBadge && face.HasIcon ? IconRegistry.GetIconTexture(face.IconKey) : null;
 		Texture2D arrow = layout.HasArrow && face.Arrow != ArrowDirection.None ? IconRegistry.GetArrowTexture(face.Arrow) : null;
+		Color matteSample = MetallicPaintMath.EncodeCompositingSample(isMetallic: false, metallic.BaseSmoothness);
+		Color metalSample = MetallicPaintMath.EncodeCompositingSample(isMetallic: true, metallic.BaseSmoothness);
 		return new CompositeContext(
 			width,
 			height,
@@ -143,7 +203,10 @@ public static class SignTextureCompositor {
 			arrow,
 			rotate90Cw,
 			primaryPhosphor,
-			secondaryPhosphor
+			secondaryPhosphor,
+			metallic.BadgeMetallic,
+			matteSample,
+			metalSample
 		);
 	}
 
@@ -152,7 +215,7 @@ public static class SignTextureCompositor {
 		in CompositeContext ctx,
 		Color bgColor,
 		Color fgColor,
-		bool isEmissionMask,
+		CompositePass pass,
 		bool transparentBackground
 	) {
 		Color32[] pixels = new Color32[ctx.Width * ctx.Height];
@@ -164,27 +227,31 @@ public static class SignTextureCompositor {
 		}
 
 		if (ctx.Face.Enabled) {
-			DrawEnabledFace(pixels, ctx, bgColor, fgColor, isEmissionMask);
+			DrawEnabledFace(pixels, ctx, bgColor, fgColor, pass);
 		}
 
 		if (ctx.Rotate90Cw && ctx.Width == ctx.Height) {
 			pixels = PixelDrawing.RotateSquare90CW(pixels, ctx.Width);
 		}
 
+		if (pass == CompositePass.MetallicMap) {
+			MetallicPaintMath.SwizzleCompositedToGlossMap(pixels);
+		}
+
 		target.SetPixels32(pixels);
 		target.Apply(updateMipmaps: true, makeNoLongerReadable: false);
 	}
 
-	private static void DrawEnabledFace(Color32[] pixels, in CompositeContext ctx, Color bgColor, Color fgColor, bool isEmissionMask) {
+	private static void DrawEnabledFace(Color32[] pixels, in CompositeContext ctx, Color bgColor, Color fgColor, CompositePass pass) {
 		if (ctx.Layout.HasStationStripe) {
-			RenderStation(pixels, ctx, bgColor, fgColor, isEmissionMask);
+			RenderStation(pixels, ctx, bgColor, fgColor, pass);
 			return;
 		}
 		if (ctx.Layout.BorderStyle != SignBorderStyle.None) {
 			DrawSignBorder(pixels, ctx.Width, ctx.Height, ctx.Layout.BorderStyle, ctx.Layout.RoundLeftCorners, ctx.Layout.RoundRightCorners, fgColor);
 		}
 		if (ctx.Layout.HasHero) {
-			DrawHeroElement(pixels, ctx, bgColor, fgColor, isEmissionMask);
+			DrawHeroElement(pixels, ctx, bgColor, fgColor, pass);
 		}
 		if (ctx.Layout.HasArrow && ctx.Arrow != null) {
 			RectInt ar = ctx.Layout.ArrowRect;
@@ -197,47 +264,57 @@ public static class SignTextureCompositor {
 	}
 
 	private static void ResolveBadgeColors(
-		int badgeColorIndex,
+		in CompositeContext ctx,
 		Color bg,
 		Color fg,
-		bool isEmissionMask,
-		PhosphorColorId primaryPhosphor,
-		PhosphorColorId secondaryPhosphor,
+		CompositePass pass,
 		out Color fill,
 		out Color ink
 	) {
-		if (secondaryPhosphor != PhosphorColorId.None) {
-			Color daylight = PhosphorPalette.GetDaylightColor(secondaryPhosphor);
-			fill = isEmissionMask ? PhosphorPalette.GetGlowColor(secondaryPhosphor) : daylight;
+		if (pass == CompositePass.MetallicMap) {
+			ResolveMetallicBadgeColors(ctx, bg, fg, out fill, out ink);
+			return;
+		}
+
+		bool isEmissionMask = pass == CompositePass.EmissionMask;
+		if (ctx.SecondaryPhosphor != PhosphorColorId.None) {
+			Color daylight = PhosphorPalette.GetDaylightColor(ctx.SecondaryPhosphor);
+			fill = isEmissionMask ? PhosphorPalette.GetGlowColor(ctx.SecondaryPhosphor) : daylight;
 			ink = bg;
 			return;
 		}
-		if (primaryPhosphor != PhosphorColorId.None) {
+		if (ctx.PrimaryPhosphor != PhosphorColorId.None) {
 			// Primary-only phosphor already fills the sign background, so invert the badge/stripe for contrast
 			fill = isEmissionMask ? Color.black : fg;
 			ink = bg;
 			return;
 		}
 
-		Color lineColor = TransitPalette.GetColor(badgeColorIndex);
+		Color lineColor = TransitPalette.GetColor(ctx.Face.BadgeColorIndex);
 		fill = isEmissionMask ? Color.black : lineColor;
 		ink = isEmissionMask ? Color.black : GetForegroundColor(lineColor);
 	}
 
-	private static void RenderStation(Color32[] pixels, in CompositeContext ctx, Color bg, Color fg, bool isEmissionMask) {
-		ResolveBadgeColors(
-			ctx.Face.BadgeColorIndex,
-			bg,
-			fg,
-			isEmissionMask,
-			ctx.PrimaryPhosphor,
-			ctx.SecondaryPhosphor,
-			out Color barFill,
-			out Color barText
-		);
+	private static void ResolveMetallicBadgeColors(in CompositeContext ctx, Color bg, Color fg, out Color fill, out Color ink) {
+		if (ctx.SecondaryPhosphor != PhosphorColorId.None) {
+			fill = ctx.MatteSample;
+			ink = bg;
+			return;
+		}
+		if (ctx.PrimaryPhosphor != PhosphorColorId.None) {
+			fill = fg;
+			ink = ctx.MatteSample;
+			return;
+		}
+		fill = ctx.BadgeMetallic ? ctx.MetalSample : ctx.MatteSample;
+		ink = ctx.MatteSample;
+	}
+
+	private static void RenderStation(Color32[] pixels, in CompositeContext ctx, Color bg, Color fg, CompositePass pass) {
+		ResolveBadgeColors(ctx, bg, fg, pass, out Color barFill, out Color barText);
 
 		PixelDrawing.FillRect(pixels, ctx.Width, ctx.Height, 0, 0, ctx.Width, ctx.Layout.StationStripeHeight, barFill);
-		DrawStationStripeDecoration(pixels, ctx, barFill, isEmissionMask);
+		DrawStationStripeDecoration(pixels, ctx, barFill, pass);
 		DrawStationCircle(pixels, ctx, barText, barFill);
 
 		if (ctx.Layout.HasBadgeText && ctx.BadgeMask != null) {
@@ -250,8 +327,9 @@ public static class SignTextureCompositor {
 		}
 	}
 
-	private static void DrawStationStripeDecoration(Color32[] pixels, in CompositeContext ctx, Color barFill, bool isEmissionMask) {
-		if (ctx.Layout.BorderStyle == SignBorderStyle.None) return;
+	private static void DrawStationStripeDecoration(Color32[] pixels, in CompositeContext ctx, Color barFill, CompositePass pass) {
+		if (ctx.Layout.BorderStyle == SignBorderStyle.None || pass == CompositePass.MetallicMap) return;
+		bool isEmissionMask = pass == CompositePass.EmissionMask;
 		if (isEmissionMask && barFill.maxColorComponent <= 0.01f) return;
 
 		int stripeH = ctx.Layout.StationStripeHeight;
@@ -280,19 +358,10 @@ public static class SignTextureCompositor {
 		}
 	}
 
-	private static void DrawHeroElement(Color32[] pixels, in CompositeContext ctx, Color bg, Color fg, bool isEmissionMask) {
+	private static void DrawHeroElement(Color32[] pixels, in CompositeContext ctx, Color bg, Color fg, CompositePass pass) {
 		RectInt hr = ctx.Layout.HeroRect;
 		if (ctx.Face.HasLineBadge) {
-			ResolveBadgeColors(
-				ctx.Face.BadgeColorIndex,
-				bg,
-				fg,
-				isEmissionMask,
-				ctx.PrimaryPhosphor,
-				ctx.SecondaryPhosphor,
-				out Color fill,
-				out Color codeFg
-			);
+			ResolveBadgeColors(ctx, bg, fg, pass, out Color fill, out Color codeFg);
 			PixelDrawing.DrawDisc(pixels, ctx.Width, ctx.Height, hr.x + hr.width * 0.5f, hr.y + hr.height * 0.5f, hr.width * 0.48f, fill);
 
 			if (ctx.Layout.HasBadgeText && ctx.BadgeMask != null) {

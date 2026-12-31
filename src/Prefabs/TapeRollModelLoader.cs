@@ -64,14 +64,30 @@ public static class TapeRollModelLoader {
 		PhosphorColorId p2,
 		Texture2D patternTex,
 		Texture2D patternMask,
-		HashSet<Material> ownedMaterials = null
+		HashSet<Material> ownedMaterials = null,
+		bool sideMetallic = false,
+		MetallicFinishMode patternMetallicMode = MetallicFinishMode.Matte,
+		Texture2D patternMetallicMap = null
 	) {
 		if (GameManager.IsBatchMode || rollRoot == null) return;
 		bool isGlow = p1 != PhosphorColorId.None || p2 != PhosphorColorId.None;
 		HashSet<Material> activeNow = ownedMaterials != null ? new HashSet<Material>() : null;
 
 		foreach (MeshRenderer mr in rollRoot.GetComponentsInChildren<MeshRenderer>(true)) {
-			ApplyLiveMaterialsToRenderer(mr, isPatterned, isGlow, sideColor, sideGlowColor, p1, patternTex, patternMask, activeNow);
+			ApplyLiveMaterialsToRenderer(
+				mr,
+				isPatterned,
+				isGlow,
+				sideColor,
+				sideGlowColor,
+				p1,
+				patternTex,
+				patternMask,
+				sideMetallic,
+				patternMetallicMode,
+				patternMetallicMap,
+				activeNow
+			);
 		}
 
 		SyncOwnedMaterials(ownedMaterials, activeNow);
@@ -86,6 +102,9 @@ public static class TapeRollModelLoader {
 		PhosphorColorId p1,
 		Texture2D patternTex,
 		Texture2D patternMask,
+		bool sideMetallic,
+		MetallicFinishMode patternMetallicMode,
+		Texture2D patternMetallicMap,
 		HashSet<Material> activeNow
 	) {
 		if (mr == null) return;
@@ -100,7 +119,20 @@ public static class TapeRollModelLoader {
 			ClassifySlot(m.name, mr.gameObject.name, out bool isCore, out bool isSurface);
 			if (isCore) continue;
 
-			ApplyLiveMaterialAppearance(m, isSurface, isPatterned, isGlow, sideColor, sideGlowColor, p1, patternTex, patternMask);
+			ApplyLiveMaterialAppearance(
+				m,
+				isSurface,
+				isPatterned,
+				isGlow,
+				sideColor,
+				sideGlowColor,
+				p1,
+				patternTex,
+				patternMask,
+				sideMetallic,
+				patternMetallicMode,
+				patternMetallicMap
+			);
 		}
 	}
 
@@ -113,14 +145,24 @@ public static class TapeRollModelLoader {
 		Color sideGlowColor,
 		PhosphorColorId p1,
 		Texture2D patternTex,
-		Texture2D patternMask
+		Texture2D patternMask,
+		bool sideMetallic,
+		MetallicFinishMode patternMetallicMode,
+		Texture2D patternMetallicMap
 	) {
 		if (isSurface && isPatterned && patternTex != null) {
 			m.mainTexture = patternTex;
 			m.color = Color.white;
+			TapeMaterialCache.ApplyTapeMetallicFinish(m, patternMetallicMode, patternMetallicMap, 0.22f);
 		} else {
 			m.mainTexture = null;
 			m.color = sideColor;
+			TapeMaterialCache.ApplyTapeMetallicFinish(
+				m,
+				sideMetallic ? MetallicFinishMode.UniformMetallic : MetallicFinishMode.Matte,
+				metallicMap: null,
+				0.22f
+			);
 		}
 
 		if (isGlow && isSurface && isPatterned && patternMask != null) {
@@ -128,7 +170,7 @@ public static class TapeRollModelLoader {
 		} else if (p1 != PhosphorColorId.None) {
 			PrefabTextureHelper.SetEmission(m, sideGlowColor * 0.24f, emissionMap: null, emissiveIsBlack: true);
 		} else {
-			PrefabTextureHelper.ClearEmission(m);
+			TapeMaterialCache.ClearEmission(m);
 		}
 	}
 

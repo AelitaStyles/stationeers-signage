@@ -17,7 +17,7 @@ namespace Signage.Api;
 /// </summary>
 public static class SignageApi {
 	/// <summary>Monotonically increasing API version for reflection callers checking capability level.</summary>
-	public const int ApiVersion = 1;
+	public const int ApiVersion = 3;
 
 	/// <summary>
 	/// Registers a custom monochrome icon from PNG bytes under a namespaced key (e.g. <c>"mymod:reactor"</c>).
@@ -57,5 +57,49 @@ public static class SignageApi {
 		Func<Component, MeshRenderer> getRenderer,
 		Func<Component, int> getMaterialIndex,
 		Func<Component, float> getAspect = null
-	) => LabelSurfaceRegistry.Register(structureType, getRenderer, getMaterialIndex, getAspect);
+	) => LabelSurfaceRegistry.Register(structureType, getRenderer, getMaterialIndex, getAspect, isBanner: false);
+
+	/// <summary>
+	/// Opts a custom <c>Structure</c> type into Signage's full-banner canvas rendering (supporting
+	/// solid colour, icon + optional text, and full-bleed pictures), embedded <c>world.xml</c>
+	/// save persistence, and multiplayer join synchronisation.
+	/// </summary>
+	public static bool RegisterBannerStructure(
+		Type structureType,
+		Func<Component, MeshRenderer> getRenderer,
+		Func<Component, int> getMaterialIndex,
+		Func<Component, float> getAspect = null
+	) => LabelSurfaceRegistry.Register(structureType, getRenderer, getMaterialIndex, getAspect, isBanner: true);
+
+	/// <summary>
+	/// Opts a custom <c>Structure</c> type into Signage's full-banner canvas rendering with optional
+	/// arrow suppression and a design-change notification callback for sharing designs across sibling structures.
+	/// </summary>
+	public static bool RegisterBannerStructure(
+		Type structureType,
+		Func<Component, MeshRenderer> getRenderer,
+		Func<Component, int> getMaterialIndex,
+		Func<Component, float> getAspect,
+		bool allowArrows,
+		Action<Component> onDesignChanged = null
+	) => LabelSurfaceRegistry.Register(structureType, getRenderer, getMaterialIndex, getAspect, isBanner: true, allowArrows: allowArrows, onDesignChanged: onDesignChanged);
+
+	/// <summary>Returns <c>true</c> if <paramref name="structure"/> currently has a non-blank Signage design.</summary>
+	public static bool HasDesign(Component structure) =>
+		LabelSurfaceDesignHelper.HasDesign(structure);
+
+	/// <summary>Copies the Signage banner/sign design from <paramref name="source"/> onto <paramref name="target"/>.</summary>
+	public static bool CopyDesign(Component source, Component target, bool broadcast = true) =>
+		LabelSurfaceDesignHelper.CopyDesign(source, target, broadcast);
+
+	/// <summary>Resets <paramref name="target"/>'s Signage banner/sign design back to blank defaults.</summary>
+	public static bool ClearDesign(Component target, bool broadcast = true) =>
+		LabelSurfaceDesignHelper.ClearDesign(target, broadcast);
+
+	/// <summary>
+	/// Opens Signage's editor modal (sign or picture picker) for a registered structure or sign.
+	/// Returns <c>true</c> if the editor was opened.
+	/// </summary>
+	public static bool OpenEditor(Component structure) =>
+		Patches.ToolInteractionPatches.TryOpenExternalEditor(structure);
 }

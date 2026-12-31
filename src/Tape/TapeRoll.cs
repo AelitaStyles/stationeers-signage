@@ -56,42 +56,8 @@ public class TapeRoll : MonoBehaviour, ITapeColourChannels {
 		if (_owner == null) _owner = GetComponent<Thing>();
 		if (_owner == null) return;
 
-		int colorIdx = PrefabTextureHelper.GetCustomColorIndex(_owner);
-		Color? painted = colorIdx >= 0 && GameManager.IsValidColor(colorIdx) ? GameManager.GetColorSwatch(colorIdx)?.Color : null;
-		int secIdx = TapeStrip.ResolveSecondaryColor(SecondaryColorIndex, out Color? secondary);
-		PhosphorColorId p1 = PrimaryPhosphor;
-		PhosphorColorId p2 = SupportsSecondary ? SecondaryPhosphor : PhosphorColorId.None;
-
-		ResolveSideColors(painted, secondary, p1, p2, out Color sideColor, out Color sideGlowColor);
-		(Texture2D patternTex, Texture2D patternMask) = SupportsSecondary
-			? TapeStrip.GetOrCreatePatternTextures(RollStyle, colorIdx, painted, secIdx, secondary, p1, p2)
-			: (null, null);
-
-		TapeRollModelLoader.ApplyRollMaterials(gameObject, SupportsSecondary, sideColor, sideGlowColor, p1, p2, patternTex, patternMask, _ownedMaterials);
+		TapeRollAppearanceHelper.ApplyRollColors(this, _owner, _ownedMaterials);
 		RefreshVisibleSlotThumbnail();
-	}
-
-	private void ResolveSideColors(
-		Color? painted,
-		Color? secondary,
-		PhosphorColorId p1,
-		PhosphorColorId p2,
-		out Color sideColor,
-		out Color sideGlowColor
-	) {
-		sideGlowColor = Color.black;
-		if (p1 != PhosphorColorId.None) {
-			sideColor = PhosphorPalette.GetDaylightColor(p1);
-			sideGlowColor = PhosphorPalette.GetGlowColor(p1);
-			return;
-		}
-		if (!SupportsSecondary || secondary.HasValue || p2 != PhosphorColorId.None) {
-			sideColor = painted ?? TapeStrip.DefaultDaylight;
-			return;
-		}
-		sideColor = painted.HasValue && PrefabTextureHelper.GetLuminance(painted.Value) > 0.52f
-			? painted.Value
-			: TapeStrip.DefaultDaylight;
 	}
 
 	private void RefreshVisibleSlotThumbnail() {
@@ -117,6 +83,66 @@ public class TapeRoll : MonoBehaviour, ITapeColourChannels {
 		PhosphorColorId p2 = SupportsSecondary ? SecondaryPhosphor : PhosphorColorId.None;
 
 		return TapeRollThumbnailCache.GetOrCreate(_owner, RollStyle, c1, c2, p1, p2);
+	}
+}
+
+/// <summary>Resolves colour, phosphor, and metallic channels for a <see cref="TapeRoll"/> and applies its live materials.</summary>
+internal static class TapeRollAppearanceHelper {
+	internal static void ApplyRollColors(TapeRoll roll, Thing owner, HashSet<Material> ownedMaterials) {
+		int colorIdx = PrefabTextureHelper.GetCustomColorIndex(owner);
+		Color? painted = colorIdx >= 0 && GameManager.IsValidColor(colorIdx) ? GameManager.GetColorSwatch(colorIdx)?.Color : null;
+		int secIdx = TapeStrip.ResolveSecondaryColor(roll.SecondaryColorIndex, out Color? secondary);
+		PhosphorColorId p1 = roll.PrimaryPhosphor;
+		PhosphorColorId p2 = roll.SupportsSecondary ? roll.SecondaryPhosphor : PhosphorColorId.None;
+
+		ResolveSideColors(roll.SupportsSecondary, colorIdx, painted, secondary, p1, p2, out Color sideColor, out Color sideGlowColor, out bool sideMetallic);
+		TapePatternAssets patternAssets = roll.SupportsSecondary
+			? TapeMaterialCache.GetOrCreatePatternAssets(roll.RollStyle, colorIdx, painted, secIdx, secondary, p1, p2)
+			: default;
+
+		TapeRollModelLoader.ApplyRollMaterials(
+			roll.gameObject,
+			roll.SupportsSecondary,
+			sideColor,
+			sideGlowColor,
+			p1,
+			p2,
+			patternAssets.Albedo,
+			patternAssets.EmissionMask,
+			ownedMaterials,
+			sideMetallic,
+			patternAssets.MetallicMode,
+			patternAssets.MetallicMap
+		);
+	}
+
+	private static void ResolveSideColors(
+		bool supportsSecondary,
+		int colorIdx,
+		Color? painted,
+		Color? secondary,
+		PhosphorColorId p1,
+		PhosphorColorId p2,
+		out Color sideColor,
+		out Color sideGlowColor,
+		out bool sideMetallic
+	) {
+		sideGlowColor = Color.black;
+		if (p1 != PhosphorColorId.None) {
+			sideColor = PhosphorPalette.GetDaylightColor(p1);
+			sideGlowColor = PhosphorPalette.GetGlowColor(p1);
+			sideMetallic = false;
+			return;
+		}
+		bool primaryMetallic = MetallicPaintHelper.IsMetallicSwatch(colorIdx);
+		if (!supportsSecondary || secondary.HasValue || p2 != PhosphorColorId.None) {
+			sideColor = painted ?? TapeStrip.DefaultDaylight;
+			sideMetallic = painted.HasValue && primaryMetallic;
+			return;
+		}
+		bool usePainted = painted.HasValue && PrefabTextureHelper.GetLuminance(painted.Value) > 0.52f;
+		sideColor = usePainted ? painted.Value : TapeStrip.DefaultDaylight;
+		sideMetallic = usePainted && primaryMetallic;
 	}
 }
 

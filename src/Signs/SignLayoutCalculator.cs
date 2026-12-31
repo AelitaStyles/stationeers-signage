@@ -79,8 +79,9 @@ public static class SignLayoutCalculator {
 
 		int innerW = Mathf.Max(16, width - insetX * 2);
 		int innerH = Mathf.Max(16, height - insetTop - insetBottom);
-		bool isSquareStrip = IsSquareComposite(layoutMode, width, height);
-		if (isSquareStrip) {
+		if (layoutMode == SignLayoutMode.Banner && innerH > innerW * 1.15f) {
+			ComputePortraitBanner(innerW, innerH, face, ref layout);
+		} else if (IsSquareComposite(layoutMode, width, height)) {
 			ComputeSquareStrip(innerW, innerH, face, ref layout);
 		} else {
 			ComputeWide(innerW, innerH, isStrip, face, ref layout);
@@ -92,13 +93,14 @@ public static class SignLayoutCalculator {
 
 	private static bool AllowsCornerRounding(SignLayoutMode layoutMode) =>
 		layoutMode is not (SignLayoutMode.StripLabel
+			or SignLayoutMode.Banner
 			or SignLayoutMode.Station2x1
 			or SignLayoutMode.TextDecal
 			or SignLayoutMode.IconArrowDecal
 			or SignLayoutMode.IconDecal);
 
 	private static bool IsSquareComposite(SignLayoutMode layoutMode, int width, int height) =>
-		layoutMode is SignLayoutMode.Text1x1 or SignLayoutMode.Icon1x1 or SignLayoutMode.IconDecal
+		layoutMode is SignLayoutMode.Text1x1 or SignLayoutMode.Icon1x1 or SignLayoutMode.IconDecal or SignLayoutMode.Banner
 		|| ((layoutMode is SignLayoutMode.StripLabel or SignLayoutMode.IconArrowDecal or SignLayoutMode.TextDecal)
 			&& width <= height * SquareStripAspectThreshold);
 
@@ -224,6 +226,48 @@ public static class SignLayoutCalculator {
 			AvailH = height - Pad * 2;
 			Gap = Mathf.RoundToInt(AvailH * 0.06f);
 			ArrowOnLeft = arrow is ArrowDirection.Left or ArrowDirection.UpLeft or ArrowDirection.DownLeft;
+		}
+	}
+
+	private static void ComputePortraitBanner(int width, int height, SignFaceState face, ref SignFaceLayout layout) {
+		bool hasHero = face.HasLineBadge || face.HasIcon;
+		bool hasText = !string.IsNullOrWhiteSpace(face.Text);
+		bool hasArrow = face.Arrow != ArrowDirection.None;
+		if (!hasHero && !hasText && !hasArrow) {
+			return;
+		}
+
+		int padX = Mathf.RoundToInt(width * 0.09f);
+		int availW = width - padX * 2;
+		int topMargin = Mathf.RoundToInt(width * 0.18f);
+		int gap = Mathf.RoundToInt(width * 0.10f);
+		int cursorTop = height - topMargin;
+
+		if (hasHero) {
+			int heroBox = Mathf.Min(availW, Mathf.RoundToInt(width * 0.80f));
+			int heroY = Mathf.Max(padX, cursorTop - heroBox);
+			layout.HasHero = true;
+			layout.HeroRect = new RectInt((width - heroBox) / 2, heroY, heroBox, heroBox);
+			PopulateLineBadgeText(face, ref layout);
+			cursorTop = heroY - gap;
+		}
+
+		if (hasArrow) {
+			int arrowBox = Mathf.Min(availW, Mathf.RoundToInt(width * 0.52f));
+			int arrowY = Mathf.Max(padX, cursorTop - arrowBox);
+			layout.HasArrow = true;
+			layout.ArrowRect = new RectInt((width - arrowBox) / 2, arrowY, arrowBox, arrowBox);
+			cursorTop = arrowY - gap;
+		}
+
+		if (hasText) {
+			int maxTextH = Mathf.Min(cursorTop - padX, Mathf.RoundToInt(width * 1.15f));
+			if (maxTextH >= 24) {
+				int textY = hasHero || hasArrow
+					? Mathf.Max(padX, cursorTop - maxTextH)
+					: (height - maxTextH) / 2;
+				TrySetText(padX, textY, availW, maxTextH, TextAlignmentOptions.Center, ref layout);
+			}
 		}
 	}
 

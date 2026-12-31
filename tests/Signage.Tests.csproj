@@ -40,6 +40,7 @@
 		<Compile Include="../src/Pictures/GifDecoder.cs" Link="Production/Pictures/GifDecoder.cs" />
 		<Compile Include="../src/Pictures/WebPContainer.cs" Link="Production/Pictures/WebPContainer.cs" />
 		<Compile Include="../src/Pictures/PictureSanitiser.cs" Link="Production/Pictures/PictureSanitiser.cs" />
+		<Compile Include="../src/Paint/MetallicPaintMath.cs" Link="Production/Paint/MetallicPaintMath.cs" />
 		<Compile Include="../src/Paint/PhosphorPaint.cs" Link="Production/Paint/PhosphorPaint.cs" />
 		<Compile Include="../src/Paint/PhosphorPhysics.cs" Link="Production/Paint/PhosphorPhysics.cs" />
 		<Compile Include="../src/Doors/DoorHazardState.cs" Link="Production/Doors/DoorHazardState.cs" />

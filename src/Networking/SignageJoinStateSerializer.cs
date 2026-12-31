@@ -90,9 +90,11 @@ internal sealed class SignageJoinStateSerializer : IJoinSuffixSerializer {
 		if (ModularConsoleCompat.IsModularLabel(structure)) {
 			return SignPatches.AttachStripLabel(structure, ModularConsoleCompat.TextTextureField, force: true);
 		}
-		if (LabelSurfaceRegistry.IsRegistered(structure)
-			|| structure is Label
-			|| CableLabelsCompat.IsCableLabel(structure)) {
+		if (LabelSurfaceRegistry.IsRegistered(structure)) {
+			SignLayoutMode mode = LabelSurfaceRegistry.IsBanner(structure) ? SignLayoutMode.Banner : SignLayoutMode.StripLabel;
+			return SignPatches.AttachStripLabel(structure, force: true, layoutMode: mode);
+		}
+		if (structure is Label || CableLabelsCompat.IsCableLabel(structure)) {
 			return SignPatches.AttachStripLabel(structure, force: true);
 		}
 		return null;

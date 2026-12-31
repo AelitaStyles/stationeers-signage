@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
+using Signage.Compat;
 using Signage.Icons;
 using Signage.Networking;
 using Signage.Paint;
@@ -25,6 +26,8 @@ internal static class SignRuntime {
 
 		if (sign.IsStationSign) {
 			ApplyStationDefault(sign);
+		} else if (sign.IsBanner) {
+			sign.FrontPicture = SignController.NoPictureState;
 		} else if (sign.IsDecal) {
 			SignDecalRuntime.ApplyInitialDefaults(sign);
 		} else if (sign.IsIconSign) {
@@ -108,9 +111,14 @@ internal static class SignRuntime {
 	/// <summary>Returns <c>true</c> while the game world is actively running.</summary>
 	internal static bool IsWorldRunning() => GameManager.GameState == Assets.Scripts.GridSystem.GameState.Running;
 
-	/// <summary>Unregisters a Picture Sign from <see cref="PictureStreamManager"/> on destruction.</summary>
+	/// <summary>Registers a Picture Sign or Banner with <see cref="PictureStreamManager"/> for proximity streaming.</summary>
+	internal static void RegisterPictureIfNeeded(SignController sign) {
+		if (sign.IsPictureSign || sign.IsBanner) PictureStreamManager.RegisterSign(sign);
+	}
+
+	/// <summary>Unregisters a Picture Sign or Banner from <see cref="PictureStreamManager"/> on destruction.</summary>
 	internal static void UnregisterPictureIfNeeded(SignController sign) {
-		if (sign.IsPictureSign) PictureStreamManager.UnregisterSign(sign);
+		if (sign.IsPictureSign || sign.IsBanner) PictureStreamManager.UnregisterSign(sign);
 	}
 
 	/// <summary>Synchronises the server-side Powered interactable on a backlit sign.</summary>
@@ -136,6 +144,25 @@ internal static class SignRuntime {
 	/// <summary>Broadcasts <paramref name="sign"/>'s configuration to connected multiplayer peers.</summary>
 	internal static void BroadcastConfig(SignController sign) =>
 		SignageNetwork.SendSignConfig(sign);
+
+	/// <summary>Returns <c>true</c> if <paramref name="sign"/> permits directional signage arrows.</summary>
+	internal static bool AllowsArrows(SignController sign) =>
+		sign != null && !sign.IsStationSign && LabelSurfaceRegistry.AllowsArrows(sign.OwnerStructure);
+
+	/// <summary>Clears any directional arrow from <paramref name="sign"/> when its structure disables arrows.</summary>
+	internal static void SanitizeArrowsIfDisallowed(SignController sign) {
+		if (sign != null && !AllowsArrows(sign)) {
+			sign.FrontFace.Arrow = ArrowDirection.None;
+			sign.BackFace.Arrow = ArrowDirection.None;
+		}
+	}
+
+	/// <summary>Notifies any third-party design-change listener registered for <paramref name="sign"/>'s structure.</summary>
+	internal static void NotifyDesignChanged(SignController sign) {
+		if (sign?.OwnerStructure != null) {
+			LabelSurfaceRegistry.NotifyDesignChanged(sign.OwnerStructure);
+		}
+	}
 
 	private static readonly ConcurrentDictionary<Device, SignController> ControllersByDevice = new();
 

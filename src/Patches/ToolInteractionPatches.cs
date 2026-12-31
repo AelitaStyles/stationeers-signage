@@ -94,11 +94,28 @@ public static class ToolInteractionPatches {
 		&& labeller.ParentSlot.Parent != null
 		&& labeller.ParentSlot.Parent.HasAuthority;
 
+	/// <summary>Opens Signage's appropriate editor modal for a registered third-party structure or sign.</summary>
+	internal static bool TryOpenExternalEditor(Component target) {
+		if (GameManager.IsBatchMode || ModalWindowBase.IsAnyModalOpen || target == null) {
+			return false;
+		}
+		Structure structure = target as Structure ?? target.GetComponent<Structure>();
+		if (!structure.IsAlive()) {
+			return false;
+		}
+		SignController sign = Signage.Networking.SignageJoinStateSerializer.ResolveOrAttachSignController(structure);
+		if (sign == null) {
+			return false;
+		}
+		OpenSignEditor(sign);
+		return true;
+	}
+
 	private static void OpenSignEditor(SignController sign) {
 		bool backFace = sign.IsFlagSign && Camera.main != null
 			&& sign.IsLookingAtBackFace(Camera.main.transform.position);
 
-		if (sign.IsPictureSign) {
+		if (sign.HasActivePicture) {
 			PicturePickerUI.OpenForSign(sign, backFace);
 			return;
 		}

@@ -5,6 +5,7 @@ using System;
 using System.Linq;
 using Assets.Scripts;
 using Assets.Scripts.Objects;
+using Signage.Paint;
 using Signage.Signs;
 using Stationeers.PrefabKit;
 using UnityEngine;
@@ -154,6 +155,8 @@ public static class SignCasingAtlas {
 		}
 		mat.enableInstancing = true;
 
+		SignCasingTextureBuilder.ApplyMetallicFinish(mat, _baseCasingMaterial, colorIndex);
+
 		bool emitLed = ledState is BatteryLedState.Red or BatteryLedState.Yellow or BatteryLedState.Green or BatteryLedState.Blue;
 		if (emitLed) {
 			Texture2D mask = SignCasingTextureBuilder.GetOrCreateLedEmissionMask();
@@ -161,7 +164,7 @@ public static class SignCasingAtlas {
 			float boost = ledState == BatteryLedState.Blue ? 1.8f : 1.35f;
 			PrefabTextureHelper.SetEmission(mat, c * boost, mask, emissiveIsBlack: true);
 		} else {
-			PrefabTextureHelper.ClearEmission(mat);
+			MetallicPaintHelper.ClearEmission(mat);
 		}
 		return tex;
 	}
@@ -183,12 +186,17 @@ internal static class SignCasingTextureBuilder {
 	private static int _baseAtlasWidth;
 	private static int _baseAtlasHeight;
 	private static Texture2D _ledEmissionMask;
+	private static Texture2D _outerCasingMetallicMap;
 
-	/// <summary>Destroys the cached LED emission mask and clears copied base atlas pixels.</summary>
+	/// <summary>Destroys the cached LED emission mask, metallic map, and copied base atlas pixels.</summary>
 	internal static void Reset() {
 		if (_ledEmissionMask != null) {
 			Object.Destroy(_ledEmissionMask);
 			_ledEmissionMask = null;
+		}
+		if (_outerCasingMetallicMap != null) {
+			Object.Destroy(_outerCasingMetallicMap);
+			_outerCasingMetallicMap = null;
 		}
 		_baseAtlasPixels = null;
 		_baseAtlasWidth = 0;
@@ -289,5 +297,57 @@ internal static class SignCasingTextureBuilder {
 		_ledEmissionMask.SetPixels32(pixels);
 		_ledEmissionMask.Apply(updateMipmaps: false, makeNoLongerReadable: true);
 		return _ledEmissionMask;
+	}
+
+	/// <summary>Applies metallic or matte outer-casing PBR finish onto <paramref name="mat"/>.</summary>
+	internal static void ApplyMetallicFinish(Material mat, Material baseCasingMaterial, int colorIndex) {
+		MetallicPaintHelper.ReadBasePbr(baseCasingMaterial, defaultMetallic: 0f, defaultSmoothness: 0.30f, out float baseMetallic, out float baseSmoothness);
+		if (MetallicPaintHelper.IsMetallicSwatch(colorIndex)) {
+			Texture2D metallicMap = GetOrCreateOuterCasingMetallicMap(baseMetallic, baseSmoothness);
+			if (metallicMap != null) {
+				MetallicPaintHelper.ApplyMappedMetallicFinish(mat, metallicMap, baseSmoothness);
+				return;
+			}
+		}
+		MetallicPaintHelper.ApplyMatteFinish(mat, baseSmoothness, baseMetallic);
+	}
+
+	/// <summary>
+	/// Returns the cached linear <c>_MetallicGlossMap</c> applying metallic finish strictly to the painted
+	/// outer casing region of the atlas while preserving base chassis and LED material properties.
+	/// </summary>
+	internal static Texture2D GetOrCreateOuterCasingMetallicMap(float baseMetallic, float baseSmoothness) {
+		if (_outerCasingMetallicMap != null) return _outerCasingMetallicMap;
+		if (_baseAtlasWidth <= 0 || _baseAtlasHeight <= 0) return null;
+
+		int w = _baseAtlasWidth;
+		int h = _baseAtlasHeight;
+		Color32[] pixels = new Color32[w * h];
+		Color32 basePixel = MetallicPaintMath.EncodeMapPixel(isMetallic: false, baseSmoothness, baseMetallic);
+		Color32 metalPixel = MetallicPaintMath.EncodeMapPixel(isMetallic: true, baseSmoothness, baseMetallic);
+		for (int i = 0; i < pixels.Length; i++) pixels[i] = basePixel;
+
+		int yStart = h / 2;
+		int xOuterMin = w / 4;
+		int xOuterMax = w / 2;
+		for (int y = yStart; y < h; y++) {
+			int row = y * w;
+			for (int x = xOuterMin; x < xOuterMax; x++) {
+				pixels[row + x] = metalPixel;
+			}
+		}
+
+		_outerCasingMetallicMap = MetallicPaintHelper.CreateLinearMetallicMap(
+			w,
+			h,
+			"SignageCasingMetallicMap",
+			mipChain: false,
+			wrapMode: TextureWrapMode.Clamp,
+			filterMode: FilterMode.Point,
+			anisoLevel: 1
+		);
+		_outerCasingMetallicMap.SetPixels32(pixels);
+		_outerCasingMetallicMap.Apply(updateMipmaps: false, makeNoLongerReadable: true);
+		return _outerCasingMetallicMap;
 	}
 }

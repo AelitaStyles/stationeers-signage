@@ -18,16 +18,22 @@ internal sealed class SignVisualBuffers {
 	private Texture2D _backTexture;
 	private Texture2D _frontEmissionTexture;
 	private Texture2D _backEmissionTexture;
+	private Texture2D _frontMetallicTexture;
+	private Texture2D _backMetallicTexture;
 	private Texture2D _boundFrontPictureSource;
 	private Texture2D _boundBackPictureSource;
 	private Material _frontMaterial;
 	private Material _backMaterial;
+	private bool _frontMetallicApplied;
+	private bool _backMetallicApplied;
 
 	/// <summary>Initialises face materials and backing textures when the sign wakes on a client.</summary>
 	public void InitializeClientVisuals(SignController sign) {
 		BindLiveMaterials(sign, normalizeNew: true);
-		if (sign.IsPictureSign) {
+		if (sign.IsPictureSign || sign.IsBanner) {
 			PictureStreamManager.RegisterSign(sign);
+		}
+		if (sign.IsPictureSign) {
 			return;
 		}
 
@@ -50,24 +56,31 @@ internal sealed class SignVisualBuffers {
 		DestroyAndClear(ref _backTexture);
 		DestroyAndClear(ref _frontEmissionTexture);
 		DestroyAndClear(ref _backEmissionTexture);
+		DestroyAndClear(ref _frontMetallicTexture);
+		DestroyAndClear(ref _backMetallicTexture);
 		DestroyAndClear(ref _frontMaterial);
 		DestroyAndClear(ref _backMaterial);
+		_frontMetallicApplied = false;
+		_backMetallicApplied = false;
 	}
 
 	/// <summary>Renders standard text/icon/station/strip faces onto the sign's backing textures.</summary>
 	public void RenderStandardFaces(SignController sign, Action scheduleDeferredRefresh) {
 		EnsureStandardFaceTextures(sign);
 		BindLiveMaterials(sign, normalizeNew: false);
+		ResetPictureTilingIfNeeded(_frontMaterial, _frontTexture, ref _boundFrontPictureSource);
 		Color frontBg = sign.IsDecal ? Color.clear : SignRuntime.ResolveBackgroundColor(sign, isBackFace: false);
 		Color? frontFg = sign.IsDecal ? SignDecalRuntime.ResolveInkColor(sign) : SignRuntime.ResolveForegroundOverrideColor(sign, isBackFace: false);
 		bool isGlow = sign.IsPhotoluminescent;
 
 		EnsureEmissionTextures(sign, isGlow);
-		SignFaceRenderer.RenderStandardFace(sign, _frontTexture, _frontEmissionTexture, sign.FrontFace, frontBg, frontFg, isGlow && sign.HasFrontPhosphor, isBackFace: false, scheduleDeferredRefresh);
+
+		SignFaceMetallic.RenderFaceWithMetallic(sign, _frontMaterial, _frontTexture, _frontEmissionTexture, ref _frontMetallicTexture, ref _frontMetallicApplied, sign.FrontFace, frontBg, frontFg, isGlow && sign.HasFrontPhosphor, isBackFace: false, scheduleDeferredRefresh);
+
 		if (sign.IsFlagSign) {
 			Color backBg = SignRuntime.ResolveBackgroundColor(sign, isBackFace: true);
 			Color? backFg = SignRuntime.ResolveForegroundOverrideColor(sign, isBackFace: true);
-			SignFaceRenderer.RenderStandardFace(sign, _backTexture, _backEmissionTexture, sign.BackFace, backBg, backFg, isGlow && sign.HasBackPhosphor, isBackFace: true, scheduleDeferredRefresh);
+			SignFaceMetallic.RenderFaceWithMetallic(sign, _backMaterial, _backTexture, _backEmissionTexture, ref _backMetallicTexture, ref _backMetallicApplied, sign.BackFace, backBg, backFg, isGlow && sign.HasBackPhosphor, isBackFace: true, scheduleDeferredRefresh);
 		}
 
 		FinalizeFrameVisuals(sign, frontBg);
@@ -76,6 +89,7 @@ internal sealed class SignVisualBuffers {
 	/// <summary>Renders picture faces and requests proximity streaming when custom blobs are assigned.</summary>
 	public void RenderPictureFaces(SignController sign) {
 		BindLiveMaterials(sign, normalizeNew: true);
+		ClearPictureFaceMetallic();
 		Color bg = SignRuntime.ResolveBackgroundColor(sign);
 
 		BindPictureMaterial(sign, _frontMaterial, SignPictureTextureResolver.ResolvePictureFaceTexture(sign.FrontPicture));
@@ -93,7 +107,7 @@ internal sealed class SignVisualBuffers {
 
 	/// <summary>Binds a streamed custom picture texture onto any face matching <paramref name="hash"/>.</summary>
 	public void BindStreamedPicture(SignController sign, string hash, Texture2D tex) {
-		if (!sign.IsPictureSign || tex == null || string.IsNullOrEmpty(hash)) return;
+		if (!sign.HasActivePicture || tex == null || string.IsNullOrEmpty(hash)) return;
 		bool changed = false;
 		if (sign.FrontPicture.Source == PictureSourceKind.CustomBlob && sign.FrontPicture.ImageHash == hash) {
 			changed |= BindPictureMaterial(sign, _frontMaterial, tex);
@@ -108,7 +122,7 @@ internal sealed class SignVisualBuffers {
 
 	/// <summary>Binds the loading placeholder to the specified face (or both when <paramref name="backFace"/> is null).</summary>
 	public void BindStreamedPlaceholder(SignController sign, bool? backFace) {
-		if (!sign.IsPictureSign) return;
+		if (!sign.HasActivePicture) return;
 		Texture2D placeholder = SignPictureTextureResolver.GetPlaceholderTexture();
 		bool changed = false;
 		if (backFace != true && sign.FrontPicture.Source == PictureSourceKind.CustomBlob) {
@@ -126,8 +140,8 @@ internal sealed class SignVisualBuffers {
 	public void UpdateEmission(SignController sign, Color bgColor) {
 		bool lit = sign.IsIlluminated;
 		float intensity = ComputeEmissionIntensity(sign);
-		bool frontEnabled = sign.IsPictureSign || sign.FrontFace.Enabled;
-		bool backEnabled = sign.IsPictureSign || sign.BackFace.Enabled;
+		bool frontEnabled = sign.HasActivePicture || sign.FrontFace.Enabled;
+		bool backEnabled = sign.HasActivePicture || sign.BackFace.Enabled;
 
 		ApplyFaceEmissionSlot(sign, _frontMaterial, _frontEmissionTexture, _frontTexture, IsFaceLit(sign, lit, isBack: false) && frontEnabled, intensity);
 		if (sign.IsFlagSign) {
@@ -206,8 +220,14 @@ internal sealed class SignVisualBuffers {
 
 		DestroyAndClear(ref _frontTexture);
 		DestroyAndClear(ref _frontEmissionTexture);
+		DestroyAndClear(ref _frontMetallicTexture);
 		_frontTexture = CreateSignTexture(w, h);
 		if (_frontMaterial != null) _frontMaterial.mainTexture = _frontTexture;
+	}
+
+	private void ClearPictureFaceMetallic() {
+		SignFaceMetallic.ResetForPicture(_frontMaterial, ref _frontMetallicTexture, ref _frontMetallicApplied);
+		SignFaceMetallic.ResetForPicture(_backMaterial, ref _backMetallicTexture, ref _backMetallicApplied);
 	}
 
 	private void EnsureEmissionTextures(SignController sign, bool isGlow) {
@@ -233,16 +253,27 @@ internal sealed class SignVisualBuffers {
 		UpdateEmission(sign, bg);
 	}
 
+	private static void ResetPictureTilingIfNeeded(Material mat, Texture2D standardTex, ref Texture2D boundPictureSource) {
+		if (mat == null) return;
+		if (boundPictureSource != null || mat.mainTexture != standardTex) {
+			boundPictureSource = null;
+			mat.mainTexture = standardTex;
+			mat.mainTextureScale = Vector2.one;
+			mat.mainTextureOffset = Vector2.zero;
+		}
+	}
+
 	private bool BindPictureMaterial(SignController sign, Material mat, Texture2D tex) {
 		if (mat == null) return false;
+		float aspect = SignSurfaceResolver.ResolveSurfaceAspect(sign);
 		if (mat == _backMaterial) {
-			return SignFaceRenderer.BindPictureMaterial(mat, tex, sign.RotateFaceTexture90CW, sign.IsWide, ref _backTexture, ref _boundBackPictureSource);
+			return SignFaceRenderer.BindPictureMaterial(mat, tex, sign.RotateFaceTexture90CW, aspect, ref _backTexture, ref _boundBackPictureSource);
 		}
-		return SignFaceRenderer.BindPictureMaterial(mat, tex, sign.RotateFaceTexture90CW, sign.IsWide, ref _frontTexture, ref _boundFrontPictureSource);
+		return SignFaceRenderer.BindPictureMaterial(mat, tex, sign.RotateFaceTexture90CW, aspect, ref _frontTexture, ref _boundFrontPictureSource);
 	}
 
 	private static Texture2D ResolveEmissionMap(SignController sign, Material mat, Texture2D emissionTex, Texture2D baseTex) {
-		if (sign.IsPictureSign) return mat != null ? mat.mainTexture as Texture2D : null;
+		if (sign.HasActivePicture) return mat != null ? mat.mainTexture as Texture2D : null;
 		return sign.IsPhotoluminescent && emissionTex != null ? emissionTex : baseTex;
 	}
 

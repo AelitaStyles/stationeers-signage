@@ -579,7 +579,32 @@ public static partial class IconRegistry {
 		[SignIconId.ChemHastelloy] = ("Hastelloy (HST)", "hastelloy hst superalloy ingot metal storage"),
 		[SignIconId.ChemInconel] = ("Inconel (INC)", "inconel inc superalloy ingot metal storage"),
 		[SignIconId.ChemStellite] = ("Stellite (SLT)", "stellite slt superalloy ingot metal storage"),
-		[SignIconId.ChemWaspaloy] = ("Waspaloy (WSP)", "waspaloy wsp superalloy ingot metal storage")
+		[SignIconId.ChemWaspaloy] = ("Waspaloy (WSP)", "waspaloy wsp superalloy ingot metal storage"),
+
+		// Faction Emblems & Crests
+		[SignIconId.EmblemStarredShield] = ("Starred Shield", "emblem faction crest shield star defence security"),
+		[SignIconId.EmblemCrownedShield] = ("Crowned Shield", "emblem faction crest shield crown royal sovereign"),
+		[SignIconId.EmblemChessKnight] = ("Chess Knight", "emblem faction crest chess knight horse vanguard"),
+		[SignIconId.EmblemOrbitalRings] = ("Orbital Rings", "emblem faction crest orbit planet space ring"),
+		[SignIconId.EmblemRocketLaunch] = ("Rocket Launch", "emblem faction crest rocket launch pioneer space"),
+		[SignIconId.EmblemPickaxe] = ("Pickaxe", "emblem faction crest pickaxe mining guild ore"),
+		[SignIconId.EmblemAnvil] = ("Foundry Anvil", "emblem faction crest anvil forge foundry smith"),
+		[SignIconId.EmblemCompassRose] = ("Compass Rose", "emblem faction crest compass rose explorer navigation"),
+		[SignIconId.EmblemOwl] = ("Watchful Owl", "emblem faction crest owl bird research wisdom"),
+		[SignIconId.EmblemSkullCrossbones] = ("Skull & Crossbones", "emblem faction crest skull crossbones pirate raider"),
+		[SignIconId.EmblemCrossedSwords] = ("Crossed Swords", "emblem faction crest crossed swords blade combat"),
+		[SignIconId.EmblemHolosphere] = ("Holosphere", "emblem faction crest holosphere globe scanline scifi"),
+		[SignIconId.EmblemWolfHead] = ("Wolf Head", "emblem faction crest wolf head pack predator"),
+		[SignIconId.EmblemRaven] = ("Raven", "emblem faction crest raven crow bird corvid"),
+		[SignIconId.EmblemWingedShield] = ("Winged Shield", "emblem faction crest winged shield wings guard"),
+		[SignIconId.EmblemLaurelCrown] = ("Laurel Crown", "emblem faction crest laurel wreath crown republic"),
+		[SignIconId.EmblemCrownedSkull] = ("Crowned Skull", "emblem faction crest crowned skull king raider"),
+		[SignIconId.EmblemGearHammer] = ("Gear & Hammer", "emblem faction crest gear cog hammer industry guild"),
+		[SignIconId.EmblemRingedPlanet] = ("Ringed Planet", "emblem faction crest ringed planet saturn space"),
+		[SignIconId.EmblemEagle] = ("Eagle Emblem", "emblem faction crest eagle bird wings heraldry"),
+		[SignIconId.EmblemStarFormation] = ("Star Formation", "emblem faction crest star formation stars federation"),
+		[SignIconId.EmblemWatchtower] = ("Watchtower", "emblem faction crest watchtower tower outpost fort"),
+		[SignIconId.EmblemAnchorCross] = ("Anchor Cross", "emblem faction crest anchor cross moline heraldry")
 	};
 
 	/// <summary>

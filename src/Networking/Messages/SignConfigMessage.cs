@@ -4,6 +4,7 @@
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using LaunchPadBooster.Networking;
+using Signage.Compat;
 using Signage.Core;
 using Signage.Icons;
 using Signage.Pictures;
@@ -131,7 +132,8 @@ public sealed class SignConfigMessage : INetworkMessage {
 		}
 
 		if (NetworkManager.IsServer) {
-			if ((sign.IsPictureSign && !ArePictureFacesValidOnServer(sign, clientId))
+			bool validatePictures = sign.IsPictureSign || (sign.IsBanner && HasIncomingPictureSelected());
+			if ((validatePictures && !ArePictureFacesValidOnServer(sign, clientId))
 				|| !SignSerialization.ApplyClientMessage(sign, this)) {
 				SignSerialization.CreateMessage(sign).SendToClientId(clientId);
 				return;
@@ -140,10 +142,20 @@ public sealed class SignConfigMessage : INetworkMessage {
 			SignConfigMessage authoritative = SignSerialization.CreateMessage(sign);
 			bool modified = !SignSerialization.MessagesEqual(this, authoritative);
 			authoritative.SendAll(modified ? -1 : clientId);
+			LabelSurfaceRegistry.NotifyDesignChanged(structure);
 			return;
 		}
 
 		SignSerialization.ApplyMessage(sign, this);
+	}
+
+	private bool HasIncomingPictureSelected() {
+		PictureSourceKind kind = PictureSanitiser.SanitizeSourceKind(FrontPictureSource);
+		return kind switch {
+			PictureSourceKind.CustomBlob => !string.IsNullOrEmpty(FrontPictureHash),
+			PictureSourceKind.ModArtwork => !string.IsNullOrEmpty(FrontPictureHash),
+			_ => FrontPictureIndex >= 0
+		};
 	}
 
 	private bool ArePictureFacesValidOnServer(SignController sign, long clientId) =>

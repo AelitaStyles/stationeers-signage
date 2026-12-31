@@ -183,7 +183,9 @@ namespace Signage.Signs {
 		public bool IsDecal => LayoutMode is SignLayoutMode.TextDecal or SignLayoutMode.IconArrowDecal or SignLayoutMode.IconDecal;
 		public bool IsPictureSign => LayoutMode is SignLayoutMode.Picture1x1 or SignLayoutMode.Picture2x1;
 		public bool IsStationSign => LayoutMode == SignLayoutMode.Station2x1;
+		public bool AllowsArrows { get; set; } = true;
 		public bool IsStripLabel => LayoutMode == SignLayoutMode.StripLabel;
+		public bool IsBanner => LayoutMode == SignLayoutMode.Banner;
 		public float DecalScale = 1f;
 		public SignDecalAspect DecalAspect = SignDecalAspect.Ratio1x2;
 
@@ -206,6 +208,10 @@ namespace Signage.Signs {
 		public bool LastBroadcastFlag;
 
 		public void ApplyConfig(SignFaceState front, SignFaceState back, int secondaryColorIndex, bool broadcast) {
+			if (!AllowsArrows) {
+				front.Arrow = Icons.ArrowDirection.None;
+				back.Arrow = Icons.ArrowDirection.None;
+			}
 			FrontFace = front;
 			BackFace = back;
 			SecondaryColorIndex = secondaryColorIndex;

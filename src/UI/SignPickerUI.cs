@@ -112,7 +112,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 		_panelRt = panel;
 
 		_titleLabel = ModalBuilder.CreateHeader(panel, "SIGN");
-		_flagBar = new SignPickerFlagBar(SwitchFace, OnEnableCheckboxChanged, CopyOtherFace);
+		_flagBar = new SignPickerFlagBar(SwitchFace, OnEnableCheckboxChanged, CopyOtherFace, SwitchToPicturePicker);
 		_flagBar.Build(panel);
 
 		_textArrowSection = new SignPickerTextArrowSection(GetCurrentDraft, OnDraftChanged);
@@ -188,14 +188,26 @@ public sealed class SignPickerUI : ModalWindowBase {
 		SyncUiFromDraft();
 	}
 
+	private void SwitchToPicturePicker() {
+		SignController target = _target;
+		if (target == null || !target.IsBanner) return;
+		Close();
+		SignPickerFlagBar.OpenPicturePicker(target);
+	}
+
 	private void ApplyAndClose() {
 		if (_target != null && _target.OwnerStructure.IsAlive()) {
 			// Preserve live border styles in case tape was applied or removed while the picker was open.
 			_draftFront.BorderStyle = _target.FrontFace.BorderStyle;
 			_draftBack.BorderStyle = _target.BackFace.BorderStyle;
 			_scaleBar.ApplyToTarget(_target);
+			if (_target.IsBanner) {
+				_target.ClearPictureFace(broadcast: false);
+			}
 			_target.ApplyConfig(_draftFront, _draftBack, broadcast: true);
-			SignPickerScaleBar.SyncStrippedOwnerName(_target, _draftFront, _draftBack);
+			if (!_target.IsBanner) {
+				SignPickerScaleBar.SyncStrippedOwnerName(_target, _draftFront, _draftBack);
+			}
 		}
 		Close();
 	}
@@ -203,8 +215,7 @@ public sealed class SignPickerUI : ModalWindowBase {
 	private void SyncUiFromDraft() {
 		if (_target == null) return;
 
-		string ownerName = _target.OwnerStructure != null ? _target.OwnerStructure.DisplayName : null;
-		_titleLabel.text = !string.IsNullOrEmpty(ownerName) ? ownerName.ToUpperInvariant() : "SIGN";
+		_titleLabel.text = SignPickerScaleBar.ResolvePickerTitle(_target);
 
 		SignFaceState face = SyncFlagControls();
 		SyncSectionVisibility(face);
@@ -227,13 +238,13 @@ public sealed class SignPickerUI : ModalWindowBase {
 			face.Enabled = true;
 			SetCurrentDraft(face);
 		}
-		_flagBar.Sync(isFlag, _editingBack, face.Enabled);
+		_flagBar.Sync(isFlag, _target.IsBanner, _editingBack, face.Enabled);
 		return face;
 	}
 
 	private void SyncSectionVisibility(SignFaceState face) {
 		bool showIconGrid = face.Enabled && !_target.IsStationSign;
-		bool showArrow = face.Enabled && !_target.IsStationSign;
+		bool showArrow = face.Enabled && _target.AllowsArrows;
 		bool showText = face.Enabled;
 
 		_textArrowSection.SetVisibility(showText, showArrow);
@@ -254,11 +265,50 @@ public sealed class SignPickerUI : ModalWindowBase {
 	}
 }
 
-/// <summary>Manages the Front/Back flag tab bar, enable checkbox, copy button, and hidden-face notice.</summary>
+/// <summary>Shared mode-switch tab bar between Sign (Colour / Icon / Text) and Picture pickers for Banner structures.</summary>
+internal sealed class BannerModeTabBar {
+	private readonly bool _isPictureActive;
+	private readonly System.Action _onSwitch;
+
+	private GameObject _root;
+	private Button _signTabBtn;
+	private Button _pictureTabBtn;
+
+	public BannerModeTabBar(bool isPictureActive, System.Action onSwitch) {
+		_isPictureActive = isPictureActive;
+		_onSwitch = onSwitch;
+	}
+
+	/// <summary>Builds the two-tab mode switcher row inside <paramref name="panel"/>.</summary>
+	public void Build(Transform panel) {
+		_root = ButtonBuilder.CreateTabBar(panel, "BannerModeBar");
+		_signTabBtn = ButtonBuilder.CreateTab(_root.transform, "Colour / Icon / Text", _isPictureActive ? _onSwitch : () => { });
+		_pictureTabBtn = ButtonBuilder.CreateTab(_root.transform, "Picture", _isPictureActive ? () => { } : _onSwitch);
+		_root.SetActive(false);
+	}
+
+	/// <summary>Shows or hides the banner mode switcher and highlights the active mode tab.</summary>
+	public void SetVisible(bool visible) {
+		if (_root == null) return;
+		_root.SetActive(visible);
+		if (!visible) return;
+		ButtonBuilder.SetTabActive(_signTabBtn, !_isPictureActive);
+		ButtonBuilder.SetTabActive(_pictureTabBtn, _isPictureActive);
+	}
+
+	/// <summary>Opens the Sign picker modal for <paramref name="banner"/>.</summary>
+	public static void OpenSignPicker(SignController banner) => SignPickerUI.Open(banner);
+
+	/// <summary>Opens the Picture picker modal for <paramref name="banner"/>.</summary>
+	public static void OpenPicturePicker(SignController banner) => PicturePickerUI.OpenForSign(banner);
+}
+
+/// <summary>Manages the banner mode switcher, Front/Back flag tab bar, enable checkbox, copy button, and hidden-face notice.</summary>
 internal sealed class SignPickerFlagBar {
 	private readonly System.Action<bool> _onSwitchFace;
 	private readonly System.Action<bool> _onEnableChanged;
 	private readonly System.Action _onCopyOtherFace;
+	private readonly BannerModeTabBar _bannerModeBar;
 
 	private GameObject _flagTabBar;
 	private Button _frontTabBtn;
@@ -268,14 +318,25 @@ internal sealed class SignPickerFlagBar {
 	private TextMeshProUGUI _copyOtherFaceLabel;
 	private GameObject _disabledNotice;
 
-	public SignPickerFlagBar(System.Action<bool> onSwitchFace, System.Action<bool> onEnableChanged, System.Action onCopyOtherFace) {
+	public SignPickerFlagBar(
+		System.Action<bool> onSwitchFace,
+		System.Action<bool> onEnableChanged,
+		System.Action onCopyOtherFace,
+		System.Action onSwitchToPicture
+	) {
 		_onSwitchFace = onSwitchFace;
 		_onEnableChanged = onEnableChanged;
 		_onCopyOtherFace = onCopyOtherFace;
+		_bannerModeBar = new BannerModeTabBar(isPictureActive: false, onSwitch: onSwitchToPicture);
 	}
 
-	/// <summary>Builds the Front/Back flag tab bar, face toggle, copy button, and hidden-face notice.</summary>
+	/// <summary>Opens the Picture picker modal for <paramref name="banner"/>.</summary>
+	public static void OpenPicturePicker(SignController banner) => BannerModeTabBar.OpenPicturePicker(banner);
+
+	/// <summary>Builds the banner mode bar, Front/Back flag tab bar, face toggle, copy button, and hidden-face notice.</summary>
 	public void Build(Transform panel) {
+		_bannerModeBar.Build(panel);
+
 		_flagTabBar = ButtonBuilder.CreateTabBar(panel, "FlagTabBar");
 		_frontTabBtn = ButtonBuilder.CreateTab(_flagTabBar.transform, "Front", () => _onSwitchFace(false));
 		_backTabBtn = ButtonBuilder.CreateTab(_flagTabBar.transform, "Back", () => _onSwitchFace(true));
@@ -290,8 +351,9 @@ internal sealed class SignPickerFlagBar {
 		ModalBuilder.CreateOverlayLabel(_disabledNotice.transform, "Face hidden.", paddingX: 12f, paddingY: 4f);
 	}
 
-	/// <summary>Synchronises flag tab selection, enable toggle, and copy label to the active draft face.</summary>
-	public void Sync(bool isFlag, bool editingBack, bool faceEnabled) {
+	/// <summary>Synchronises banner mode tabs, flag tab selection, enable toggle, and copy label to the active draft face.</summary>
+	public void Sync(bool isFlag, bool isBanner, bool editingBack, bool faceEnabled) {
+		_bannerModeBar.SetVisible(isBanner);
 		_flagTabBar.SetActive(isFlag);
 		_flagControlsRow.SetActive(isFlag);
 		_disabledNotice.SetActive(!faceEnabled);
@@ -412,6 +474,13 @@ internal sealed class SignPickerScaleBar {
 	public void ApplyToTarget(SignController sign) {
 		if (sign == null || !sign.IsDecal) return;
 		sign.DecalScale = SelectedScale;
+	}
+
+	/// <summary>Resolves the modal header title for <paramref name="sign"/>.</summary>
+	public static string ResolvePickerTitle(SignController sign) {
+		if (sign.IsBanner) return "BANNER";
+		string ownerName = sign.OwnerStructure != null ? sign.OwnerStructure.DisplayName : null;
+		return !string.IsNullOrEmpty(ownerName) ? ownerName.ToUpperInvariant() : "SIGN";
 	}
 
 	/// <summary>Returns <c>true</c> when <paramref name="sign"/> can be confirmed with <paramref name="frontFace"/>.</summary>

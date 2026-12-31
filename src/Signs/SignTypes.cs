@@ -22,7 +22,8 @@ public enum SignLayoutMode {
 	StripLabel = 7,
 	TextDecal = 8,
 	IconArrowDecal = 9,
-	IconDecal = 10
+	IconDecal = 10,
+	Banner = 11
 }
 
 /// <summary>

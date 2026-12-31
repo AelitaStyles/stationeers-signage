@@ -46,9 +46,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 
 	private GameObject _modalRoot;
 	private TextMeshProUGUI _titleLabel;
-	private GameObject _faceTabBar;
-	private Button _frontTabBtn;
-	private Button _backTabBtn;
+	private PicturePickerHeaderBars _headerBars;
 	private Button _builtinTabBtn;
 	private Button _customTabBtn;
 	private Button _urlTabBtn;
@@ -102,12 +100,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		inst._urlPane.ResetForOpen();
 		inst._statusLabel.text = string.Empty;
 		inst._titleLabel.text = target.WindowTitle;
-
-		inst._faceTabBar.SetActive(target.HasMultipleFaces);
-		if (target.HasMultipleFaces) {
-			ButtonBuilder.SetTabActive(inst._frontTabBtn, !target.EditingBackFace);
-			ButtonBuilder.SetTabActive(inst._backTabBtn, target.EditingBackFace);
-		}
+		inst._headerBars.Sync(target);
 
 		inst._scaleBar.SyncForTarget(target);
 		inst._modalRoot.SetActive(true);
@@ -141,7 +134,7 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	/// <inheritdoc />
 	protected override void OnDestroy() {
 		_urlPane?.CancelAndClear();
-		PicturePickerThumbnails.ReleaseAll();
+		PicturePickerHeaderBars.ReleaseThumbnails();
 		_resources.DestroyAll();
 		Host.NotifyDestroyed(this);
 		base.OnDestroy();
@@ -152,10 +145,8 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_modalRoot = root;
 		_titleLabel = ModalBuilder.CreateHeader(panel, "PICTURE FRAME");
 
-		_faceTabBar = ButtonBuilder.CreateTabBar(panel, "FlagTabBar");
-		_frontTabBtn = ButtonBuilder.CreateTab(_faceTabBar.transform, "Front", () => SelectFace(false));
-		_backTabBtn = ButtonBuilder.CreateTab(_faceTabBar.transform, "Back", () => SelectFace(true));
-		_faceTabBar.SetActive(false);
+		_headerBars = new PicturePickerHeaderBars(SelectFace, SwitchBannerToSignPicker);
+		_headerBars.Build(panel);
 
 		GameObject tabRow = ButtonBuilder.CreateTabBar(panel, "PictureTabBar");
 		_builtinTabBtn = ButtonBuilder.CreateTab(tabRow.transform, "Builtin", () => SwitchTab(PickerTab.Builtin));
@@ -178,11 +169,17 @@ public sealed class PicturePickerUI : ModalWindowBase {
 		_modalRoot.SetActive(false);
 	}
 
+	private void SwitchBannerToSignPicker() {
+		if (_busy || _target == null) return;
+		IPicturePickerTarget target = _target;
+		Close();
+		PicturePickerHeaderBars.TryOpenBannerSignPicker(target);
+	}
+
 	private void SelectFace(bool back) {
 		if (_target == null || !_target.HasMultipleFaces) return;
 		_target.EditingBackFace = back;
-		ButtonBuilder.SetTabActive(_frontTabBtn, !back);
-		ButtonBuilder.SetTabActive(_backTabBtn, back);
+		_headerBars.SyncFaceHighlight(back);
 		_grids.SelectedBuiltinIndex = _target.GetCurrentBuiltinIndex();
 		_grids.SelectedModArtworkKey = _target.GetCurrentModArtworkKey() ?? string.Empty;
 		_grids.SyncBuiltinTileHighlights();
@@ -245,6 +242,57 @@ public sealed class PicturePickerUI : ModalWindowBase {
 	}
 
 	private void SetStatus(string msg) => _statusLabel.text = msg;
+}
+
+/// <summary>Manages the banner mode bar and Front/Back flag face tabs inside <see cref="PicturePickerUI"/>.</summary>
+internal sealed class PicturePickerHeaderBars {
+	private readonly Action<bool> _onSelectFace;
+	private readonly BannerModeTabBar _bannerModeBar;
+
+	private GameObject _faceTabBar;
+	private Button _frontTabBtn;
+	private Button _backTabBtn;
+
+	public PicturePickerHeaderBars(Action<bool> onSelectFace, Action onSwitchBannerToSign) {
+		_onSelectFace = onSelectFace;
+		_bannerModeBar = new BannerModeTabBar(isPictureActive: true, onSwitch: onSwitchBannerToSign);
+	}
+
+	/// <summary>Builds the banner mode switcher and Front/Back face tab bars inside <paramref name="panel"/>.</summary>
+	public void Build(Transform panel) {
+		_bannerModeBar.Build(panel);
+		_faceTabBar = ButtonBuilder.CreateTabBar(panel, "FlagTabBar");
+		_frontTabBtn = ButtonBuilder.CreateTab(_faceTabBar.transform, "Front", () => _onSelectFace(false));
+		_backTabBtn = ButtonBuilder.CreateTab(_faceTabBar.transform, "Back", () => _onSelectFace(true));
+		_faceTabBar.SetActive(false);
+	}
+
+	/// <summary>Synchronises banner mode bar and face tab visibility/highlight to <paramref name="target"/>.</summary>
+	public void Sync(IPicturePickerTarget target) {
+		_bannerModeBar.SetVisible(target?.BannerSign != null);
+		bool multiFace = target != null && target.HasMultipleFaces;
+		_faceTabBar.SetActive(multiFace);
+		if (multiFace) {
+			SyncFaceHighlight(target.EditingBackFace);
+		}
+	}
+
+	/// <summary>Updates the Front/Back active tab highlight.</summary>
+	public void SyncFaceHighlight(bool back) {
+		ButtonBuilder.SetTabActive(_frontTabBtn, !back);
+		ButtonBuilder.SetTabActive(_backTabBtn, back);
+	}
+
+	/// <summary>Releases cached picker thumbnails when <see cref="PicturePickerUI"/> is destroyed.</summary>
+	public static void ReleaseThumbnails() => PicturePickerThumbnails.ReleaseAll();
+
+	/// <summary>Opens the Sign picker modal when <paramref name="target"/> wraps a hybrid Banner.</summary>
+	public static void TryOpenBannerSignPicker(IPicturePickerTarget target) {
+		SignController banner = target?.BannerSign;
+		if (banner != null) {
+			BannerModeTabBar.OpenSignPicker(banner);
+		}
+	}
 }
 
 /// <summary>Manages the URL input field, live preview stage, and footer status label inside <see cref="PicturePickerUI"/>.</summary>

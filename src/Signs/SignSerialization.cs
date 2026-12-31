@@ -124,7 +124,7 @@ public static class SignSerialization {
 			? data.BackIconKey
 			: IconRegistry.FromLegacyId(data.BackIconId);
 
-		sign.FrontFace = SanitizeFace(
+		SignFaceState front = SanitizeFace(
 			!sign.IsFlagSign || data.FrontEnabled,
 			frontIconKey,
 			data.FrontArrow,
@@ -133,7 +133,7 @@ public static class SignSerialization {
 			data.FrontBadgeCode,
 			data.FrontBorderStyle
 		);
-		sign.BackFace = SanitizeFace(
+		SignFaceState back = SanitizeFace(
 			data.BackEnabled,
 			backIconKey,
 			data.BackArrow,
@@ -142,6 +142,12 @@ public static class SignSerialization {
 			data.BackBadgeCode,
 			data.BackBorderStyle
 		);
+		if (!sign.AllowsArrows) {
+			front.Arrow = ArrowDirection.None;
+			back.Arrow = ArrowDirection.None;
+		}
+		sign.FrontFace = front;
+		sign.BackFace = back;
 
 		sign.BacklitPower.InternalBatteryCharge = ClampBatteryCharge(data.InternalBatteryCharge, sign.BacklitPower.MaxBatteryCharge);
 		sign.SecondaryColorIndex = SanitizeColorIndex(data.SecondaryColorIndex, -1);
@@ -153,8 +159,9 @@ public static class SignSerialization {
 		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(data.BackPrimaryPhosphor);
 		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(data.BackSecondaryPhosphor);
 
-		sign.FrontPicture = SanitizePictureFace(data.FrontPictureSource, data.FrontPictureIndex, data.FrontPictureHash);
-		sign.BackPicture = SanitizePictureFace(data.BackPictureSource, data.BackPictureIndex, data.BackPictureHash);
+		bool allowNoPicture = sign.IsBanner;
+		sign.FrontPicture = SanitizePictureFace(data.FrontPictureSource, data.FrontPictureIndex, data.FrontPictureHash, allowNoPicture);
+		sign.BackPicture = SanitizePictureFace(data.BackPictureSource, data.BackPictureIndex, data.BackPictureHash, allowNoPicture);
 		sign.DecalScale = sign.IsDecal ? ClampDecalScale(data.DecalScale) : 1f;
 		sign.DecalAspect = SanitizeDecalAspect(sign, data.DecalAspect);
 	}
@@ -192,8 +199,13 @@ public static class SignSerialization {
 		if (!sign.IsFlagSign) {
 			front.Enabled = true;
 		}
+		SignFaceState back = ReadFace(reader);
+		if (!sign.AllowsArrows) {
+			front.Arrow = ArrowDirection.None;
+			back.Arrow = ArrowDirection.None;
+		}
 		sign.FrontFace = front;
-		sign.BackFace = ReadFace(reader);
+		sign.BackFace = back;
 		sign.BacklitPower.InternalBatteryCharge = ClampBatteryCharge(reader.ReadSingle(), sign.BacklitPower.MaxBatteryCharge);
 		sign.SecondaryColorIndex = SanitizeColorIndex(reader.ReadInt32(), -1);
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
@@ -203,8 +215,9 @@ public static class SignSerialization {
 		sign.BackSecondaryColorIndex = SanitizeColorIndex(reader.ReadInt32(), SignController.InheritColorIndex);
 		sign.BackPrimaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
 		sign.BackSecondaryPhosphor = PhosphorPalette.Sanitize(reader.ReadByte());
-		sign.FrontPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString());
-		sign.BackPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString());
+		bool allowNoPicture = sign.IsBanner;
+		sign.FrontPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString(), allowNoPicture);
+		sign.BackPicture = SanitizePictureFace(reader.ReadByte(), reader.ReadInt32(), reader.ReadString(), allowNoPicture);
 		float rawScale = reader.ReadSingle();
 		byte rawAspect = reader.ReadByte();
 		sign.DecalScale = sign.IsDecal ? ClampDecalScale(rawScale) : 1f;
@@ -297,9 +310,10 @@ public static class SignSerialization {
 			msg.BackBorderStyle
 		);
 
-		if (sign.IsPictureSign) {
-			sign.FrontPicture = SanitizePictureFace(msg.FrontPictureSource, msg.FrontPictureIndex, msg.FrontPictureHash);
-			sign.BackPicture = SanitizePictureFace(msg.BackPictureSource, msg.BackPictureIndex, msg.BackPictureHash);
+		if (sign.IsPictureSign || sign.IsBanner) {
+			bool allowNoPicture = sign.IsBanner;
+			sign.FrontPicture = SanitizePictureFace(msg.FrontPictureSource, msg.FrontPictureIndex, msg.FrontPictureHash, allowNoPicture);
+			sign.BackPicture = SanitizePictureFace(msg.BackPictureSource, msg.BackPictureIndex, msg.BackPictureHash, allowNoPicture);
 		}
 
 		sign.PrimaryPhosphor = PhosphorPalette.Sanitize(msg.PrimaryPhosphor);
@@ -325,6 +339,10 @@ public static class SignSerialization {
 		if (sign.IsPictureSign) {
 			ApplyClientPictureMessage(sign, msg);
 			return true;
+		}
+
+		if (sign.IsBanner) {
+			sign.FrontPicture = SanitizePictureFace(msg.FrontPictureSource, msg.FrontPictureIndex, msg.FrontPictureHash, allowNone: true);
 		}
 
 		if (!CanClientEditFaces(sign)) {
@@ -472,9 +490,11 @@ public static class SignSerialization {
 			: SignBorderStyle.None
 	};
 
-	private static SignPictureFaceState SanitizePictureFace(int rawSource, int builtinIndex, string rawHash) {
+	private static SignPictureFaceState SanitizePictureFace(int rawSource, int builtinIndex, string rawHash, bool allowNone = false) {
 		PictureSourceKind source = PictureSanitiser.SanitizeSourceKind(rawSource);
-		int index = Math.Max(0, builtinIndex);
+		int index = allowNone && source == PictureSourceKind.Builtin && builtinIndex < 0
+			? -1
+			: Math.Max(0, builtinIndex);
 		string hash = source switch {
 			PictureSourceKind.CustomBlob => PictureSanitiser.IsValidHash(rawHash) ? rawHash : string.Empty,
 			PictureSourceKind.ModArtwork => IconRegistry.SanitizeKey(rawHash),
@@ -482,6 +502,7 @@ public static class SignSerialization {
 		};
 		if ((source == PictureSourceKind.CustomBlob || source == PictureSourceKind.ModArtwork) && string.IsNullOrEmpty(hash)) {
 			source = PictureSourceKind.Builtin;
+			if (allowNone) index = -1;
 		}
 		return new SignPictureFaceState {
 			Source = source,

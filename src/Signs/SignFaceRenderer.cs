@@ -4,6 +4,7 @@
 using System;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects.Pipes;
+using Signage.Paint;
 using Signage.Prefabs;
 using Stationeers.PrefabKit;
 using Stationeers.ScreenKit;
@@ -66,6 +67,7 @@ internal static class SignFaceRenderer {
 		SignController sign,
 		Texture2D target,
 		Texture2D emissionTarget,
+		SignFaceMetallicOptions metallicOptions,
 		SignFaceState face,
 		Color bg,
 		Color? fgOverride,
@@ -94,7 +96,7 @@ internal static class SignFaceRenderer {
 				stationCircleMask = RenderMaskOrDefer(layout.StationCircleCode, layout.StationCircleCodeRect, TextAlignmentOptions.Center, scheduleDeferredRefresh);
 			}
 
-			ResolveFacePhosphors(sign, isBackFace, out Paint.PhosphorColorId p1, out Paint.PhosphorColorId p2);
+			ResolveFacePhosphors(sign, isBackFace, out PhosphorColorId p1, out PhosphorColorId p2);
 			SignTextureCompositor.RenderFace(
 				target,
 				layout,
@@ -109,7 +111,8 @@ internal static class SignFaceRenderer {
 				primaryPhosphor: p1,
 				secondaryPhosphor: p2,
 				rotate90CW: sign.RotateFaceTexture90CW,
-				transparentBackground: UsesTransparentBackground(sign, isModular, p1)
+				transparentBackground: UsesTransparentBackground(sign, isModular, p1),
+				metallic: metallicOptions
 			);
 		} finally {
 			if (textMask != null) Object.Destroy(textMask);
@@ -118,10 +121,10 @@ internal static class SignFaceRenderer {
 		}
 	}
 
-	private static bool UsesTransparentBackground(SignController sign, bool isModular, Paint.PhosphorColorId primaryPhosphor) =>
-		sign.IsDecal || (isModular && primaryPhosphor == Paint.PhosphorColorId.None);
+	internal static bool UsesTransparentBackground(SignController sign, bool isModular, PhosphorColorId primaryPhosphor) =>
+		sign.IsDecal || (isModular && primaryPhosphor == PhosphorColorId.None);
 
-	private static void ResolveFacePhosphors(SignController sign, bool isBackFace, out Paint.PhosphorColorId p1, out Paint.PhosphorColorId p2) {
+	internal static void ResolveFacePhosphors(SignController sign, bool isBackFace, out PhosphorColorId p1, out PhosphorColorId p2) {
 		if (sign.IsDecal) {
 			p1 = Paint.PhosphorColorId.None;
 			p2 = sign.PrimaryPhosphor;
@@ -160,7 +163,7 @@ internal static class SignFaceRenderer {
 		Material mat,
 		Texture2D tex,
 		bool rotate90Cw,
-		bool isWide,
+		float targetAspect,
 		ref Texture2D ownedRotatedTex,
 		ref Texture2D boundSource
 	) {
@@ -174,7 +177,7 @@ internal static class SignFaceRenderer {
 
 		boundSource = tex;
 		mat.mainTexture = tex;
-		PrefabTextureHelper.ApplyCoverTiling(mat, tex, isWide ? 2f : 1f);
+		PrefabTextureHelper.ApplyCoverTiling(mat, tex, targetAspect > 0.05f ? targetAspect : 1f);
 		return true;
 	}
 
@@ -204,7 +207,7 @@ internal static class SignFaceRenderer {
 		if (enabled && intensity > 0.001f && faceTex != null) {
 			PrefabTextureHelper.SetEmission(mat, Color.white * intensity, faceTex, emissiveIsBlack: isPhotoluminescent);
 		} else {
-			PrefabTextureHelper.ClearEmission(mat);
+			MetallicPaintHelper.ClearEmission(mat);
 		}
 	}
 }

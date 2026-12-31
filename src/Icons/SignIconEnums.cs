@@ -183,7 +183,32 @@ public enum SignIconId {
 	ChemHastelloy = 486,
 	ChemInconel = 487,
 	ChemStellite = 488,
-	ChemWaspaloy = 489
+	ChemWaspaloy = 489,
+
+	// Faction Emblems & Crests
+	EmblemStarredShield = 500,
+	EmblemCrownedShield = 501,
+	EmblemChessKnight = 502,
+	EmblemOrbitalRings = 503,
+	EmblemRocketLaunch = 504,
+	EmblemPickaxe = 505,
+	EmblemAnvil = 506,
+	EmblemCompassRose = 507,
+	EmblemOwl = 508,
+	EmblemSkullCrossbones = 509,
+	EmblemCrossedSwords = 510,
+	EmblemHolosphere = 511,
+	EmblemWolfHead = 512,
+	EmblemRaven = 513,
+	EmblemWingedShield = 514,
+	EmblemLaurelCrown = 515,
+	EmblemCrownedSkull = 516,
+	EmblemGearHammer = 517,
+	EmblemRingedPlanet = 518,
+	EmblemEagle = 519,
+	EmblemStarFormation = 520,
+	EmblemWatchtower = 521,
+	EmblemAnchorCross = 522
 }
 
 /// <summary>

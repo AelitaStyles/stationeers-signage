@@ -4,6 +4,7 @@
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Pipes;
 using Signage.Compat;
+using Signage.Prefabs;
 using Signage.TankLabels;
 using Stationeers.PrefabKit;
 using UnityEngine;
@@ -32,6 +33,11 @@ internal static class SignSurfaceResolver {
 			materialIndex = pipeLabel.materialLabelIndex;
 			return;
 		}
+		if (owner.TryGetComponent(out BannerFlagSurface bannerSurface)) {
+			renderer = bannerSurface.EnsureRenderer(owner);
+			materialIndex = renderer != null ? 0 : -1;
+			return;
+		}
 		if (CableLabelsCompat.TryGetLabelSurface(owner as Device, out renderer, out materialIndex)) return;
 		if (ModularConsoleCompat.TryGetLabelSurface(owner, out renderer, out materialIndex)) return;
 		if (LabelSurfaceRegistry.TryGetSurface(owner, out renderer, out materialIndex)) return;
@@ -40,8 +46,11 @@ internal static class SignSurfaceResolver {
 		materialIndex = -1;
 	}
 
-	/// <summary>Resolves the width-to-height aspect ratio of a strip or modular label surface.</summary>
+	/// <summary>Resolves the width-to-height aspect ratio of a strip, banner, or modular label surface.</summary>
 	internal static float ResolveStripAspect(Structure owner, MeshRenderer frontRenderer, int frontMaterialIndex) {
+		if (owner != null && owner.TryGetComponent(out BannerFlagSurface bannerSurface) && bannerSurface.BannerAspect > 0.05f) {
+			return bannerSurface.BannerAspect;
+		}
 		if (LabelSurfaceRegistry.TryGetAspect(owner, out float customAspect)) {
 			return customAspect;
 		}
@@ -58,17 +67,32 @@ internal static class SignSurfaceResolver {
 		);
 	}
 
+	/// <summary>Resolves the display width-to-height aspect ratio of <paramref name="sign"/>'s face surface.</summary>
+	internal static float ResolveSurfaceAspect(SignController sign) {
+		if (sign == null) return 1f;
+		if (sign.IsBanner || sign.IsStripLabel || sign.IsModularLabel) {
+			return ResolveStripAspect(sign.OwnerStructure, sign.FrontFaceRenderer, sign.FrontMaterialIndex);
+		}
+		return sign.IsWide ? 2f : 1f;
+	}
+
 	/// <summary>Computes the backing texture resolution in pixels for <paramref name="sign"/>.</summary>
 	internal static (int Width, int Height) GetCanvasSize(SignController sign) {
 		if (sign.IsDecal) {
 			int widthFactor = SignDecalRuntime.GetAspectWidthFactor(sign.DecalAspect);
 			return (512 * widthFactor, 512);
 		}
-		if (!sign.IsStripLabel && !sign.IsModularLabel) {
+		if (!sign.IsStripLabel && !sign.IsModularLabel && !sign.IsBanner) {
 			return (sign.IsWide ? 1024 : 512, 512);
 		}
 		bool isModular = sign.IsModularLabel;
 		float aspect = ResolveStripAspect(sign.OwnerStructure, sign.FrontFaceRenderer, sign.FrontMaterialIndex);
+		if (aspect < 0.85f) {
+			int targetH = aspect < 0.35f ? 1536 : 1024;
+			int portW = Mathf.Clamp(Mathf.RoundToInt(targetH * aspect / 4f) * 4, 256, 768);
+			int portH = Mathf.Clamp(Mathf.RoundToInt(portW / aspect / 4f) * 4, 512, 1536);
+			return (portW, portH);
+		}
 		if (isModular && aspect <= SignLayoutCalculator.SquareStripAspectThreshold) {
 			int squareH = Mathf.Clamp(Mathf.RoundToInt(512f / aspect / 4f) * 4, 384, 704);
 			return (512, squareH);

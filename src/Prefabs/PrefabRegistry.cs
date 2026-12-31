@@ -52,6 +52,7 @@ public static class PrefabRegistry {
 			ModularConsoleCompat.TryInstall(SignagePlugin.HarmonyInstance);
 			SignPrefabBuilder.BuildAll();
 			SignDecalPrefabBuilder.BuildAll();
+			BannerFlagPrefabBuilder.BuildAll();
 			TankLabelPrefabBuilder.BuildAll();
 			TapePrefabBuilder.BuildAll();
 			PhosphorCanPrefabBuilder.BuildAll();
@@ -75,6 +76,7 @@ public static class PrefabRegistry {
 		TapeRoll.ResetThumbnailCache();
 		TankLabelMeshBuilder.ResetCache();
 		TankLabelPrefabBuilder.Reset();
+		BannerFlagPrefabBuilder.Reset();
 		CircuitboardPrefabBuilder.Reset();
 		BuiltinPictureRegistry.ClearDecodedTextures();
 		PrefabCacheCleanup.DestroyAndClear(GeneratedAssets);
